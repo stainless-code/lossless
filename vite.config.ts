@@ -8,7 +8,7 @@ export default defineConfig({
   fmt: {
     sortImports: true,
     sortPackageJson: true,
-    ignorePatterns: ["apps/docs/content/**"],
+    ignorePatterns: ["apps/docs/content/**", "**/*.astro"],
   },
   lint: {
     options: {

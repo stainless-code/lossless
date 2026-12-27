@@ -39,12 +39,12 @@
     "prepublishOnly": "vp check && vp test && intent validate"
   },
   "devDependencies": {
-    "@earendil-works/pi-agent-core": "1.4.0",
-    "@earendil-works/pi-ai": "1.4.0",
-    "@earendil-works/pi-coding-agent": "1.4.0",
-    "@earendil-works/pi-tui": "^1.4.0",
+    "@earendil-works/pi-agent-core": "1.12.0",
+    "@earendil-works/pi-ai": "1.12.0",
+    "@earendil-works/pi-coding-agent": "1.12.0",
+    "@earendil-works/pi-tui": "^1.12.0",
     "lossless-core": "workspace:*",
-    "typebox": "1.4.3"
+    "typebox": "1.4.12"
   },
   "peerDependencies": {
     "@earendil-works/pi-ai": "*",

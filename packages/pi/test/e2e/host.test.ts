@@ -101,7 +101,8 @@ function replyFor(raw: string, filePath: string, mode: Mode): Reply {
   // message and the fenced conversation as another, so the first message alone
   // does not say which kind of call this is.
   if (raw.includes("<conversation_chunk>")) return { text: "leaf summary of the span" };
-  if (!raw.includes("expert coding assistant") || mode === "plain") return { text: "noted" };
+  if (!raw.includes("inside pi, a coding agent harness") || mode === "plain")
+    return { text: "noted" };
   if (mode === "past") {
     const tools = (JSON.parse(raw) as { messages: Array<Record<string, unknown>> }).messages
       .filter((m) => m["role"] === "tool")

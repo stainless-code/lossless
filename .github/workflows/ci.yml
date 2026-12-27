@@ -157,23 +157,21 @@ jobs:
           # act on it. Capture the exit code directly; a pipe into tee would
           # report tee's status, not bun's.
           #
-          # Ignored: two highs that live only outside a published tarball.
-          # lodash-es comes from Blume 2.2.4's mermaid subtree (dagre-d3-es pins
-          # 4.17.23), and path-to-regexp 6.1.0 from @astrojs/vercel's
-          # routing-utils; the other path-to-regexp instance sits inside the
+          # Ignored: one high that lives only outside a published tarball.
+          # path-to-regexp 6.1.0 comes from @astrojs/vercel's routing-utils;
+          # the other path-to-regexp instance sits inside the
           # @earendil-works/pi-ai peer subtree the host supplies. Both bundles
           # keep their peers external. Reassess on every Blume or Pi bump; any
           # other path still blocks.
           set +e
           out=$(NO_COLOR=1 bun audit --audit-level=high \
-            --ignore=GHSA-r5fr-rjxr-66jc \
             --ignore=GHSA-9wv6-86v2-598j \
             2>&1)
           code=$?
           set -e
           printf '%s\n' "$out"
           if [ "$code" -eq 0 ]; then exit 0; fi
-          # bun 1.4.4 wording: "error: POST <url> - ConnectionRefused",
+          # bun 1.5.0 wording: "error: POST <url> - ConnectionRefused",
           # "<registry> did not answer the audit request; skipped",
           # "<registry> returned a non-JSON audit response".
           if ! grep -qE '[0-9]+ vulnerabilit' <<<"$out" &&
