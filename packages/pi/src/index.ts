@@ -87,7 +87,9 @@ let ingestWatermark: IngestWatermark | null = null;
 let sessionTag = "";
 let sessionModelKey = "";
 let sessionCharsPerToken: number | null = null;
-let lastEstimateSample: { chars: number; tokens: number } | null = null;
+let lastEstimateSample: (EstimateSample & { pin: CommitState | null }) | null = null;
+/** The pin whose projection the last request carried, or null for raw history. */
+let sentPin: CommitState | null = null;
 const estimateSamples: EstimateSample[] = [];
 let configProblems: string[] = [];
 const failedBoundaries = new Map<string, FailedBoundary>();
@@ -132,10 +134,15 @@ function openStore(): LcmStore | undefined {
   return store;
 }
 
-function sampleEstimate(chars: number, reported: number, target: LcmStore | undefined): void {
+function sampleEstimate(
+  chars: number,
+  reported: number,
+  pin: CommitState | null,
+  target: LcmStore | undefined,
+): void {
   const previous = lastEstimateSample;
-  lastEstimateSample = { chars, tokens: reported };
-  if (!previous || sessionModelKey === "") return;
+  lastEstimateSample = { chars, tokens: reported, pin };
+  if (!previous || previous.pin !== pin || sessionModelKey === "") return;
   const charsGrown = chars - previous.chars;
   const tokensGrown = reported - previous.tokens;
   if (charsGrown <= 0 || tokensGrown <= 0) return;
@@ -341,6 +348,7 @@ export default function (pi: ExtensionAPI) {
     sessionModelKey = piModelKey(ctx);
     sessionCharsPerToken = null;
     lastEstimateSample = null;
+    sentPin = null;
     estimateSamples.length = 0;
     store?.close();
     store = undefined;
@@ -469,6 +477,8 @@ export default function (pi: ExtensionAPI) {
   });
 
   pi.on("context", async (event, ctx) => {
+    const measuredPin = sentPin;
+    sentPin = null;
     if (!store || config.assemblyEnabled === false) return;
     const db = store;
 
@@ -483,19 +493,18 @@ export default function (pi: ExtensionAPI) {
     // compacting, and a floor that outlived its retry would tax every later turn.
     overflowFloor = null;
     const mk = piModelKey(ctx);
-    // Pi measured the request the last turn sent, which is the projection while a
-    // pin stands. A pin the policy will drop for a new model or window sends the
-    // raw history, so that is what it has to be measured as.
-    const pin = mk === pinnedModelKey && usage.contextWindow === pinnedWindow ? commitState : null;
-    const chars =
-      (pin ? projectionChars(pin, event.messages) : null) ?? contextChars(event.messages);
-    // A stale report is not a calibration sample either, because calibrating the
-    // estimator against itself would poison the ratio it is read with.
+    const held = mk === pinnedModelKey && usage.contextWindow === pinnedWindow ? commitState : null;
+    const projected = held && projectionChars(held, event.messages);
+    const pin = projected === null ? null : held;
+    const chars = projected ?? contextChars(event.messages);
     const estimated = tokensFromChars(chars);
-    const stale = estimated > 0 && usage.tokens / estimated < STALE_REPORT_SHARE;
+    // Pi's count describes the last request. When that carried another context
+    // than this turn reads, a low count is wrong however plausible it looks.
+    const comparable = measuredPin === pin;
+    const stale = usage.tokens < estimated * (comparable ? STALE_REPORT_SHARE : 1);
     const tokens = stale ? estimated : usage.tokens;
     const occupancy = tokens / effectiveWindow;
-    if (!stale) sampleEstimate(chars, usage.tokens, db);
+    if (comparable && !stale) sampleEstimate(chars, usage.tokens, pin, db);
     const zone = config.zones?.[mk];
     const merged = mergeZone(config, zone);
 
@@ -537,6 +546,7 @@ export default function (pi: ExtensionAPI) {
     );
 
     commitState = result.commitState;
+    sentPin = commitState;
     pinnedModelKey = result.pinnedModelKey;
     pinnedWindow = result.pinnedWindow;
     clampNotified = result.clampNotified;
