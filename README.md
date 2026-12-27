@@ -55,6 +55,7 @@ bun run test        # all suites (vp test)
 bun run typecheck   # one program over the tree
 vp check            # format and lint
 bun run pack        # all publish bundles, dist included
+bun run smoke:bun   # the packed bundles load and store on Bun
 bun run eval        # the procedural long-context ladder, on demand
 ```
 

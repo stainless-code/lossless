@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 
 import {
   buildDiagnoseBundle,
@@ -343,4 +344,20 @@ test("diagnose: the host version is Pi's, and a wrong anchor says so", () => {
   assert.equal(piHostLabel(), `pi ${hostVersion(HOST_PACKAGE, import.meta.url)}`);
   const dir = mkdtempSync(join(tmpdir(), "lcm-diagnose-version-"));
   assert.equal(packageVersionNear(join(dir, "nested", "file.js"), "pi-lossless"), undefined);
+});
+
+test("diagnose: the host version comes from the nearest install, by path or file URL", () => {
+  const dir = mkdtempSync(join(tmpdir(), "lcm-diagnose-host-"));
+  const install = (root: string, version: string): void => {
+    const target = join(root, "node_modules", HOST_PACKAGE);
+    mkdirSync(target, { recursive: true });
+    writeFileSync(join(target, "package.json"), JSON.stringify({ name: HOST_PACKAGE, version }));
+  };
+  install(dir, "1.0.0");
+  install(join(dir, "app"), "9.8.7");
+  const nested = join(dir, "app", "src", "entry.js");
+  assert.equal(hostVersion(HOST_PACKAGE, nested), "9.8.7");
+  assert.equal(hostVersion(HOST_PACKAGE, pathToFileURL(nested)), "9.8.7");
+  assert.equal(hostVersion(HOST_PACKAGE, pathToFileURL(nested).href), "9.8.7");
+  assert.equal(hostVersion(HOST_PACKAGE, join(dir, "other", "entry.js")), "1.0.0");
 });

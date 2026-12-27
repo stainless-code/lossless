@@ -1,6 +1,6 @@
-import { readFileSync, realpathSync } from "node:fs";
-import { findPackageJSON } from "node:module";
+import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 
 import type { CommitState, ResolvedThresholds } from "./commit-policy.ts";
 import { fmtTokens } from "./format.ts";
@@ -283,12 +283,27 @@ export function hostVersion(hostPackage: string, from: string | URL): string {
   return "unknown (not resolved)";
 }
 
+/** The manifest of the nearest installed `name`, walking up `node_modules` from
+ * `from`. Bun's `node:module` has no `findPackageJSON`, and importing a name a
+ * builtin lacks fails the whole bundle at load. */
+function installedManifest(name: string, from: string | URL): string | undefined {
+  const isUrl = from instanceof URL || from.startsWith("file:");
+  let dir = dirname(isUrl ? fileURLToPath(from) : from);
+  for (;;) {
+    const manifest = join(dir, "node_modules", name, "package.json");
+    if (existsSync(manifest)) return manifest;
+    const parent = dirname(dir);
+    if (parent === dir) return undefined;
+    dir = parent;
+  }
+}
+
 /** The host manifest from the caller's module, then the realpath'd process
  * entry, so a symlinked global `bin` still lands inside the package. */
 function hostAnchors(hostPackage: string, from: string | URL): string[] {
   const anchors: string[] = [];
   try {
-    const manifest = findPackageJSON(hostPackage, from);
+    const manifest = installedManifest(hostPackage, from);
     if (manifest !== undefined) anchors.push(manifest);
   } catch {}
   const argv = process.argv[1];
