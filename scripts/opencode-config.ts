@@ -87,7 +87,15 @@ export function openStore(path: string): DatabaseSync {
   let lastError: unknown;
   for (let attempt = 0; attempt < 3; attempt++) {
     try {
-      return new DatabaseSync(path, { readOnly: true });
+      const db = new DatabaseSync(path, { readOnly: true });
+      try {
+        // Bun reports the failed open at the first query, not here.
+        db.prepare("PRAGMA user_version").get();
+        return db;
+      } catch (error) {
+        db.close();
+        throw error;
+      }
     } catch (error) {
       lastError = error;
     }
