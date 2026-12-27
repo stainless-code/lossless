@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 
 import { test } from "vite-plus/test";
 
-import { contextChars } from "../src/assembly.ts";
+import { contextChars, projectionChars, tailKeyOf } from "../src/assembly.ts";
 import {
   CALIBRATION_MIN_SAMPLES,
   calibrate,
@@ -81,4 +81,19 @@ test("estimate: context characters count the same rendering the cut walk measure
   assert.equal(contextChars(messages), expected);
   assert.equal(contextChars([]), 0);
   assert.equal(contextChars([undefined as never]), 0);
+});
+
+test("estimate: a projection counts its synthetic and the kept tail, and nothing else", () => {
+  const messages = ["aged one", "aged two", "kept one", "kept two"].map((content) => ({
+    role: "user",
+    content,
+  }));
+  const synthetic = { role: "user", content: "summary", timestamp: 1 };
+  const pin = { cutCount: 2, tailKey: tailKeyOf(messages[2]), synthetic };
+  assert.equal(
+    projectionChars(pin, messages),
+    contextChars([synthetic]) + contextChars(messages.slice(2)),
+  );
+  assert.equal(projectionChars({ ...pin, tailKey: "changed" }, messages), null);
+  assert.equal(projectionChars(pin, messages.slice(0, 2)), null, "the tail shrank past the cut");
 });

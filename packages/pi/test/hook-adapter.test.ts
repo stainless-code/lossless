@@ -1709,3 +1709,111 @@ test("adapter: a reported count that fits the context on hand is used as it arri
     "the growth is the 400k characters added, plus the message wrapper",
   );
 });
+
+/** A session whose first three entries are summarized and dwarf the kept tail:
+ * the raw history is about 195k estimated tokens, its projection about 20k. The
+ * first drive reports the raw size and pins the projection. */
+async function pinnedSession() {
+  const fake = makeFakePi();
+  mod(fake.pi as never);
+  const sessionFile = uniqueSessionFile();
+  const entries: FakeEntry[] = [
+    msgEntry("e1", "user", "x".repeat(700_000)),
+    msgEntry("e2", "assistant", "reply one"),
+    msgEntry("e3", "assistant", "reply two"),
+    msgEntry("e4", "user", "y".repeat(81_000)),
+    msgEntry("e5", "assistant", "latest reply"),
+  ];
+  await startSession(fake.handlers, entries, sessionFile);
+  const writer = new LcmStore(lcmDbPath(sessionFile));
+  writer.insertSummary({
+    kind: "leaf",
+    text: "summary of e1..e3",
+    tokens: 5,
+    depth: 0,
+    firstEntryId: "e1",
+    lastEntryId: "e3",
+  });
+  writer.close();
+
+  const tag = basename(lcmDbPath(sessionFile));
+  const drive = async (tokens: number, model = "test-model") => {
+    const mark = metricsMark();
+    const messages = entries.flatMap((e) => sessionEntryToContextMessages(e as never));
+    const res = (await fake.handlers.get("context")!(
+      { messages } as never,
+      {
+        hasUI: false,
+        sessionManager: sessionManagerOf(entries, sessionFile),
+        getContextUsage: () => ({ tokens, contextWindow: 200_000 }),
+        model: { provider: "test", id: model },
+      } as never,
+    )) as { messages: unknown[] } | undefined;
+    const rows = metricsSince(tag, mark);
+    const decision = rows.find((m) => m.kind === "context-decision");
+    assert.ok(decision, "the turn records a decision");
+    return {
+      messages: res?.messages,
+      decision,
+      rows,
+      rawTokens: Math.ceil(contextChars(messages) / CHARS_PER_TOKEN),
+    };
+  };
+  const swapped = await drive(190_000);
+  assert.equal(swapped.decision.action, "consider-apply");
+  assert.equal(swapped.messages?.length, 3, "the fixture pins a projection");
+  return { entries, drive };
+}
+
+test("adapter: a pinned projection is what the reported count is checked against", async () => {
+  const { entries, drive } = await pinnedSession();
+  const turn = await drive(25_000);
+  const { ts, session, ...fields } = turn.decision;
+  assert.ok(ts !== undefined && session !== undefined);
+  assert.deepEqual(fields, {
+    event: "lcm",
+    kind: "context-decision",
+    action: "stable",
+    occupancy: 0.125,
+    tokens: 25_000,
+    window: 200_000,
+    soft: 0.7,
+    commit: 0.85,
+    committed: true,
+  });
+  assert.equal(turn.messages?.length, 3, "the pin is re-applied");
+  assert.equal(turn.rows.filter((m) => m.kind === "swap-applied").length, 0, "and not re-cut");
+
+  entries.push(msgEntry("e6", "user", "z".repeat(40_000)));
+  const grown = await drive(35_000);
+  const sample = grown.rows.find((m) => m.kind === "estimate-calibrated");
+  assert.ok(sample, "calibration keeps sampling after a projection");
+  assert.equal(sample.tokens, 10_000);
+  assert.ok(Number(sample.chars) > 40_000 && Number(sample.chars) < 40_100, String(sample.chars));
+});
+
+test("adapter: a count far below the pinned projection is still a stale report", async () => {
+  const { drive } = await pinnedSession();
+  const { decision, rawTokens } = await drive(1_000);
+  assert.equal(decision.tokensEstimated, true);
+  assert.ok(Number(decision.tokens) > 20_000 && Number(decision.tokens) < 21_000);
+  assert.ok(rawTokens > 190_000, "the estimate is the projection's, not the raw history's");
+});
+
+test("adapter: a pin whose tail changed falls back to the raw estimate", async () => {
+  const { entries, drive } = await pinnedSession();
+  entries[3] = msgEntry("e4", "user", `edited ${"y".repeat(81_000)}`);
+  const { decision, rows, rawTokens } = await drive(25_000);
+  assert.equal(decision.tokens, rawTokens);
+  assert.equal(decision.tokensEstimated, true);
+  assert.equal(rows.find((m) => m.kind === "swap-blocked")?.reason, "tail-mismatch");
+});
+
+test("adapter: a pin cut for another model falls back to the raw estimate", async () => {
+  const { drive } = await pinnedSession();
+  const { decision, messages, rawTokens } = await drive(25_000, "other-model");
+  assert.equal(decision.committed, false, "the policy drops the pin");
+  assert.equal(decision.tokens, rawTokens, "so the number describes what it would send");
+  assert.equal(decision.action, "consider-apply");
+  assert.equal(messages?.length, 3, "and the raw history does not reach the new model");
+});

@@ -36,6 +36,18 @@ export function contextChars(messages: readonly AssemblyMsg[]): number {
   return chars;
 }
 
+/** Characters of the projection a pin sends, by the same rendering: the
+ * synthetic plus the raw tail behind the cut. Null when the pin no longer
+ * matches these messages, so the caller counts the raw context instead. */
+export function projectionChars(
+  pin: { cutCount: number; tailKey: string; synthetic: AssemblyMsg },
+  messages: readonly AssemblyMsg[],
+): number | null {
+  const kept = messages[pin.cutCount];
+  if (!kept || tailKeyOf(kept) !== pin.tailKey) return null;
+  return contextChars([pin.synthetic, ...messages.slice(pin.cutCount)]);
+}
+
 export function cutIndexFor(
   messages: readonly AssemblyMsg[],
   keepRecentTokens: number,

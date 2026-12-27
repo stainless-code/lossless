@@ -22,7 +22,13 @@ import {
 } from "lossless-core";
 import { runCompaction } from "lossless-core";
 import { makeLlm, resetSummarizerState } from "lossless-core";
-import { cutIndexFor, buildSynthetic, contextChars, type AlignedEntry } from "lossless-core";
+import {
+  cutIndexFor,
+  buildSynthetic,
+  contextChars,
+  projectionChars,
+  type AlignedEntry,
+} from "lossless-core";
 import {
   CALIBRATION_SAMPLE_CAP,
   calibrate,
@@ -424,7 +430,7 @@ export default function (pi: ExtensionAPI) {
     if (record) appendMetric({ ...record, session: sessionTag });
   });
 
-  pi.on("turn_end", async (event, ctx) => {
+  pi.on("turn_end", async (_event, ctx) => {
     const raw = ctx.sessionManager.getEntries();
     const probe = computeRawIngestDelta(raw, ingestWatermark);
     const delta = collectMessageEntries(probe.reset ? raw : raw.slice(probe.startIndex));
@@ -460,7 +466,6 @@ export default function (pi: ExtensionAPI) {
         `lcm: ${s.messages} msgs · ${s.summaries} summaries · ${(s.dbBytes / 1024).toFixed(0)} KB`,
       ]);
     }
-    void event;
   });
 
   pi.on("context", async (event, ctx) => {
@@ -477,15 +482,20 @@ export default function (pi: ExtensionAPI) {
     // One turn, and this is the turn: Pi retries the refused request after
     // compacting, and a floor that outlived its retry would tax every later turn.
     overflowFloor = null;
-    const chars = contextChars(event.messages);
-    // a calibration sample either, because calibrating the estimator against itself
-    // would poison the ratio it is read with.
+    const mk = piModelKey(ctx);
+    // Pi measured the request the last turn sent, which is the projection while a
+    // pin stands. A pin the policy will drop for a new model or window sends the
+    // raw history, so that is what it has to be measured as.
+    const pin = mk === pinnedModelKey && usage.contextWindow === pinnedWindow ? commitState : null;
+    const chars =
+      (pin ? projectionChars(pin, event.messages) : null) ?? contextChars(event.messages);
+    // A stale report is not a calibration sample either, because calibrating the
+    // estimator against itself would poison the ratio it is read with.
     const estimated = tokensFromChars(chars);
     const stale = estimated > 0 && usage.tokens / estimated < STALE_REPORT_SHARE;
     const tokens = stale ? estimated : usage.tokens;
     const occupancy = tokens / effectiveWindow;
     if (!stale) sampleEstimate(chars, usage.tokens, db);
-    const mk = piModelKey(ctx);
     const zone = config.zones?.[mk];
     const merged = mergeZone(config, zone);
 
