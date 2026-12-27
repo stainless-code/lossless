@@ -157,15 +157,48 @@ jobs:
           # act on it. Capture the exit code directly; a pipe into tee would
           # report tee's status, not bun's.
           #
-          # Ignored: one high that lives only outside a published tarball.
+          # Ignored: highs that live only outside a published tarball.
           # path-to-regexp 6.1.0 comes from @astrojs/vercel's routing-utils;
           # the other path-to-regexp instance sits inside the
           # @earendil-works/pi-ai peer subtree the host supplies. Both bundles
           # keep their peers external. Reassess on every Blume or Pi bump; any
           # other path still blocks.
+          #
+          # tar and domutils have no fix their dependents accept. tar 8 breaks
+          # pacote (the @opencode/plugin dev dependency) and domutils 4 breaks
+          # css-select (Blume). Each advisory is listed by id, so a new one on
+          # either package still blocks. Drop a list when its dependents move.
+          tar_ignores=(
+            --ignore=GHSA-25mm-r35j-6hgm
+            --ignore=GHSA-343g-5v7x-x325
+            --ignore=GHSA-3wwj-8j6r-q339
+            --ignore=GHSA-4pf9-5fpx-xmr6
+            --ignore=GHSA-5qxq-cgm8-6j7r
+            --ignore=GHSA-6wwr-g865-f46r
+            --ignore=GHSA-72fp-85cc-g945
+            --ignore=GHSA-7c32-79xj-j3jp
+            --ignore=GHSA-9239-v992-p74f
+            --ignore=GHSA-98v3-7xjr-fg83
+            --ignore=GHSA-9hmx-4f52-v64x
+            --ignore=GHSA-ffhw-4r4q-5cwv
+            --ignore=GHSA-gvrf-jx37-rjv5
+            --ignore=GHSA-hqgx-p3r3-2cfg
+            --ignore=GHSA-jmj2-9c5q-vw73
+            --ignore=GHSA-mhqm-9wj8-w7r4
+            --ignore=GHSA-mpg7-vg3p-wc3m
+            --ignore=GHSA-qv2w-fc3h-pm27
+            --ignore=GHSA-rgjp-p5j7-w36x
+            --ignore=GHSA-wpwg-r92p-fjjh
+            --ignore=GHSA-xm6h-2993-3ch9
+          )
+          domutils_ignores=(
+            --ignore=GHSA-42h4-gpjh-8xhf
+            --ignore=GHSA-67qx-9g9r-35qr
+          )
           set +e
           out=$(NO_COLOR=1 bun audit --audit-level=high \
             --ignore=GHSA-9wv6-86v2-598j \
+            "${tar_ignores[@]}" "${domutils_ignores[@]}" \
             2>&1)
           code=$?
           set -e
