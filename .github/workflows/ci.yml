@@ -127,12 +127,20 @@ jobs:
 
       - name: Validate docs links
         run: vp run --filter ./apps/docs validate --strict
+        env:
+          # The changelog source reads the releases API, which rate limits
+          # anonymous calls from shared runners.
+          GITHUB_TOKEN: ${{ github.token }}
 
       - name: Typecheck the docs app
         run: vp run --filter ./apps/docs check --isolated
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
 
       - name: Build the docs site
         run: vp run --filter ./apps/docs build
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
 
       - name: Audit the built site
         run: vp run --filter ./apps/docs audit
