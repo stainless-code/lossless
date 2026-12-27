@@ -1,5 +1,12 @@
 # lossless-core
 
+## 0.1.4
+
+### Patch Changes
+
+- e4d21ef: Load on Bun without a transpiling loader. The diagnose bundle's host version lookup imported `findPackageJSON` from `node:module`, which Bun does not export, so importing `lossless-core` on Bun, or compiling `pi-lossless` into a Bun executable, failed with a `SyntaxError` before any code ran. The lookup now walks `node_modules` itself. Pi's own extension loader hid the gap, so a normal Pi install was not affected. Bun 1.4.0 is the oldest version that works, because the store needs `node:sqlite`. No config key, migration or metric row changes.
+- 203c1ab: Refresh the build toolchain and the inlined schema library. The OpenCode bundle now carries Typebox 1.4.12, and both packages are built with Vite+ 1.12.0. The suite runs against Pi 1.12.0, and the OpenCode adapter's host types are checked against 2.6.7. No config key, migration or metric row changes.
+
 ## 0.1.3
 
 ### Patch Changes
