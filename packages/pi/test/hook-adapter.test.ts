@@ -1715,6 +1715,25 @@ const DWARFED_HEAD = 700_000;
  * estimate, so the stale share alone cannot tell the two contexts apart. */
 const COMPARABLE_HEAD = 160_000;
 
+/** How Pi ends the request a context hook answered, with the count it measured. */
+async function endRequest(
+  fake: FakePi,
+  end: { tokens?: number; stopReason?: string; errorMessage?: string } = {},
+): Promise<void> {
+  const { tokens = 0, stopReason = "stop", errorMessage } = end;
+  await fake.handlers.get("message_end")!(
+    {
+      message: {
+        role: "assistant",
+        stopReason,
+        errorMessage,
+        usage: { input: tokens, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: tokens },
+      },
+    } as never,
+    {} as never,
+  );
+}
+
 async function pinnedSession(headChars = DWARFED_HEAD) {
   const fake = makeFakePi();
   mod(fake.pi as never);
@@ -1739,7 +1758,10 @@ async function pinnedSession(headChars = DWARFED_HEAD) {
   writer.close();
 
   const tag = basename(lcmDbPath(sessionFile));
-  const drive = async (tokens: number, on: { model?: string; window?: number } = {}) => {
+  const drive = async (
+    tokens: number,
+    on: { model?: string; window?: number; fails?: "error" | "aborted" } = {},
+  ) => {
     const mark = metricsMark();
     const messages = entries.flatMap((e) => sessionEntryToContextMessages(e as never));
     const res = (await fake.handlers.get("context")!(
@@ -1751,6 +1773,7 @@ async function pinnedSession(headChars = DWARFED_HEAD) {
         model: { provider: "test", id: on.model ?? "test-model" },
       } as never,
     )) as { messages: unknown[] } | undefined;
+    await endRequest(fake, on.fails ? { stopReason: on.fails } : { tokens });
     const rows = metricsSince(tag, mark);
     const decision = rows.find((m) => m.kind === "context-decision");
     assert.ok(decision, "the turn records a decision");
@@ -1795,6 +1818,7 @@ async function pinnedSession(headChars = DWARFED_HEAD) {
       } as never,
     );
     assert.equal(res, undefined);
+    await endRequest(fake, { tokens: 70_000 });
   };
   return { fake, entries, drive, ratio, calibrated, unmeasured };
 }
@@ -1955,4 +1979,131 @@ test("adapter: a turn that sends the raw history while a pin stands is not measu
   assert.equal(decision.tokens, 70_000);
   assert.equal(rows.filter((m) => m.kind === "estimate-calibrated").length, 0);
   assert.equal(ratio(), settled);
+});
+
+for (const fails of ["error", "aborted"] as const) {
+  test(`adapter: a dropped pin's count stays foreign after the request ends in ${fails}`, async () => {
+    const { entries, drive, ratio, calibrated } = await pinnedSession(COMPARABLE_HEAD);
+    const settled = await calibrated();
+    entries[3] = msgEntry("e4", "user", `edited ${"y".repeat(81_000)}`);
+    await drive(28_000, { fails });
+    const retry = await drive(28_000);
+    assert.equal(retry.decision.tokens, retry.rawTokens);
+    assert.equal(retry.decision.tokensEstimated, true);
+    assert.equal(retry.rows.filter((m) => m.kind === "estimate-calibrated").length, 0);
+    assert.equal(ratio(), settled);
+  });
+}
+
+test("adapter: a request that fails right after a swap still retries with the projection", async () => {
+  const { drive, ratio } = await pinnedSession(COMPARABLE_HEAD);
+  await drive(25_000, { fails: "error" });
+  const retry = await drive(25_000);
+  assert.equal(retry.decision.action, "stable");
+  assert.equal(retry.messages?.length, 3);
+  assert.equal(ratio(), undefined);
+});
+
+/** One session whose model can change between turns, on a history that never compacts. */
+async function switchingSession() {
+  const fake = makeFakePi();
+  mod(fake.pi as never);
+  const sessionFile = uniqueSessionFile();
+  const entries: FakeEntry[] = [
+    msgEntry("e1", "user", "hello there"),
+    msgEntry("e2", "assistant", "hi"),
+  ];
+  const start = (model: string) =>
+    fake.handlers.get("session_start")!(
+      {} as never,
+      { ...makeStartCtx(entries, sessionFile), model: { provider: "test", id: model } } as never,
+    );
+  await start("model-a");
+  const tag = basename(lcmDbPath(sessionFile));
+  const turn = async (
+    model: string,
+    tokens: number,
+    end: Parameters<typeof endRequest>[1] = { tokens },
+  ) => {
+    const mark = metricsMark();
+    entries.push(msgEntry(`t${entries.length}`, "assistant", "z".repeat(4_000)));
+    await fake.handlers.get("context")!(
+      { messages: entries.flatMap((e) => sessionEntryToContextMessages(e as never)) } as never,
+      {
+        hasUI: false,
+        sessionManager: sessionManagerOf(entries, sessionFile),
+        getContextUsage: () => ({ tokens, contextWindow: 1_000_000 }),
+        model: { provider: "test", id: model },
+      } as never,
+    );
+    await endRequest(fake, end);
+    const rows = metricsSince(tag, mark);
+    return {
+      occupancy: rows.find((m) => m.kind === "context-decision")?.occupancy,
+      samples: rows.filter((m) => m.kind === "estimate-calibrated").map((m) => m.tokens),
+    };
+  };
+  const stored = (model: string) => {
+    const reader = new LcmStore(lcmDbPath(sessionFile));
+    try {
+      return reader.getModelState(`test/${model}`);
+    } finally {
+      reader.close();
+    }
+  };
+  return { start, turn, stored };
+}
+
+const OVERFLOW = {
+  stopReason: "error",
+  errorMessage: "prompt is too long: 213462 tokens > 200000 maximum",
+};
+
+test("adapter: a window stated after a switch belongs to the model that refused", async () => {
+  const { turn, stored } = await switchingSession();
+  await turn("model-a", 100_000);
+  await turn("model-b", 100_000, OVERFLOW);
+  assert.equal(stored("model-b")?.contextWindow, 200_000);
+  assert.equal(stored("model-a")?.contextWindow ?? null, null);
+  assert.equal((await turn("model-b", 100_000)).occupancy, 0.5);
+  assert.equal((await turn("model-a", 100_000)).occupancy, 0.1, "the first model is not limited");
+  assert.equal((await turn("model-b", 100_000)).occupancy, 0.5, "and the correction comes back");
+});
+
+test("adapter: each model is calibrated from its own counts", async () => {
+  const { turn, stored } = await switchingSession();
+  for (const step of [0, 1, 2, 3]) await turn("model-a", 10_000 + step * 1_000);
+  const first = stored("model-a");
+  assert.equal(first?.samples, 3);
+  assert.ok(first.charsPerToken);
+
+  const seen = [];
+  for (const step of [0, 1, 2]) {
+    seen.push((await turn("model-b", 20_000 + step * 2_000)).samples);
+  }
+  assert.deepEqual(seen, [[], [], [2_000]], "B's first count is A's, its second is the baseline");
+  assert.equal(stored("model-b")?.samples, 1);
+  assert.deepEqual(stored("model-a"), first, "A's calibration is untouched");
+
+  await turn("model-a", 26_000);
+  await turn("model-a", 27_000);
+  await turn("model-a", 28_000);
+  assert.equal(stored("model-a")?.samples, 4, "A resumes from its own samples");
+  assert.equal(stored("model-a")?.charsPerToken, first.charsPerToken);
+});
+
+test("adapter: a session that starts without a shutdown reports no projection", async () => {
+  const { fake } = await pinnedSession();
+  const sessionFile = uniqueSessionFile();
+  const entries = [msgEntry("n1", "user", "a new session")];
+  await startSession(fake.handlers, entries, sessionFile);
+  const said: string[] = [];
+  await fake.commands.get("lcm")!.handler("status", {
+    hasUI: true,
+    sessionManager: sessionManagerOf(entries, sessionFile),
+    getContextUsage: () => undefined,
+    model: { provider: "test", id: "test-model" },
+    ui: { notify: (text: string) => said.push(text) },
+  });
+  assert.match(said.join("\n"), /projection: none/);
 });

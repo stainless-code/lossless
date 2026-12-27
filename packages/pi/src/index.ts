@@ -56,7 +56,7 @@ import {
 } from "lossless-core";
 import { makeRedact } from "lossless-core";
 
-import { piModelHost, piModelKey, piReader } from "./host.ts";
+import { carriesCount, piModelHost, piModelKey, piReader } from "./host.ts";
 import {
   createGrepTool,
   createDescribeTool,
@@ -73,6 +73,12 @@ import {
   staleReason,
 } from "./ui/config-io.ts";
 
+interface SentRequest {
+  model: string;
+  /** The pin whose projection it carried, or null for raw history. */
+  pin: CommitState | null;
+}
+
 let store: LcmStore | undefined;
 let sessionPath = "";
 let config: LcmConfig = {};
@@ -85,12 +91,15 @@ let overflowFloor: number | null = null;
 let storeGeneration = 0;
 let ingestWatermark: IngestWatermark | null = null;
 let sessionTag = "";
-let sessionModelKey = "";
+/** The model of the last request, which is the one a provider error or a count
+ * describes even when the user has picked another since. */
+let requestModelKey = "";
 let sessionCharsPerToken: number | null = null;
 let lastEstimateSample: (EstimateSample & { pin: CommitState | null }) | null = null;
-/** The pin whose projection the last request carried, or null for raw history. */
-let sentPin: CommitState | null = null;
-const estimateSamples: EstimateSample[] = [];
+let sentRequest: SentRequest = { model: "", pin: null };
+/** The last request Pi has a count for: a failed one leaves the older count in place. */
+let measuredRequest: SentRequest = sentRequest;
+const estimateSamples = new Map<string, EstimateSample[]>();
 let configProblems: string[] = [];
 const failedBoundaries = new Map<string, FailedBoundary>();
 
@@ -123,15 +132,27 @@ function lcmDataPath(sessionFile: string | undefined): string {
 function openStore(): LcmStore | undefined {
   if (sessionPath === "") return undefined;
   store ??= new LcmStore(sessionPath);
-  if (sessionCharsPerToken === null && sessionModelKey !== "") {
-    sessionCharsPerToken = store.getModelState(sessionModelKey)?.charsPerToken ?? null;
-  }
-  // The same read for the window a provider stated earlier: Pi's belief is wrong
-  // in the state that produced it, and the correction outlives the session.
-  if (providerWindow === null && sessionModelKey !== "") {
-    providerWindow = store.getModelState(sessionModelKey)?.contextWindow ?? null;
-  }
+  loadModelState(store);
   return store;
+}
+
+/** What earlier turns learned about the model, where this session has not
+ * learned it yet. The window is what a provider stated: Pi's belief is wrong in
+ * the state that produced it, and the correction outlives the session. */
+function loadModelState(from: LcmStore): void {
+  if (requestModelKey === "") return;
+  const learned = from.getModelState(requestModelKey);
+  sessionCharsPerToken ??= learned?.charsPerToken ?? null;
+  providerWindow ??= learned?.contextWindow ?? null;
+}
+
+function useModel(key: string): void {
+  if (key === requestModelKey) return;
+  requestModelKey = key;
+  sessionCharsPerToken = null;
+  providerWindow = null;
+  lastEstimateSample = null;
+  if (store) loadModelState(store);
 }
 
 function sampleEstimate(
@@ -142,14 +163,16 @@ function sampleEstimate(
 ): void {
   const previous = lastEstimateSample;
   lastEstimateSample = { chars, tokens: reported, pin };
-  if (!previous || previous.pin !== pin || sessionModelKey === "") return;
+  if (!previous || previous.pin !== pin || requestModelKey === "") return;
   const charsGrown = chars - previous.chars;
   const tokensGrown = reported - previous.tokens;
   if (charsGrown <= 0 || tokensGrown <= 0) return;
-  estimateSamples.push({ chars: charsGrown, tokens: tokensGrown });
-  if (estimateSamples.length > CALIBRATION_SAMPLE_CAP) estimateSamples.shift();
-  const charsPerToken = calibrate(estimateSamples);
-  target?.setModelState(sessionModelKey, { charsPerToken, samples: estimateSamples.length });
+  const samples = estimateSamples.get(requestModelKey) ?? [];
+  estimateSamples.set(requestModelKey, samples);
+  samples.push({ chars: charsGrown, tokens: tokensGrown });
+  if (samples.length > CALIBRATION_SAMPLE_CAP) samples.shift();
+  const charsPerToken = calibrate(samples);
+  target?.setModelState(requestModelKey, { charsPerToken, samples: samples.length });
   appendMetric({
     event: "lcm",
     kind: "estimate-calibrated",
@@ -157,7 +180,7 @@ function sampleEstimate(
     chars: charsGrown,
     tokens: tokensGrown,
     charsPerToken,
-    samples: estimateSamples.length,
+    samples: samples.length,
   });
 }
 
@@ -337,6 +360,7 @@ export default function (pi: ExtensionAPI) {
     ingestWatermark = null;
     failedBoundaries.clear();
     clampNotified = false;
+    commitState = null;
     pinnedModelKey = "";
     pinnedWindow = 0;
     providerWindow = null;
@@ -345,11 +369,12 @@ export default function (pi: ExtensionAPI) {
     const sessionFile = ctx.sessionManager.getSessionFile() ?? undefined;
     sessionPath = lcmDataPath(sessionFile);
     sessionTag = sessionPath.split("/").pop() ?? "";
-    sessionModelKey = piModelKey(ctx);
+    requestModelKey = piModelKey(ctx);
     sessionCharsPerToken = null;
     lastEstimateSample = null;
-    sentPin = null;
-    estimateSamples.length = 0;
+    sentRequest = { model: requestModelKey, pin: null };
+    measuredRequest = sentRequest;
+    estimateSamples.clear();
     store?.close();
     store = undefined;
     if (configProblems.length > 0) {
@@ -419,17 +444,18 @@ export default function (pi: ExtensionAPI) {
 
   pi.on("message_end", async (event, _ctx) => {
     if (event.message.role !== "assistant") return;
+    if (carriesCount(event.message)) measuredRequest = sentRequest;
     const named = windowFromError(event.message.errorMessage);
     if (named !== null && named !== providerWindow) {
       providerWindow = named;
-      if (store && sessionModelKey !== "") {
-        store.setModelWindow(sessionModelKey, named, WINDOW_SOURCE_PROVIDER);
+      if (store && requestModelKey !== "") {
+        store.setModelWindow(requestModelKey, named, WINDOW_SOURCE_PROVIDER);
       }
       appendMetric({
         event: "lcm",
         kind: "window-corrected",
         session: sessionTag,
-        model: sessionModelKey,
+        model: requestModelKey,
         window: named,
         source: WINDOW_SOURCE_PROVIDER,
       });
@@ -477,8 +503,9 @@ export default function (pi: ExtensionAPI) {
   });
 
   pi.on("context", async (event, ctx) => {
-    const measuredPin = sentPin;
-    sentPin = null;
+    const mk = piModelKey(ctx);
+    useModel(mk);
+    sentRequest = { model: mk, pin: null };
     if (!store || config.assemblyEnabled === false) return;
     const db = store;
 
@@ -492,19 +519,19 @@ export default function (pi: ExtensionAPI) {
     // One turn, and this is the turn: Pi retries the refused request after
     // compacting, and a floor that outlived its retry would tax every later turn.
     overflowFloor = null;
-    const mk = piModelKey(ctx);
     const held = mk === pinnedModelKey && usage.contextWindow === pinnedWindow ? commitState : null;
     const projected = held && projectionChars(held, event.messages);
     const pin = projected === null ? null : held;
     const chars = projected ?? contextChars(event.messages);
     const estimated = tokensFromChars(chars);
-    // Pi's count describes the last request. When that carried another context
-    // than this turn reads, a low count is wrong however plausible it looks.
-    const comparable = measuredPin === pin;
+    // When the measured request carried another context than this turn reads, a
+    // low count is wrong however plausible it looks.
+    const comparable = measuredRequest.pin === pin;
     const stale = usage.tokens < estimated * (comparable ? STALE_REPORT_SHARE : 1);
     const tokens = stale ? estimated : usage.tokens;
     const occupancy = tokens / effectiveWindow;
-    if (comparable && !stale) sampleEstimate(chars, usage.tokens, pin, db);
+    if (comparable && !stale && measuredRequest.model === mk)
+      sampleEstimate(chars, usage.tokens, pin, db);
     const zone = config.zones?.[mk];
     const merged = mergeZone(config, zone);
 
@@ -546,7 +573,7 @@ export default function (pi: ExtensionAPI) {
     );
 
     commitState = result.commitState;
-    sentPin = commitState;
+    sentRequest = { model: mk, pin: commitState };
     pinnedModelKey = result.pinnedModelKey;
     pinnedWindow = result.pinnedWindow;
     clampNotified = result.clampNotified;

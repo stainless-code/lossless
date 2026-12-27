@@ -53,6 +53,13 @@ export function piModelKey(ctx: { readonly model?: PiModelKey | undefined }): st
   return `${model.provider}/${model.id}`;
 }
 
+/** Whether Pi reads its context count from this message: the rule its own
+ * `getAssistantUsage` applies, which it does not export. */
+export function carriesCount({ stopReason, usage }: AssistantMessage): boolean {
+  if (stopReason === "error" || stopReason === "aborted" || !usage) return false;
+  return (usage.totalTokens || usage.input + usage.output + usage.cacheRead + usage.cacheWrite) > 0;
+}
+
 function refOf(model: PiModel | undefined): ModelRef<PiModel> | undefined {
   if (!model?.provider || !model.id) return undefined;
   return { key: `${model.provider}/${model.id}`, reasoning: model.reasoning, model };
