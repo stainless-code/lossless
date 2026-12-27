@@ -250,11 +250,10 @@ Each of these was verified in peer source and is worth doing only with a reason.
   model misreading recovered text as instructions or as current state.
 - **A staleness mark on recalled file content.** When recall returns text about a
   path that a later tool call in the same session wrote or edited, say that the
-  text may be out of date. [Mulch](https://github.com/jayminwest/mulch) does the
-  equivalent for its notes: it marks one stale after five commits to the files
-  it names. Ours would read the stored tool calls, because a descriptor's hash
-  covers the text the tool returned and not the file on disk. Deferred until a
-  real session shows the model acting on outdated recalled text.
+  text may be out of date. The signal would come from the stored tool calls,
+  because a descriptor's hash covers the text the tool returned and not the file
+  on disk. Deferred until a real session shows the model acting on outdated
+  recalled text.
 - **Splitting the redactor into a pattern-only mask and an assignment mask**, so
   the diagnose bundle can mask every string in a metrics row rather than only the
   keys `FOREIGN_TEXT_FIELDS` names. Deferred because the allowlist is correct
