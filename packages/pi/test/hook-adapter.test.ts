@@ -1783,7 +1783,20 @@ async function pinnedSession(headChars = DWARFED_HEAD) {
     assert.ok(settled && settled > 4 && settled < 4.1, `the fixture calibrates: ${settled}`);
     return settled;
   };
-  return { fake, entries, drive, ratio, calibrated };
+  /** Pi knows no count for this turn, so the hook leaves the raw history alone. */
+  const unmeasured = async (): Promise<void> => {
+    const res = await fake.handlers.get("context")!(
+      { messages: entries.flatMap((e) => sessionEntryToContextMessages(e as never)) } as never,
+      {
+        hasUI: false,
+        sessionManager: sessionManagerOf(entries, sessionFile),
+        getContextUsage: () => ({ tokens: null, contextWindow: 200_000 }),
+        model: { provider: "test", id: "test-model" },
+      } as never,
+    );
+    assert.equal(res, undefined);
+  };
+  return { fake, entries, drive, ratio, calibrated, unmeasured };
 }
 
 test("adapter: a pinned projection is what the reported count is checked against", async () => {
@@ -1931,4 +1944,15 @@ test("adapter: a dropped pin's count is no calibration baseline when it exceeds 
   const next = await drive(112_000);
   const sample = next.rows.find((m) => m.kind === "estimate-calibrated");
   assert.equal(sample?.tokens, 1_000, "sampling resumes once two counts describe the raw history");
+});
+
+test("adapter: a turn that sends the raw history while a pin stands is not measured as the pin", async () => {
+  const { entries, drive, ratio, calibrated, unmeasured } = await pinnedSession(COMPARABLE_HEAD);
+  const settled = await calibrated();
+  await unmeasured();
+  entries.push(msgEntry("e6", "user", "z".repeat(4_000)));
+  const { decision, rows } = await drive(70_000);
+  assert.equal(decision.tokens, 70_000);
+  assert.equal(rows.filter((m) => m.kind === "estimate-calibrated").length, 0);
+  assert.equal(ratio(), settled);
 });
