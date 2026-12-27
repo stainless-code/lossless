@@ -30,6 +30,7 @@ import {
   type AlignedEntry,
 } from "lossless-core";
 import {
+  CALIBRATION_MIN_SAMPLES,
   CALIBRATION_SAMPLE_CAP,
   calibrate,
   scaledBudget,
@@ -56,7 +57,7 @@ import {
 } from "lossless-core";
 import { makeRedact } from "lossless-core";
 
-import { carriesCount, piModelHost, piModelKey, piReader } from "./host.ts";
+import { carriesCount, lastCount, piModelHost, piModelKey, piReader } from "./host.ts";
 import {
   createGrepTool,
   createDescribeTool,
@@ -79,6 +80,14 @@ interface SentRequest {
   pin: CommitState | null;
 }
 
+interface LearnedModel {
+  charsPerToken: number | null;
+  /** The window a provider stated: Pi's belief is wrong in the state that
+   * produced it, and the correction outlives the session. */
+  window: number | null;
+  samples: EstimateSample[];
+}
+
 let store: LcmStore | undefined;
 let sessionPath = "";
 let config: LcmConfig = {};
@@ -86,7 +95,6 @@ let commitState: CommitState | null = null;
 let clampNotified = false;
 let pinnedModelKey = "";
 let pinnedWindow = 0;
-let providerWindow: number | null = null;
 let overflowFloor: number | null = null;
 let storeGeneration = 0;
 let ingestWatermark: IngestWatermark | null = null;
@@ -94,12 +102,13 @@ let sessionTag = "";
 /** The model of the last request, which is the one a provider error or a count
  * describes even when the user has picked another since. */
 let requestModelKey = "";
-let sessionCharsPerToken: number | null = null;
 let lastEstimateSample: (EstimateSample & { pin: CommitState | null }) | null = null;
-let sentRequest: SentRequest = { model: "", pin: null };
+/** Pi counts the raw history itself when no answer measured it. */
+const RAW_ESTIMATE: SentRequest = { model: "", pin: null };
+let sentRequest: SentRequest = RAW_ESTIMATE;
 /** The last request Pi has a count for: a failed one leaves the older count in place. */
 let measuredRequest: SentRequest = sentRequest;
-const estimateSamples = new Map<string, EstimateSample[]>();
+const learnedModels = new Map<string, LearnedModel>();
 let configProblems: string[] = [];
 const failedBoundaries = new Map<string, FailedBoundary>();
 
@@ -132,27 +141,31 @@ function lcmDataPath(sessionFile: string | undefined): string {
 function openStore(): LcmStore | undefined {
   if (sessionPath === "") return undefined;
   store ??= new LcmStore(sessionPath);
-  loadModelState(store);
   return store;
 }
 
-/** What earlier turns learned about the model, where this session has not
- * learned it yet. The window is what a provider stated: Pi's belief is wrong in
- * the state that produced it, and the correction outlives the session. */
-function loadModelState(from: LcmStore): void {
-  if (requestModelKey === "") return;
-  const learned = from.getModelState(requestModelKey);
-  sessionCharsPerToken ??= learned?.charsPerToken ?? null;
-  providerWindow ??= learned?.contextWindow ?? null;
+/** What this session knows about a model. A value holds once it is known, so a
+ * budget does not move under a session while its calibration settles. */
+function learned(modelKey: string): LearnedModel {
+  let model = learnedModels.get(modelKey);
+  if (!model) {
+    model = { charsPerToken: null, window: null, samples: [] };
+    learnedModels.set(modelKey, model);
+  }
+  if (modelKey !== "" && (model.charsPerToken === null || model.window === null)) {
+    const stored = store?.getModelState(modelKey);
+    model.charsPerToken ??= stored?.charsPerToken ?? null;
+    model.window ??= stored?.contextWindow ?? null;
+  }
+  return model;
 }
 
-function useModel(key: string): void {
-  if (key === requestModelKey) return;
-  requestModelKey = key;
-  sessionCharsPerToken = null;
-  providerWindow = null;
+function startRequest(modelKey: string): void {
+  sentRequest = { model: modelKey, pin: null };
+  if (modelKey === requestModelKey) return;
+  requestModelKey = modelKey;
+  overflowFloor = null;
   lastEstimateSample = null;
-  if (store) loadModelState(store);
 }
 
 function sampleEstimate(
@@ -167,12 +180,13 @@ function sampleEstimate(
   const charsGrown = chars - previous.chars;
   const tokensGrown = reported - previous.tokens;
   if (charsGrown <= 0 || tokensGrown <= 0) return;
-  const samples = estimateSamples.get(requestModelKey) ?? [];
-  estimateSamples.set(requestModelKey, samples);
+  const { samples, charsPerToken: known } = learned(requestModelKey);
   samples.push({ chars: charsGrown, tokens: tokensGrown });
   if (samples.length > CALIBRATION_SAMPLE_CAP) samples.shift();
   const charsPerToken = calibrate(samples);
-  target?.setModelState(requestModelKey, { charsPerToken, samples: samples.length });
+  if (known === null || samples.length >= CALIBRATION_MIN_SAMPLES) {
+    target?.setModelState(requestModelKey, { charsPerToken, samples: samples.length });
+  }
   appendMetric({
     event: "lcm",
     kind: "estimate-calibrated",
@@ -353,7 +367,8 @@ export default function (pi: ExtensionAPI) {
   const redact = makeRedact(() => config);
 
   const getStore = () => store;
-  const keepRecent = () => scaledBudget(config.keepRecentTokens ?? 20_000, sessionCharsPerToken);
+  const keepRecent = (modelKey: string) =>
+    scaledBudget(config.keepRecentTokens ?? 20_000, learned(modelKey).charsPerToken);
 
   pi.on("session_start", async (_event, ctx) => {
     storeGeneration++;
@@ -363,18 +378,18 @@ export default function (pi: ExtensionAPI) {
     commitState = null;
     pinnedModelKey = "";
     pinnedWindow = 0;
-    providerWindow = null;
     overflowFloor = null;
     resetSummarizerState();
     const sessionFile = ctx.sessionManager.getSessionFile() ?? undefined;
     sessionPath = lcmDataPath(sessionFile);
     sessionTag = sessionPath.split("/").pop() ?? "";
     requestModelKey = piModelKey(ctx);
-    sessionCharsPerToken = null;
     lastEstimateSample = null;
     sentRequest = { model: requestModelKey, pin: null };
-    measuredRequest = sentRequest;
-    estimateSamples.clear();
+    const inherited = lastCount(ctx.sessionManager.getBranch());
+    measuredRequest =
+      inherited.kind === "answer" ? { model: inherited.model, pin: null } : sentRequest;
+    learnedModels.clear();
     store?.close();
     store = undefined;
     if (configProblems.length > 0) {
@@ -446,8 +461,9 @@ export default function (pi: ExtensionAPI) {
     if (event.message.role !== "assistant") return;
     if (carriesCount(event.message)) measuredRequest = sentRequest;
     const named = windowFromError(event.message.errorMessage);
-    if (named !== null && named !== providerWindow) {
-      providerWindow = named;
+    const model = learned(requestModelKey);
+    if (named !== null && named !== model.window) {
+      model.window = named;
       if (store && requestModelKey !== "") {
         store.setModelWindow(requestModelKey, named, WINDOW_SOURCE_PROVIDER);
       }
@@ -504,8 +520,7 @@ export default function (pi: ExtensionAPI) {
 
   pi.on("context", async (event, ctx) => {
     const mk = piModelKey(ctx);
-    useModel(mk);
-    sentRequest = { model: mk, pin: null };
+    startRequest(mk);
     if (!store || config.assemblyEnabled === false) return;
     const db = store;
 
@@ -513,7 +528,7 @@ export default function (pi: ExtensionAPI) {
     if (!usage || usage.tokens == null || !usage.contextWindow) return;
     const effectiveWindow = Math.min(
       usage.contextWindow,
-      providerWindow ?? Number.POSITIVE_INFINITY,
+      learned(mk).window ?? Number.POSITIVE_INFINITY,
       overflowFloor ?? Number.POSITIVE_INFINITY,
     );
     // One turn, and this is the turn: Pi retries the refused request after
@@ -524,14 +539,20 @@ export default function (pi: ExtensionAPI) {
     const pin = projected === null ? null : held;
     const chars = projected ?? contextChars(event.messages);
     const estimated = tokensFromChars(chars);
-    // When the measured request carried another context than this turn reads, a
-    // low count is wrong however plausible it looks.
-    const comparable = measuredRequest.pin === pin;
-    const stale = usage.tokens < estimated * (comparable ? STALE_REPORT_SHARE : 1);
+    const measured =
+      lastCount(ctx.sessionManager.getBranch()).kind === "discarded"
+        ? RAW_ESTIMATE
+        : measuredRequest;
+    const comparable = measured.pin === pin;
+    // A projection is part of the raw history, so a count of the other one is too
+    // high for a projection, and too low for the raw history unless it exceeds
+    // the estimate.
+    const stale = comparable
+      ? usage.tokens < estimated * STALE_REPORT_SHARE
+      : pin !== null || usage.tokens < estimated;
     const tokens = stale ? estimated : usage.tokens;
     const occupancy = tokens / effectiveWindow;
-    if (comparable && !stale && measuredRequest.model === mk)
-      sampleEstimate(chars, usage.tokens, pin, db);
+    if (comparable && !stale && measured.model === mk) sampleEstimate(chars, usage.tokens, pin, db);
     const zone = config.zones?.[mk];
     const merged = mergeZone(config, zone);
 
@@ -547,8 +568,8 @@ export default function (pi: ExtensionAPI) {
         modelKey: mk,
         zone: zone ? mk : undefined,
         thresholds: merged,
-        keepRecentTokens: keepRecent(),
-        summaryTokens: scaledBudget(config.summaryTokens ?? 1500, sessionCharsPerToken),
+        keepRecentTokens: keepRecent(mk),
+        summaryTokens: scaledBudget(config.summaryTokens ?? 1500, learned(mk).charsPerToken),
         clampNotified,
         commitState,
         pinnedModelKey,
@@ -632,7 +653,7 @@ export default function (pi: ExtensionAPI) {
         kind: "window-floor",
         session: sessionTag,
         tokens: event.preparation.tokensBefore,
-        window: providerWindow,
+        window: learned(requestModelKey).window,
       });
     }
     if (!store) return;
@@ -657,6 +678,7 @@ export default function (pi: ExtensionAPI) {
       if (!llm) return; // falls back to Pi default; makeLlm recorded why
 
       await awaitPassInFlight();
+      const { charsPerToken } = learned(piModelKey(ctx));
 
       const outcome = await (async () => {
         const { token, dropped } = store.openRun({ session: sessionTag });
@@ -671,12 +693,12 @@ export default function (pi: ExtensionAPI) {
                 ...(e.payload === undefined ? {} : { payload: e.payload }),
               })),
               previousSummary: preparation.previousSummary,
-              targetTokens: scaledBudget(config.summaryTokens ?? 1500, sessionCharsPerToken),
+              targetTokens: scaledBudget(config.summaryTokens ?? 1500, charsPerToken),
               frontierFrom: branchMsgs[0]?.entryId,
             },
             llm,
             {
-              leafChunkTokens: scaledBudget(config.leafChunkTokens ?? 3000, sessionCharsPerToken),
+              leafChunkTokens: scaledBudget(config.leafChunkTokens ?? 3000, charsPerToken),
               redact,
               session: sessionTag,
               stage: "blocking",
@@ -811,6 +833,7 @@ export default function (pi: ExtensionAPI) {
     const token = ++passToken;
     const conditions = passConditions(config);
     const kickedUnder = piModelKey(ctx);
+    const { charsPerToken } = learned(kickedUnder);
     passStartedAt = Date.now();
     // Deliberately NOT bound to ctx.signal: this must survive the turn.
     passInFlight = runCompaction(
@@ -822,11 +845,11 @@ export default function (pi: ExtensionAPI) {
           text: e.text,
           ...(e.payload === undefined ? {} : { payload: e.payload }),
         })),
-        targetTokens: scaledBudget(conditions.summaryTokens, sessionCharsPerToken),
+        targetTokens: scaledBudget(conditions.summaryTokens, charsPerToken),
       },
       llm,
       {
-        leafChunkTokens: scaledBudget(conditions.leafChunkTokens, sessionCharsPerToken),
+        leafChunkTokens: scaledBudget(conditions.leafChunkTokens, charsPerToken),
         maxChunks: conditions.maxAsyncChunks,
         redact,
         session: sessionTag,
@@ -1003,12 +1026,13 @@ export default function (pi: ExtensionAPI) {
     getCommitState: () => commitState,
     getDbPath: (sessionFile) => lcmDataPath(sessionFile),
     keepRecentTokens: keepRecent,
-    healBudgets: () => {
-      const targetTokens = scaledBudget(config.summaryTokens ?? 1500, sessionCharsPerToken);
+    healBudgets: (modelKey) => {
+      const { charsPerToken } = learned(modelKey);
+      const targetTokens = scaledBudget(config.summaryTokens ?? 1500, charsPerToken);
       const sourceTokens =
         config.healSourceTokens === undefined
           ? undefined
-          : scaledBudget(config.healSourceTokens, sessionCharsPerToken);
+          : scaledBudget(config.healSourceTokens, charsPerToken);
       return {
         targetTokens,
         callBudgetTokens: config.summarizerTokensPerCall ?? 60_000,

@@ -1,7 +1,7 @@
 import { fileURLToPath } from "node:url";
 
 import type { AssistantMessage, Message, ToolCall } from "@earendil-works/pi-ai";
-import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
+import type { ExtensionContext, SessionEntry } from "@earendil-works/pi-coding-agent";
 import { hostVersion, packageVersionNear } from "lossless-core";
 import type {
   CompletionRequest,
@@ -58,6 +58,30 @@ export function piModelKey(ctx: { readonly model?: PiModelKey | undefined }): st
 export function carriesCount({ stopReason, usage }: AssistantMessage): boolean {
   if (stopReason === "error" || stopReason === "aborted" || !usage) return false;
   return (usage.totalTokens || usage.input + usage.output + usage.cacheRead + usage.cacheWrite) > 0;
+}
+
+/** Where Pi's context count comes from. An edit or a compaction after the last
+ * counted answer makes Pi discard that count and estimate the raw history; a
+ * retry records such an edit to leave the failed attempt out. */
+export type LastCount =
+  | { kind: "none" }
+  | { kind: "discarded" }
+  | { kind: "answer"; model: string };
+
+export function lastCount(branch: readonly SessionEntry[]): LastCount {
+  for (let i = branch.length - 1; i >= 0; i--) {
+    const entry = branch[i]!;
+    if (entry.type === "context_edit" || entry.type === "compaction") return { kind: "discarded" };
+    if (entry.type !== "message" || entry.message.role !== "assistant") continue;
+    const { message } = entry;
+    if (carriesCount(message)) {
+      return {
+        kind: "answer",
+        model: piModelKey({ model: { provider: message.provider, id: message.model } }),
+      };
+    }
+  }
+  return { kind: "none" };
 }
 
 function refOf(model: PiModel | undefined): ModelRef<PiModel> | undefined {

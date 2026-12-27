@@ -54,10 +54,14 @@ export interface LcmCommandDeps {
   clearCommitState: () => void;
   getCommitState: () => CommitState | null;
   getDbPath(sessionFile: string | undefined): string;
-  keepRecentTokens(): number;
+  keepRecentTokens(modelKey: string): number;
   /** The calibrated heal target and source window. The command itself has no
    * session calibration, so Pi resolves both from the same sample. */
-  healBudgets?: () => { targetTokens: number; sourceTokens?: number; callBudgetTokens: number };
+  healBudgets?: (modelKey: string) => {
+    targetTokens: number;
+    sourceTokens?: number;
+    callBudgetTokens: number;
+  };
 }
 
 export const LCM_SUBCOMMANDS = [
@@ -572,7 +576,7 @@ export function registerLcmCommand(
         }
         const healTokens = config.summarizerTokensPerHeal ?? DEFAULT_SUMMARIZER_TOKENS_PER_HEAL;
         healInFlight.add(session);
-        const budgets = deps.healBudgets?.() ?? {
+        const budgets = deps.healBudgets?.(piModelKey(ctx)) ?? {
           targetTokens: config.summaryTokens ?? 1500,
           callBudgetTokens: config.summarizerTokensPerCall ?? 60_000,
         };
@@ -726,7 +730,7 @@ export function registerLcmCommand(
             chain,
             zoneConfigured: z !== undefined,
             config,
-            keepRecentTokens: deps.keepRecentTokens(),
+            keepRecentTokens: deps.keepRecentTokens(mk),
             configPath: lcmConfigPath(),
           }),
         ];
@@ -816,7 +820,7 @@ export function registerLcmCommand(
             chain,
             zoneConfigured: z !== undefined,
             config: effective,
-            keepRecentTokens: deps.keepRecentTokens(),
+            keepRecentTokens: deps.keepRecentTokens(mk),
           },
           config: { effective: JSON.stringify(effective), path: lcmConfigPath() },
           metrics: collectMetricsEvents().filter((e) => e.session === tag),
