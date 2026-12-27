@@ -495,6 +495,7 @@ test("adapter: two context observations calibrate the estimator against Pi's cou
         model: { provider: "test", id: "test-model" },
       } as never,
     );
+  await endRequest(fake, { tokens: 10_000 });
   await observe(1, 10_000);
   assert.deepEqual(
     metricsSince(tag, mark).filter((m) => m.kind === "estimate-calibrated"),
@@ -1685,6 +1686,7 @@ test("adapter: a reported count that fits the context on hand is used as it arri
         model: { provider: "test", id: "test-model" },
       } as never,
     );
+  await endRequest(fake, { tokens: 90_000 });
   await drive();
   entries.push(msgEntry("e3", "user", "b".repeat(400_000)));
   usage.tokens = 200_000;
@@ -2128,7 +2130,7 @@ test("adapter: a window stated after a switch belongs to the model that refused"
 
 test("adapter: each model is calibrated from its own counts", async () => {
   const { turn, stored } = await switchingSession();
-  for (const step of [0, 1, 2, 3]) await turn("model-a", 10_000 + step * 1_000);
+  for (const step of [0, 1, 2, 3, 4]) await turn("model-a", 9_000 + step * 1_000);
   const first = stored("model-a");
   assert.equal(first?.samples, 3);
   assert.ok(first.charsPerToken);
@@ -2178,6 +2180,25 @@ test("adapter: an overflow floor armed on one model does not limit the next", as
   assert.equal((await turn("model-b", 100_000)).occupancy, 0.1);
 });
 
+function seedTruncated(sessionFile: string, entryId: string): void {
+  const writer = new LcmStore(lcmDbPath(sessionFile));
+  try {
+    for (const node of writer.allSummaries())
+      writer.updateSummaryText(node.id, "[lcm:truncated]\nold", 5);
+    writer.insertSummary({
+      kind: "leaf",
+      text: "[lcm:truncated]\nmechanical",
+      tokens: 5,
+      depth: 0,
+      firstEntryId: entryId,
+      lastEntryId: entryId,
+      messageIds: [writer.messageByEntryId(entryId)!.id],
+    });
+  } finally {
+    writer.close();
+  }
+}
+
 test("adapter: a command and a compaction use the ratio of the model they run on", async () => {
   const { fake, entries, sessionFile, start, turn, learn } = await switchingSession();
   learn("model-a", 2);
@@ -2204,6 +2225,11 @@ test("adapter: a command and a compaction use the ratio of the model they run on
       ui: { notify: (text: string) => said.push(text), setWidget: () => {} },
     };
     await fake.commands.get("lcm")!.handler("doctor", ctx);
+    await fake.commands.get("lcm")!.handler("diagnose", ctx);
+    seedTruncated(sessionFile, entries[0]!.id);
+    await fake.commands.get("lcm")!.handler("heal --apply --max-nodes 1", ctx);
+    const healTokens = maxTokens;
+    maxTokens = undefined;
     entries.push(msgEntry(`c${entries.length}`, "user", `continue ${"q".repeat(400)}`));
     entries.push(msgEntry(`c${entries.length}`, "user", "and again"));
     await fake.handlers.get("session_before_compact")!(
@@ -2213,12 +2239,14 @@ test("adapter: a command and a compaction use the ratio of the model they run on
       } as never,
       ctx as never,
     );
-    return { keepRecent: /keepRecent: (\d+)/.exec(said.join("\n"))?.[1], maxTokens };
+    const keepRecent = [...said.join("\n").matchAll(/keepRecent: (\d+)/g)].map((m) => m[1]);
+    return { keepRecent, healTokens, maxTokens };
   };
   const switched = await on("model-b");
-  assert.equal(switched.keepRecent, "30000", "20,000 at 6 characters per token");
+  assert.deepEqual(switched.keepRecent, ["30000", "30000"], "20,000 at 6 characters per token");
   const back = await on("model-a");
-  assert.equal(back.keepRecent, "10000", "20,000 at 2 characters per token");
+  assert.deepEqual(back.keepRecent, ["10000", "10000"], "20,000 at 2 characters per token");
+  assert.ok(switched.healTokens && back.healTokens && switched.healTokens > back.healTokens);
   assert.ok(switched.maxTokens && back.maxTokens && switched.maxTokens > back.maxTokens);
 });
 
@@ -2226,6 +2254,7 @@ test("adapter: a resumed session keeps its stored ratio until three new samples 
   const { start, turn, stored, learn } = await switchingSession();
   learn("model-a", 5.5);
   await start("model-a");
+  await turn("model-a", 9_000);
   await turn("model-a", 10_000);
   await turn("model-a", 11_000);
   await turn("model-a", 12_000);
@@ -2256,4 +2285,31 @@ test("adapter: a session resumed on another model does not calibrate it from the
     samples.push((await turn("model-b", tokens)).samples);
   }
   assert.deepEqual(samples, [[], [], [1_000]]);
+});
+
+test("adapter: Pi's own estimate on a session's first turn is not a calibration baseline", async () => {
+  const { turn } = await switchingSession();
+  const samples = [];
+  for (const tokens of [3_000, 14_000, 15_000]) {
+    samples.push((await turn("model-a", tokens)).samples);
+  }
+  assert.deepEqual(samples, [[], [], [1_000]]);
+});
+
+test("adapter: a branch reached by /tree is not measured by the count of the one it left", async () => {
+  const { fake, entries, drive, ratio, calibrated } = await pinnedSession(COMPARABLE_HEAD);
+  const settled = await calibrated();
+  await fake.handlers.get("session_tree")!(
+    { oldLeafId: entries.at(-1)!.id, newLeafId: "e5" } as never,
+    { sessionManager: sessionManagerOf(entries) } as never,
+  );
+  entries.push(msgEntry("b1", "user", "b".repeat(4_000)));
+  const arrived = await drive(70_000);
+  assertProjectionEstimate(arrived.decision);
+  assert.equal(arrived.rows.filter((m) => m.kind === "estimate-calibrated").length, 0);
+  entries.push(msgEntry("b2", "assistant", "b".repeat(4_000)));
+  const measured = await drive(80_000);
+  assert.equal(measured.decision.tokens, 80_000, "the next answer measures the new branch");
+  assert.equal(measured.rows.filter((m) => m.kind === "estimate-calibrated").length, 0);
+  assert.equal(ratio(), settled);
 });

@@ -76,8 +76,9 @@ import {
 
 interface SentRequest {
   model: string;
-  /** The pin whose projection it carried, or null for raw history. */
-  pin: CommitState | null;
+  /** The pin whose projection it carried, null for raw history, and undefined
+   * when that is not known. */
+  pin: CommitState | null | undefined;
 }
 
 interface LearnedModel {
@@ -105,6 +106,7 @@ let requestModelKey = "";
 let lastEstimateSample: (EstimateSample & { pin: CommitState | null }) | null = null;
 /** Pi counts the raw history itself when no answer measured it. */
 const RAW_ESTIMATE: SentRequest = { model: "", pin: null };
+const UNKNOWN_REQUEST: SentRequest = { model: "", pin: undefined };
 let sentRequest: SentRequest = RAW_ESTIMATE;
 /** The last request Pi has a count for: a failed one leaves the older count in place. */
 let measuredRequest: SentRequest = sentRequest;
@@ -388,7 +390,7 @@ export default function (pi: ExtensionAPI) {
     sentRequest = { model: requestModelKey, pin: null };
     const inherited = lastCount(ctx.sessionManager.getBranch());
     measuredRequest =
-      inherited.kind === "answer" ? { model: inherited.model, pin: null } : sentRequest;
+      inherited.kind === "answer" ? { model: inherited.model, pin: null } : RAW_ESTIMATE;
     learnedModels.clear();
     store?.close();
     store = undefined;
@@ -430,6 +432,8 @@ export default function (pi: ExtensionAPI) {
   });
 
   pi.on("session_tree", async (event, ctx) => {
+    measuredRequest = UNKNOWN_REQUEST;
+    lastEstimateSample = null;
     if (!store) return;
     const { removed, restored } = reconcileBranch(
       ctx.sessionManager,
@@ -461,9 +465,8 @@ export default function (pi: ExtensionAPI) {
     if (event.message.role !== "assistant") return;
     if (carriesCount(event.message)) measuredRequest = sentRequest;
     const named = windowFromError(event.message.errorMessage);
-    const model = learned(requestModelKey);
-    if (named !== null && named !== model.window) {
-      model.window = named;
+    if (named !== null && named !== learned(requestModelKey).window) {
+      learned(requestModelKey).window = named;
       if (store && requestModelKey !== "") {
         store.setModelWindow(requestModelKey, named, WINDOW_SOURCE_PROVIDER);
       }
