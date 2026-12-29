@@ -277,34 +277,45 @@ describe("checkpoint adoption", () => {
     }
   });
 
-  it("does not estimate with a pin cut for another window", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "opencode-lossless-checkpoint-window-"));
-    const seeded = seed(dir);
-    try {
-      const [user, answer] = oneTurn(0);
-      if (user === undefined || answer === undefined) throw new Error("the fixture has one turn");
-      const { tokens: _count, ...uncounted } = answer;
-      const stored = history(
-        { lcm: true, summaryIds: [seeded.summaryId], cutCount: 2, checkpoint: "ck-1" },
-        [user, uncounted],
-      );
-      let window = CONTEXT_WINDOW;
-      const project = projector({
-        sidecars: seeded.sidecars,
-        stored,
-        keep: 1,
-        windowOf: () => Promise.resolve(window),
-      });
-      await project.project(event(outgoing(0)));
-      window = CONTEXT_WINDOW * 2;
-      await project.project(event(outgoing(0)));
-      expect(last(dir).tokens).toBe(
-        tokensFromChars(contextChars(storedEntries(SESSION, stored).raw)),
-      );
-    } finally {
-      seeded.close();
-    }
-  });
+  for (const change of ["window", "model"] as const) {
+    it(`keeps counting the checkpoint on the turn the ${change} changes`, async () => {
+      const dir = mkdtempSync(join(tmpdir(), "opencode-lossless-checkpoint-change-"));
+      const seeded = seed(dir);
+      try {
+        const [user, answer] = oneTurn(0);
+        if (user === undefined || answer === undefined) throw new Error("the fixture has one turn");
+        const { tokens: _count, ...uncounted } = answer;
+        const stored = history(
+          { lcm: true, summaryIds: [seeded.summaryId], cutCount: 2, checkpoint: "ck-1" },
+          [user, uncounted],
+        );
+        let window = CONTEXT_WINDOW * 4;
+        const project = projector({
+          sidecars: seeded.sidecars,
+          stored,
+          keep: 1,
+          windowOf: () => Promise.resolve(window),
+        });
+        await project.project(event(outgoing(0)));
+        const before = last(dir);
+        if (change === "window") window = CONTEXT_WINDOW * 5;
+        const next = event(outgoing(0));
+        await project.project(
+          change === "model" ? { ...next, model: { providerID: "test", id: "other" } } : next,
+        );
+        expect(before.tokens).toBeGreaterThan(
+          tokensFromChars(contextChars(storedEntries(SESSION, stored).raw)),
+        );
+        expect(last(dir)).toMatchObject({
+          action: before.action,
+          tokens: before.tokens,
+          summaryIds: [seeded.summaryId],
+        });
+      } finally {
+        seeded.close();
+      }
+    });
+  }
 
   it("recuts on top of the checkpoint and keeps it in the synthetic", async () => {
     const dir = mkdtempSync(join(tmpdir(), "opencode-lossless-checkpoint-recut-"));

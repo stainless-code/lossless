@@ -296,7 +296,12 @@ export function createContextProjector(deps: ProjectorDeps): Projector {
       // The checkpoint is adopted once, then a recut of its projection owns the
       // state. Re-seeding an unseeded state restores the pin after a mismatch
       // cleared it: the checkpoint still stands for everything before raw[0].
-      if (state.checkpoint !== checkpoint.marker || state.commitState === null) {
+      // A pin cut for another model or window is about to be dropped, and the
+      // request still begins with the checkpoint, so it is adopted again.
+      if (
+        state.checkpoint !== checkpoint.marker ||
+        standingPin(state, key, contextWindow) === null
+      ) {
         seedCheckpoint(
           state,
           checkpoint,
@@ -465,6 +470,12 @@ export function createContextProjector(deps: ProjectorDeps): Projector {
   return { project };
 }
 
+function standingPin(state: SessionState, key: string, contextWindow: number): CommitState | null {
+  return state.pinnedModelKey === key && state.pinnedWindow === contextWindow
+    ? state.commitState
+    : null;
+}
+
 /** What the next request holds: the host's count when the newest answer carries
  * one, else an estimate of what will be sent. With a pin standing that is the
  * summary and the tail, and the raw history it replaced would read as full. */
@@ -475,8 +486,7 @@ function requestTokens(
   contextWindow: number,
 ): number {
   if (mapped.tokens !== undefined) return mapped.tokens;
-  const pin =
-    state.pinnedModelKey === key && state.pinnedWindow === contextWindow ? state.commitState : null;
+  const pin = standingPin(state, key, contextWindow);
   const projected = pin && projectionChars(pin, mapped.raw);
   return tokensFromChars(projected ?? contextChars(mapped.raw));
 }

@@ -457,15 +457,12 @@ export async function runCompaction(
       });
     }
   }
-  // Collected per chunk, because chunks finish in any order and what a pass
-  // returns and renders is in span order.
-  const leaves: ChunkLeaves[] = chunks.map(() => ({ stored: [], claimed: [] }));
-  await sideBySide(chunks, async (chunk, index) => {
+  const leaves = await sideBySide(chunks, async (chunk) => {
+    const into: ChunkLeaves = { stored: [], claimed: [] };
     const rangeHead = chunk[0];
     const rangeTail = chunk[chunk.length - 1];
-    const into = leaves[index];
-    if (!rangeHead || !rangeTail || !into) return;
-    await storeLeaf(rangeHead.entryId, rangeTail.entryId, into);
+    if (rangeHead && rangeTail) await storeLeaf(rangeHead.entryId, rangeTail.entryId, into);
+    return into;
   });
   const leafIds = leaves.flatMap((chunk) => chunk.stored);
 
@@ -483,10 +480,11 @@ export async function runCompaction(
   let frontier = store.frontier(from, bounds.lastEntryId);
   const condensedIds: number[] = [];
   let frontierTok = frontierTokens(frontier);
-  async function storeCondensed(group: readonly SummaryNode[]): Promise<void> {
+  /** The node this pass wrote for the group, or undefined when it wrote none. */
+  async function storeCondensed(group: readonly SummaryNode[]): Promise<number | undefined> {
     const groupHead = group[0];
     const groupTail = group[group.length - 1];
-    if (!groupHead || !groupTail) return;
+    if (!groupHead || !groupTail) return undefined;
     const depth = groupHead.depth + 1;
     const started = Date.now();
     const span: [string, string] = [groupHead.firstEntryId, groupTail.lastEntryId];
@@ -555,13 +553,12 @@ export async function runCompaction(
           emit,
         )
       ) {
-        condensedIds.push(inserted.id);
         if (mechanicalGroup) mechanicalCondensedCount++;
         reportFallbackStored("condensed", level, session, span, sourceChars, inserted.id, emit);
+        return inserted.id;
       }
-      return;
+      return undefined;
     }
-    condensedIds.push(inserted.id);
     if (mechanicalGroup) mechanicalCondensedCount++;
     reportFallbackStored("condensed", level, session, span, sourceChars, inserted.id, emit);
     if (!mechanicalGroup && answer && (tokens > targetTokens || answer.retried)) {
@@ -590,13 +587,21 @@ export async function runCompaction(
       span,
       durationMs,
     });
+    return inserted.id;
   }
+  let claimed = false;
   while (frontier.length >= 2 && frontierTok > targetTokens) {
     const batch = condensationBatch(frontier, targetTokens, maxDepth);
     if (batch.length === 0) break;
-    await sideBySide(batch, storeCondensed);
+    const written = await sideBySide(batch, storeCondensed);
+    condensedIds.push(...written.filter((id) => id !== undefined));
+    const before = frontier;
     frontier = store.frontier(from, bounds.lastEntryId);
     frontierTok = frontierTokens(frontier);
+    // Another live run holds these groups and its rows stay hidden until it
+    // commits, so asking again would condense the same nodes forever.
+    claimed = frontier.length === before.length && frontier.every((n, i) => n.id === before[i]?.id);
+    if (claimed) break;
   }
 
   // The loop is out of legal groups: a node covering the whole span has no
@@ -668,7 +673,7 @@ export async function runCompaction(
     emit({
       event: "lcm",
       kind: "condensation-stalled",
-      reason: stallReason(frontier),
+      reason: claimed ? "claimed" : stallReason(frontier),
       session,
       nodes: frontier.length,
       minDepth: Math.min(...frontier.map((n) => n.depth)),
@@ -983,19 +988,18 @@ function condensationBatch(
   return batch;
 }
 
-/** Run every item, at most `PARALLEL_SUMMARIES` at once. After a failure nothing
+/** Run every item, at most `PARALLEL_SUMMARIES` at once, and answer in item
+ * order whichever finished first. After a failure nothing
  * new starts, and the failure is thrown only once the calls in flight are done:
  * a call that outlived the pass would write into a run already abandoned. */
-async function sideBySide<T>(
-  items: readonly T[],
-  run: (item: T, index: number) => Promise<void>,
-): Promise<void> {
+async function sideBySide<T, R>(items: readonly T[], run: (item: T) => Promise<R>): Promise<R[]> {
   const queue = items.entries();
+  const results: R[] = [];
   const failures: unknown[] = [];
   const worker = async (): Promise<void> => {
     for (const [index, item] of queue) {
       try {
-        await run(item, index);
+        results[index] = await run(item);
       } catch (error) {
         failures.push(error);
       }
@@ -1004,6 +1008,7 @@ async function sideBySide<T>(
   };
   await Promise.all(Array.from({ length: Math.min(PARALLEL_SUMMARIES, items.length) }, worker));
   if (failures.length > 0) throw failures[0];
+  return results;
 }
 
 function stallReason(frontier: readonly SummaryNode[]): "depth-cap" | "no-same-depth-run" {

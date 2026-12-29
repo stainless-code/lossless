@@ -501,6 +501,15 @@ test("report: a capped pass is a column, and its cause is named", () => {
   assert.match(report, /Capped passes by cause: rate-limit 2\./);
 });
 
+test("report: passes that turned serial are counted by cause", () => {
+  const report = buildReport([
+    ev({ ts: T0, kind: "summarizer-serialized", category: "rate-limit" }),
+    ev({ ts: T0 + MIN, kind: "summarizer-serialized", category: "timeout" }),
+    ev({ ts: T0 + MIN, kind: "summarizer-serialized", category: "timeout" }),
+  ]);
+  assert.match(report, /Passes that fell back to one call at a time: timeout 2, rate-limit 1\./);
+});
+
 test("report: summary node latency is its own section, with percentiles and the slowest node", () => {
   const events: MetricsEvent[] = [
     ev({

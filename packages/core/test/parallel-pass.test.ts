@@ -105,17 +105,22 @@ for (const targetTokens of [200, 20]) {
     const store = new LcmStore(":memory:");
     const parents = { active: 0, peak: 0 };
     const llm: LlmComplete = async (_prompt, body) => {
-      if (isLeaf(body)) return `leaf ${"y".repeat(400)}`;
+      if (isLeaf(body)) return `leaf <<${chunkOf(body)}>> ${"y".repeat(400)}`;
       parents.active++;
       parents.peak = Math.max(parents.peak, parents.active);
-      await tick(5);
+      await tick(body.includes("<<0>>") ? 20 : 5);
       parents.active--;
       return `parent ${"z".repeat(400)}`;
     };
-    await storedPass(store, { span: spanOf(19), targetTokens }, llm);
+    const outcome = await storedPass(store, { span: spanOf(19), targetTokens }, llm);
     assert.equal(parents.peak, 3, "two full groups and the remainder of nineteen leaves");
     const condensed = store.allSummaries().filter((n) => n.depth > 0);
     assert.deepEqual(spans(condensed), ["1:e0..e7", "1:e8..e15", "1:e16..e18", "2:e0..e18"]);
+    assert.deepEqual(
+      outcome.condensedSummaryIds.map((id) => store.getSummary(id)?.firstEntryId),
+      ["e0", "e8", "e16", "e0"],
+      "ids come back in conversation order, though the oldest group answered last",
+    );
     const top = condensed.find((n) => n.depth === 2);
     assert.ok(top);
     assert.deepEqual(
@@ -136,6 +141,41 @@ test("engine: a group the first one makes unnecessary is not condensed", async (
   const outcome = await storedPass(store, { span: spanOf(16), targetTokens: 3_500 }, llm);
   assert.deepEqual(spans(store.allSummaries().filter((n) => n.depth > 0)), ["1:e0..e7"]);
   assert.equal(outcome.condensedSummaryIds.length, 1);
+  store.close();
+});
+
+test("engine: a group another live run is writing ends the pass instead of repeating it", async () => {
+  const store = new LcmStore(":memory:");
+  const span = spanOf(4);
+  const leaf: LlmComplete = async (_prompt, body) => `leaf <<${chunkOf(body)}>> ${"y".repeat(400)}`;
+  await storedPass(store, { span, targetTokens: 100_000 }, leaf);
+  const leaves = store.frontier("e0", "e3");
+  assert.equal(leaves.length, 4);
+  const other = store.openRun({ session: "other" });
+  store.forRun(other.token).insertSummary({
+    kind: "condensed",
+    text: "the other run's parent",
+    tokens: 6,
+    depth: 1,
+    firstEntryId: "e0",
+    lastEntryId: "e3",
+    childSummaryIds: leaves.map((n) => n.id),
+  });
+  const ours = store.openRun({ session: "ours" });
+  const rows: Array<Record<string, unknown>> = [];
+  let calls = 0;
+  const llm: LlmComplete = Object.assign(
+    async () => {
+      // A pass that repeats the group would never end; closing the store ends it.
+      if (++calls > 5) store.close();
+      return "parent";
+    },
+    { metrics: (row: object) => void rows.push({ ...row }) },
+  );
+  const outcome = await runCompaction(store.forRun(ours.token), { span, targetTokens: 200 }, llm);
+  assert.equal(calls, 1);
+  assert.equal(outcome.kind, "stored");
+  assert.equal(rows.find((r) => r.kind === "condensation-stalled")?.reason, "claimed");
   store.close();
 });
 
@@ -175,9 +215,12 @@ interface GateHost {
   readonly seen: { active: number; peak: number; calls: number; order: string[] };
 }
 
-function gateHost(reply: (active: number, call: number) => ModelAnswer | Error): GateHost {
+function gateHost(
+  reply: (active: number, call: number) => ModelAnswer | Error,
+  reasoning = false,
+): GateHost {
   const seen: GateHost["seen"] = { active: 0, peak: 0, calls: 0, order: [] };
-  const ref = { key: "s/session", reasoning: false, model: "s/session" };
+  const ref = { key: "s/session", reasoning, model: "s/session" };
   return {
     seen,
     host: {
@@ -253,6 +296,43 @@ test("llm: a large waiting call is not overtaken by a small one", async () => {
     llm("s", body("c", 500), 100),
   ]);
   assert.deepEqual(seen.order, ["a", "big", "c"]);
+});
+
+test("llm: calls in flight hold room for the thinking a reasoning model is allowed", async () => {
+  const { host, seen } = gateHost(() => answered(4_500), true);
+  const llm = completer(host, { summarizerTokensPerPass: 5_000 });
+  const results = await Promise.allSettled(["a", "b", "c"].map((n) => llm("s", body(n), 100)));
+  assert.deepEqual(
+    results.map((r) => r.status),
+    ["fulfilled", "rejected", "rejected"],
+  );
+  assert.equal(seen.calls, 1, "one at a time the first call spends the budget");
+});
+
+for (const odd of [Number.NaN, Number.POSITIVE_INFINITY]) {
+  test(`llm: an output cap of ${odd} does not leave the pass serial`, async () => {
+    const { host, seen } = gateHost(() => answered());
+    const llm = completer(host, {
+      summarizerTokensPerCall: Number.POSITIVE_INFINITY,
+      summarizerTokensPerPass: Number.POSITIVE_INFINITY,
+    });
+    await llm("s", body("a"), odd);
+    await Promise.all([llm("s", body("b"), 100), llm("s", body("c"), 100)]);
+    assert.equal(seen.peak, 2);
+  });
+}
+
+test("llm: a call refused for its size is not company for the one in flight", async () => {
+  const { host, seen } = gateHost(() => new Error("429 too many requests"));
+  const rows: Array<Record<string, unknown>> = [];
+  const llm = completer(host, { summarizerTokensPerCall: 2_000 }, (row) => rows.push({ ...row }));
+  const results = await Promise.allSettled([
+    llm("s", body("a"), 100),
+    llm("s", body("huge", 5_000), 100),
+  ]);
+  assert.ok(results.every((r) => r.status === "rejected"));
+  assert.equal(seen.calls, 1);
+  assert.equal(rows.filter((r) => r.kind === "summarizer-serialized").length, 0);
 });
 
 test("llm: spend from calls in flight still refuses the call that cannot fit", async () => {

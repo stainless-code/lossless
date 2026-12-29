@@ -274,9 +274,9 @@ refused rather than quietly printing the block.
   run at the shallowest depth that has one, at most `MAX_DAG_FANOUT` (8)
   children, repeated while the pointer block is over the summary budget.
   Up to four summaries run at once, and the tree is the one a serial pass would
-  build. A call that fails while others are running is asked again alone, and
-  the rest of that pass runs one call at a time and records
-  `summarizer-serialized`.
+  build. A call that meets a rate limit, a timeout, an unavailable provider or
+  an unrecognized error while others are running is asked again alone, and the
+  rest of that pass runs one call at a time and records `summarizer-serialized`.
   Nothing is summarized twice; every node expands back to its verbatim
   messages through provenance. The projection carries every frontier id: when
   the text does not fit the budget it is stubbed (header, a 200-character

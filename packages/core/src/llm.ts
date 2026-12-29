@@ -284,7 +284,7 @@ export function makeLlm<Model>(
   };
 
   const active = new Set<Slot>();
-  const waiting: { estimate: number; admit: (slot: Slot) => void }[] = [];
+  const waiting: { cost: number; admit: (slot: Slot) => void }[] = [];
   let reserved = 0;
   /** Set once overlap may have cost a call its answer: one at a time from there. */
   let serial = false;
@@ -293,26 +293,26 @@ export function makeLlm<Model>(
   // it would have summarized one call at a time.
   const admitNext = (): void => {
     for (let next = waiting[0]; next !== undefined; next = waiting[0]) {
-      const fits = !serial && spent + reserved + next.estimate <= passBudget;
+      const fits = !serial && spent + reserved + next.cost <= passBudget;
       if (active.size > 0 && !fits) return;
       waiting.shift();
       const slot: Slot = { overlapped: active.size > 0 };
       for (const other of active) other.overlapped = true;
       active.add(slot);
-      reserved += next.estimate;
+      reserved += next.cost;
       next.admit(slot);
     }
   };
-  const inSlot = async <T>(estimate: number, run: (slot: Slot) => Promise<T>): Promise<T> => {
+  const inSlot = async <T>(cost: number, run: (slot: Slot) => Promise<T>): Promise<T> => {
     const slot = await new Promise<Slot>((admit) => {
-      waiting.push({ estimate, admit });
+      waiting.push({ cost, admit });
       admitNext();
     });
     try {
       return await run(slot);
     } finally {
       active.delete(slot);
-      reserved -= estimate;
+      reserved -= cost;
       admitNext();
     }
   };
@@ -328,7 +328,6 @@ export function makeLlm<Model>(
     slot: Slot,
   ): Promise<string | null> => {
     if (stopped) return refuse(stoppedBy, false);
-    if (estimate > callBudget) return refuseBudget("call", estimate);
     if (spent + estimate > passBudget) return refuseBudget("pass", estimate);
     const remembered = cappedSpans.get(failureKey);
     if (remembered && Date.now() - remembered.at < FAILED_SPAN_TTL_MS) {
@@ -426,11 +425,15 @@ export function makeLlm<Model>(
       // this a cap rather than a report: the prompt, the source, and the output cap
       // the provider is allowed to charge for.
       const estimate =
-        estimateTokens(systemPrompt) + estimateTokens(userText) + Math.max(0, maxTokens);
+        estimateTokens(systemPrompt) + estimateTokens(userText) + providerBudget(maxTokens);
+      if (!stopped && estimate > callBudget) return refuseBudget("call", estimate);
       const ask = (slot: Slot): Promise<string | null> =>
         walk(systemPrompt, userText, maxTokens, estimate, slot);
-      let answer = await inSlot(estimate, ask);
-      while (answer === null) answer = await inSlot(estimate, ask);
+      // A reasoning model may think past the estimate, so a call in flight holds
+      // room for that too.
+      const cost = estimate + (models.some((model) => model.reasoning) ? REASONING_HEADROOM : 0);
+      let answer = await inSlot(cost, ask);
+      while (answer === null) answer = await inSlot(cost, ask);
       return answer;
     },
     { metrics: emit },

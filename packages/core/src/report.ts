@@ -248,6 +248,19 @@ function dayOf(ts: number | undefined): string {
   return ts ? new Date(ts).toISOString().slice(0, 10) : "(unknown)";
 }
 
+/** Failure categories by count, most frequent first. */
+function causesOf(rows: readonly MetricsEvent[]): string {
+  const byCategory = new Map<string, number>();
+  for (const e of rows) {
+    const category = typeof e.category === "string" ? e.category : "(unknown)";
+    byCategory.set(category, (byCategory.get(category) ?? 0) + 1);
+  }
+  return [...byCategory.entries()]
+    .sort(([a, an], [b, bn]) => bn - an || a.localeCompare(b))
+    .map(([category, n]) => `${category} ${n}`)
+    .join(", ");
+}
+
 export function buildReport(events: readonly MetricsEvent[]): string {
   const decisions = events.filter((e) => e.event === "lcm" && e.kind === "context-decision");
   const swaps = events.filter((e) => e.event === "lcm" && e.kind === "swap-applied");
@@ -721,16 +734,11 @@ export function buildReport(events: readonly MetricsEvent[]): string {
   // provider said the last time, so an expired key is told from a rate limit.
   const cappedRows = events.filter((e) => e.event === "lcm" && e.kind === "summarizer-capped");
   if (cappedRows.length > 0) {
-    const byCategory = new Map<string, number>();
-    for (const e of cappedRows) {
-      const category = typeof e.category === "string" ? e.category : "(unknown)";
-      byCategory.set(category, (byCategory.get(category) ?? 0) + 1);
-    }
-    const causes = [...byCategory.entries()]
-      .sort(([a, an], [b, bn]) => bn - an || a.localeCompare(b))
-      .map(([category, n]) => `${category} ${n}`)
-      .join(", ");
-    lines.push(`Capped passes by cause: ${causes}.`, "");
+    lines.push(`Capped passes by cause: ${causesOf(cappedRows)}.`, "");
+  }
+  const serialized = events.filter((e) => e.event === "lcm" && e.kind === "summarizer-serialized");
+  if (serialized.length > 0) {
+    lines.push(`Passes that fell back to one call at a time: ${causesOf(serialized)}.`, "");
   }
 
   const stalls = events.filter((e) => e.event === "lcm" && e.kind === "condensation-stalled");
@@ -765,7 +773,7 @@ export function buildReport(events: readonly MetricsEvent[]): string {
     }
     lines.push(
       "",
-      "`depth-cap` means the balanced tree ran out of legal groups under `MAX_DAG_DEPTH`; `no-same-depth-run` means a lone node had no sibling to pair with, so the next pass merges it.",
+      "`depth-cap` means the balanced tree ran out of legal groups under `MAX_DAG_DEPTH`; `no-same-depth-run` means a lone node had no sibling to pair with, so the next pass merges it; `claimed` means another live pass was condensing the same nodes.",
       "",
     );
   }
