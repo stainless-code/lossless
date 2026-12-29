@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 
 import { test, vi } from "vite-plus/test";
 
+import { PARALLEL_SUMMARIES } from "../src/compaction-engine.ts";
 import type { ModelAnswer, Usage } from "../src/host.ts";
 import {
   resolveModels,
@@ -886,7 +887,11 @@ test("llm: a pass over many chunks pays the cap, not two walks per chunk", async
     session: "sess-cap",
     stage: "async",
   });
-  assert.equal(calls.length, SUMMARIZER_FAILURE_CAP * 2, "the pass paid three walks, not sixteen");
+  assert.equal(
+    calls.length,
+    (PARALLEL_SUMMARIES + SUMMARIZER_FAILURE_CAP) * 2,
+    "one round side by side, then three walks alone, not sixteen",
+  );
   assert.equal(
     outcome.leafSummaryIds.length,
     8,

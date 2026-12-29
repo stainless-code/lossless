@@ -41,6 +41,9 @@ const LEAF_CHUNK_TOKENS = 3000;
  * stopping here silently. */
 export const MAX_DAG_DEPTH = 8;
 export const MAX_DAG_FANOUT = 8;
+/** Summaries one pass asks for at a time. Leaves cover disjoint ranges and the
+ * groups of one batch cover disjoint nodes, so no call waits on another's text. */
+export const PARALLEL_SUMMARIES = 4;
 
 export interface CompactionSpanEntry {
   entryId: string;
@@ -82,6 +85,13 @@ export type CompactionOutcome =
       reason: CompactionNoopReason;
       ingested: number;
     };
+
+/** What one chunk came to: the leaves this pass stored for it, and the text of
+ * a leaf another live run holds over the same range. */
+interface ChunkLeaves {
+  stored: number[];
+  claimed: PlainSummary[];
+}
 
 export async function runCompaction(
   store: PassStore,
@@ -126,8 +136,6 @@ export async function runCompaction(
   if (!bounds) return nothing("no-entries", ingestStats.inserted);
   const span: MetricSpan = [bounds.firstEntryId, bounds.lastEntryId];
 
-  const leafIds: number[] = [];
-  const claimedLeaves: PlainSummary[] = [];
   let mechanicalLeafCount = 0;
   let mechanicalCondensedCount = 0;
   const mechanicalTools = normalizeMechanicalTools([
@@ -153,6 +161,7 @@ export async function runCompaction(
     remaining: StoredMessage[],
     chunkHead: StoredMessage,
     chunkTail: StoredMessage,
+    into: ChunkLeaves,
   ): Promise<void> {
     const started = Date.now();
     const fileRefs = store.filesForMessages(remaining.map((m) => m.id));
@@ -174,7 +183,7 @@ export async function runCompaction(
       remaining.push(...claimed);
       if (remaining.length === 0) return;
       if (!remaining.every((m) => mechanicalIds.has(m.id))) return;
-      await storeMechanicalLeaf(remaining, remaining[0]!, remaining[remaining.length - 1]!);
+      await storeMechanicalLeaf(remaining, remaining[0]!, remaining[remaining.length - 1]!, into);
       return;
     }
     const inserted = store.insertSummary({
@@ -202,7 +211,7 @@ export async function runCompaction(
         emit,
       );
       if (inserted.foreignLive) {
-        claimedLeaves.push({
+        into.claimed.push({
           id: inserted.id,
           depth: 0,
           firstEntryId: chunkHead.entryId,
@@ -225,7 +234,7 @@ export async function runCompaction(
           emit,
         )
       ) {
-        leafIds.push(inserted.id);
+        into.stored.push(inserted.id);
         mechanicalLeafCount++;
         reportFallbackStored(
           "leaf",
@@ -248,7 +257,7 @@ export async function runCompaction(
       inserted.id,
       emit,
     );
-    leafIds.push(inserted.id);
+    into.stored.push(inserted.id);
     mechanicalLeafCount++;
     emit({
       event: "lcm",
@@ -267,7 +276,7 @@ export async function runCompaction(
   // Another writer can claim part of a chunk between the snapshot above and the
   // insert below, so the range is re-asked after the model answers and checked
   // with no await before the insert, leaving no gap for another claim.
-  async function storeLeaf(rangeHead: string, rangeTail: string): Promise<void> {
+  async function storeLeaf(rangeHead: string, rangeTail: string, into: ChunkLeaves): Promise<void> {
     let remaining = store.uncoveredMessagesInSpan(rangeHead, rangeTail);
     let paid = false;
     for (let attempt = 0; attempt < 2; attempt++) {
@@ -285,7 +294,7 @@ export async function runCompaction(
         remaining.length > 0 &&
         remaining.every((m) => mechanicalIds.has(m.id))
       ) {
-        await storeMechanicalLeaf(remaining, chunkHead, chunkTail);
+        await storeMechanicalLeaf(remaining, chunkHead, chunkTail, into);
         return;
       }
       let sourceClipped = false;
@@ -363,7 +372,7 @@ export async function runCompaction(
           emit,
         );
         if (inserted.foreignLive) {
-          claimedLeaves.push({
+          into.claimed.push({
             id: inserted.id,
             depth: 0,
             firstEntryId: chunkHead.entryId,
@@ -386,7 +395,7 @@ export async function runCompaction(
             emit,
           )
         ) {
-          leafIds.push(inserted.id);
+          into.stored.push(inserted.id);
           reportFallbackStored(
             "leaf",
             level,
@@ -421,7 +430,7 @@ export async function runCompaction(
           emit,
         );
       }
-      leafIds.push(inserted.id);
+      into.stored.push(inserted.id);
       emit({
         event: "lcm",
         kind: "summary-stored",
@@ -448,12 +457,17 @@ export async function runCompaction(
       });
     }
   }
-  for (const chunk of chunks) {
+  // Collected per chunk, because chunks finish in any order and what a pass
+  // returns and renders is in span order.
+  const leaves: ChunkLeaves[] = chunks.map(() => ({ stored: [], claimed: [] }));
+  await sideBySide(chunks, async (chunk, index) => {
     const rangeHead = chunk[0];
     const rangeTail = chunk[chunk.length - 1];
-    if (!rangeHead || !rangeTail) continue;
-    await storeLeaf(rangeHead.entryId, rangeTail.entryId);
-  }
+    const into = leaves[index];
+    if (!rangeHead || !rangeTail || !into) return;
+    await storeLeaf(rangeHead.entryId, rangeTail.entryId, into);
+  });
+  const leafIds = leaves.flatMap((chunk) => chunk.stored);
 
   // A frontier is resolved by rows, and a caller's anchor is a claim about Pi's
   // branch that this store may hold no row for: a session the store first saw
@@ -469,12 +483,10 @@ export async function runCompaction(
   let frontier = store.frontier(from, bounds.lastEntryId);
   const condensedIds: number[] = [];
   let frontierTok = frontierTokens(frontier);
-  while (frontier.length >= 2 && frontierTok > targetTokens) {
-    const group = condensationGroup(frontier, { maxDepth });
-    if (!group) break;
+  async function storeCondensed(group: readonly SummaryNode[]): Promise<void> {
     const groupHead = group[0];
     const groupTail = group[group.length - 1];
-    if (!groupHead || !groupTail) break;
+    if (!groupHead || !groupTail) return;
     const depth = groupHead.depth + 1;
     const started = Date.now();
     const span: [string, string] = [groupHead.firstEntryId, groupTail.lastEntryId];
@@ -547,9 +559,7 @@ export async function runCompaction(
         if (mechanicalGroup) mechanicalCondensedCount++;
         reportFallbackStored("condensed", level, session, span, sourceChars, inserted.id, emit);
       }
-      frontier = store.frontier(from, bounds.lastEntryId);
-      frontierTok = frontierTokens(frontier);
-      continue;
+      return;
     }
     condensedIds.push(inserted.id);
     if (mechanicalGroup) mechanicalCondensedCount++;
@@ -580,6 +590,11 @@ export async function runCompaction(
       span,
       durationMs,
     });
+  }
+  while (frontier.length >= 2 && frontierTok > targetTokens) {
+    const batch = condensationBatch(frontier, targetTokens, maxDepth);
+    if (batch.length === 0) break;
+    await sideBySide(batch, storeCondensed);
     frontier = store.frontier(from, bounds.lastEntryId);
     frontierTok = frontierTokens(frontier);
   }
@@ -665,7 +680,7 @@ export async function runCompaction(
 
   // A span another live run claimed is not this run's to store, so it is not in
   // this run's frontier either, and the text that run wrote stands in for it.
-  const rendered = frontier.length > 0 ? frontier : claimedLeaves;
+  const rendered = frontier.length > 0 ? frontier : leaves.flatMap((chunk) => chunk.claimed);
   if (rendered.length === 0) {
     // for, so a pass that stored anything renders something: nothing to render
     // means the span's messages were already memory.
@@ -935,6 +950,60 @@ export function condensationGroup(
     if (!best || head.depth < (best[0]?.depth ?? Number.POSITIVE_INFINITY)) best = run;
   }
   return best?.slice(0, MAX_DAG_FANOUT);
+}
+
+/** Every group the pass is sure to condense, in the order it would pick them one
+ * at a time. A chosen group stands in as an empty parent, the smallest it can
+ * be: a frontier still over target with that stand-in is over target whatever
+ * the parent says, so the next group is needed too. A group that would contain
+ * a stand-in needs text no one has written yet, so it waits for the next batch. */
+function condensationBatch(
+  frontier: readonly SummaryNode[],
+  targetTokens: number,
+  maxDepth: number,
+): SummaryNode[][] {
+  const batch: SummaryNode[][] = [];
+  const pending = new Set<SummaryNode>();
+  let rest = [...frontier];
+  while (rest.length >= 2 && frontierTokens(rest) > targetTokens) {
+    const group = condensationGroup(rest, { maxDepth });
+    const head = group?.[0];
+    const tail = group?.[group.length - 1];
+    if (!group || !head || !tail || group.some((node) => pending.has(node))) break;
+    batch.push(group);
+    const parent: SummaryNode = {
+      ...head,
+      depth: head.depth + 1,
+      lastEntryId: tail.lastEntryId,
+      text: "",
+    };
+    pending.add(parent);
+    rest = rest.flatMap((node) => (node === head ? [parent] : group.includes(node) ? [] : [node]));
+  }
+  return batch;
+}
+
+/** Run every item, at most `PARALLEL_SUMMARIES` at once. After a failure nothing
+ * new starts, and the failure is thrown only once the calls in flight are done:
+ * a call that outlived the pass would write into a run already abandoned. */
+async function sideBySide<T>(
+  items: readonly T[],
+  run: (item: T, index: number) => Promise<void>,
+): Promise<void> {
+  const queue = items.entries();
+  const failures: unknown[] = [];
+  const worker = async (): Promise<void> => {
+    for (const [index, item] of queue) {
+      try {
+        await run(item, index);
+      } catch (error) {
+        failures.push(error);
+      }
+      if (failures.length > 0) return;
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(PARALLEL_SUMMARIES, items.length) }, worker));
+  if (failures.length > 0) throw failures[0];
 }
 
 function stallReason(frontier: readonly SummaryNode[]): "depth-cap" | "no-same-depth-run" {

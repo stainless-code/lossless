@@ -525,6 +525,14 @@ export type SummarizerCappedRow = LcmRowBase & {
   span: MetricSpan;
 };
 
+/** Calls that failed while others were in flight, so the rest of the pass asks
+ * one at a time. At most one row per completer. */
+export type SummarizerSerializedRow = LcmRowBase & {
+  kind: "summarizer-serialized";
+  stage?: SummarizerStage;
+  category: SummarizerFailureCategory;
+};
+
 export type SummarizerFallbackRow = LcmRowBase & {
   kind: "summarizer-fallback";
   attempts: SummarizerAttempt[];
@@ -739,6 +747,7 @@ export type LcmMetricRecord =
   | HealNodeRow
   | HealCompleteRow
   | SummarizerErrorRow
+  | SummarizerSerializedRow
   | SummarizerCappedRow
   | SummarizerFallbackRow
   | SummarizerModelRow

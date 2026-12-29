@@ -568,7 +568,6 @@ export class LcmStore {
     messageByEntry: StatementSync;
     countRemoved: StatementSync;
     parentSummaryIds: StatementSync;
-    childSummaryIds: StatementSync;
     taintedSummaries: StatementSync;
     summarySourceMessages: StatementSync;
     summarySourceChildren: StatementSync;
@@ -843,9 +842,6 @@ export class LcmStore {
       countRemoved: prep("SELECT COUNT(*) c FROM messages WHERE removed_at IS NOT NULL"),
       parentSummaryIds: prep(
         "SELECT p.summary_id AS id FROM provenance p JOIN summaries s ON s.id = p.summary_id WHERE p.child_type = 'summary' AND p.child_id = ? AND (s.status = 'committed' OR s.run = ?) ORDER BY p.summary_id ASC",
-      ),
-      childSummaryIds: prep(
-        "SELECT child_id AS id FROM provenance WHERE child_type = 'summary' AND summary_id = ? ORDER BY child_id ASC",
       ),
       taintedSummaries: prep(
         `SELECT s.id, s.kind, s.text, s.tokens, s.depth, s.first_entry_id, s.last_entry_id, s.created_at, s.thorough_text, s.thorough_tokens, s.quality
@@ -1410,8 +1406,10 @@ export class LcmStore {
     );
   }
 
+  /** In conversation order: a pass stores leaves as they are answered, so ids
+   * do not follow it. */
   childSummaryIds(summaryId: number): number[] {
-    return (this.stmts.childSummaryIds.all(summaryId) as Array<{ id: number }>).map((r) =>
+    return (this.stmts.summarySourceChildren.all(summaryId) as Array<{ id: number }>).map((r) =>
       Number(r.id),
     );
   }
@@ -1428,9 +1426,7 @@ export class LcmStore {
       messages: (this.stmts.summarySourceMessages.all(summaryId) as Array<{ id: number }>).map(
         (r) => Number(r.id),
       ),
-      summaries: (this.stmts.summarySourceChildren.all(summaryId) as Array<{ id: number }>).map(
-        (r) => Number(r.id),
-      ),
+      summaries: this.childSummaryIds(summaryId),
     };
   }
 
