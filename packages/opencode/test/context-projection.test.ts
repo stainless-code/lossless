@@ -4,9 +4,11 @@ import { join } from "node:path";
 
 import {
   LcmStore,
+  contextChars,
   cutIndexFor,
   ingestEntries,
   normalizeRole,
+  tokensFromChars,
   type AlignedEntry,
 } from "lossless-core";
 import { describe, expect, it } from "vite-plus/test";
@@ -269,6 +271,8 @@ function contextEvent(messages: unknown[]): {
 
 interface MetricRow {
   readonly action: string;
+  readonly tokens?: number;
+  readonly tokensEstimated?: boolean;
   readonly cutCount?: number;
   readonly summaryIds?: number[];
   readonly reason?: string;
@@ -377,6 +381,46 @@ describe("context projection", () => {
         synthetic,
       );
       expect(last(seeded.dir)?.action).toBe("reapply");
+    } finally {
+      await seeded.cleanup();
+    }
+  });
+
+  it("estimates the projection, not the raw history, when the last answer has no count", async () => {
+    const seeded = await setup({ cover: 2 });
+    try {
+      await seeded.host.sessionHooks.context?.(contextEvent(outgoing()));
+      expect(last(seeded.dir)?.action).toBe("swap");
+      const answer = seeded.host.history.findIndex((message) => message.id === "msg_a2");
+      const { tokens: _count, ...uncounted } = seeded.host.history[answer]!;
+      seeded.host.history[answer] = uncounted;
+
+      const second = contextEvent(outgoing());
+      await seeded.host.sessionHooks.context?.(second);
+      const row = last(seeded.dir);
+      expect(row?.action).toBe("reapply");
+      expect(row?.tokensEstimated).toBe(true);
+      const raw = tokensFromChars(contextChars(seeded.mapped.raw));
+      const tail = tokensFromChars(contextChars(seeded.mapped.raw.slice(2)));
+      expect(row?.tokens).toBeGreaterThan(tail);
+      expect(row?.tokens).toBeLessThan(raw * 0.7);
+      expect(second.messages).toHaveLength(3);
+    } finally {
+      await seeded.cleanup();
+    }
+  });
+
+  it("estimates the raw history again once another model drops the pin", async () => {
+    const seeded = await setup({ cover: 2 });
+    try {
+      await seeded.host.sessionHooks.context?.(contextEvent(outgoing()));
+      const answer = seeded.host.history.findIndex((message) => message.id === "msg_a2");
+      const { tokens: _count, ...uncounted } = seeded.host.history[answer]!;
+      seeded.host.history[answer] = uncounted;
+
+      const second = { ...contextEvent(outgoing()), model: { providerID: "test", id: "other" } };
+      await seeded.host.sessionHooks.context?.(second);
+      expect(last(seeded.dir)?.tokens).toBe(tokensFromChars(contextChars(seeded.mapped.raw)));
     } finally {
       await seeded.cleanup();
     }

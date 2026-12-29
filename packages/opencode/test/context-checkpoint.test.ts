@@ -2,7 +2,14 @@ import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { cutIndexFor, ingestEntries, normalizeRole, type PassStore } from "lossless-core";
+import {
+  contextChars,
+  cutIndexFor,
+  ingestEntries,
+  normalizeRole,
+  tokensFromChars,
+  type PassStore,
+} from "lossless-core";
 import { describe, expect, it } from "vite-plus/test";
 
 import { createContextProjector, type ProjectionOptions } from "../src/context.ts";
@@ -119,17 +126,23 @@ function event(messages: unknown[]): SessionContextEvent {
   };
 }
 
-function metricRows(
-  dir: string,
-): Array<{ action?: string; reason?: string; summaryIds?: number[] }> {
+interface DecisionRow {
+  action?: string;
+  reason?: string;
+  summaryIds?: number[];
+  tokens?: number;
+  tokensEstimated?: boolean;
+}
+
+function metricRows(dir: string): Array<DecisionRow> {
   const text = readFileSync(join(dir, "metrics.jsonl"), "utf8");
   return text
     .trim()
     .split("\n")
-    .map((line) => JSON.parse(line) as { action?: string; reason?: string; summaryIds?: number[] });
+    .map((line) => JSON.parse(line) as DecisionRow);
 }
 
-function last(dir: string): { action?: string; reason?: string; summaryIds?: number[] } {
+function last(dir: string): DecisionRow {
   const rows = metricRows(dir);
   return rows[rows.length - 1] ?? {};
 }
@@ -185,13 +198,14 @@ function projector(deps: {
   stored: SessionMessageInfo[];
   keep: number;
   runPass?: Parameters<typeof createContextProjector>[0]["runPass"];
+  windowOf?: () => Promise<number>;
 }): ReturnType<typeof createContextProjector> {
   const host = fakeHost({}, { history: deps.stored });
   return createContextProjector({
     ctx: host.ctx,
     options: options(deps.keep),
     sidecars: deps.sidecars,
-    windowOf: () => Promise.resolve(CONTEXT_WINDOW),
+    windowOf: deps.windowOf ?? (() => Promise.resolve(CONTEXT_WINDOW)),
     ...(deps.runPass === undefined ? {} : { runPass: deps.runPass }),
   });
 }
@@ -234,6 +248,58 @@ describe("checkpoint adoption", () => {
       await project.project(second);
       expect((second.messages[0] as { content: Array<{ text?: string }> }).content[0]?.text).toBe(
         CHECKPOINT_TEXT,
+      );
+    } finally {
+      seeded.close();
+    }
+  });
+
+  it("counts the checkpoint it adopts when the last answer has no count", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "opencode-lossless-checkpoint-uncounted-"));
+    const seeded = seed(dir);
+    try {
+      const [user, answer] = oneTurn(0);
+      if (user === undefined || answer === undefined) throw new Error("the fixture has one turn");
+      const { tokens: _count, ...uncounted } = answer;
+      const stored = history(
+        { lcm: true, summaryIds: [seeded.summaryId], cutCount: 2, checkpoint: "ck-1" },
+        [user, uncounted],
+      );
+      await projector({ sidecars: seeded.sidecars, stored, keep: 1 }).project(event(outgoing(0)));
+      const { raw } = storedEntries(SESSION, stored);
+      const tail = tokensFromChars(contextChars(raw));
+      expect(last(dir).tokensEstimated).toBe(true);
+      expect(last(dir).tokens).toBeGreaterThanOrEqual(
+        tail + tokensFromChars(CHECKPOINT_TEXT.length),
+      );
+    } finally {
+      seeded.close();
+    }
+  });
+
+  it("does not estimate with a pin cut for another window", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "opencode-lossless-checkpoint-window-"));
+    const seeded = seed(dir);
+    try {
+      const [user, answer] = oneTurn(0);
+      if (user === undefined || answer === undefined) throw new Error("the fixture has one turn");
+      const { tokens: _count, ...uncounted } = answer;
+      const stored = history(
+        { lcm: true, summaryIds: [seeded.summaryId], cutCount: 2, checkpoint: "ck-1" },
+        [user, uncounted],
+      );
+      let window = CONTEXT_WINDOW;
+      const project = projector({
+        sidecars: seeded.sidecars,
+        stored,
+        keep: 1,
+        windowOf: () => Promise.resolve(window),
+      });
+      await project.project(event(outgoing(0)));
+      window = CONTEXT_WINDOW * 2;
+      await project.project(event(outgoing(0)));
+      expect(last(dir).tokens).toBe(
+        tokensFromChars(contextChars(storedEntries(SESSION, stored).raw)),
       );
     } finally {
       seeded.close();

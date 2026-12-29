@@ -32,6 +32,7 @@ import {
   mergeZone,
   modelKey,
   nextAction,
+  projectionChars,
   renderableFrontier,
   shouldKickBoundary,
   tailKeyOf,
@@ -258,10 +259,10 @@ export function createContextProjector(deps: ProjectorDeps): Projector {
 
     const state = stateFor(sessionID);
     const contextWindow = await deps.windowOf(event.model);
-    const tokens = mapped.tokens ?? tokensFromChars(contextChars(mapped.raw));
-    const occupancy = tokens / contextWindow;
     const round3 = (value: number): number => Math.round(value * 1000) / 1000;
     const key = modelKey(event.model);
+    let tokens = requestTokens(mapped, state, key, contextWindow);
+    let occupancy = tokens / contextWindow;
 
     // A host checkpoint changes the outgoing request without adding an entry
     // this map can align. Only a checkpoint this adapter marked is adopted; any
@@ -308,6 +309,8 @@ export function createContextProjector(deps: ProjectorDeps): Projector {
           mapped,
           redact,
         );
+        tokens = requestTokens(mapped, state, key, contextWindow);
+        occupancy = tokens / contextWindow;
       }
     } else {
       state.checkpoint = "";
@@ -460,6 +463,22 @@ export function createContextProjector(deps: ProjectorDeps): Projector {
   }
 
   return { project };
+}
+
+/** What the next request holds: the host's count when the newest answer carries
+ * one, else an estimate of what will be sent. With a pin standing that is the
+ * summary and the tail, and the raw history it replaced would read as full. */
+function requestTokens(
+  mapped: StoredEntries,
+  state: SessionState,
+  key: string,
+  contextWindow: number,
+): number {
+  if (mapped.tokens !== undefined) return mapped.tokens;
+  const pin =
+    state.pinnedModelKey === key && state.pinnedWindow === contextWindow ? state.commitState : null;
+  const projected = pin && projectionChars(pin, mapped.raw);
+  return tokensFromChars(projected ?? contextChars(mapped.raw));
 }
 
 /** Group the outgoing draft so each stored entry owns one head plus the tool
