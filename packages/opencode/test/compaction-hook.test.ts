@@ -306,6 +306,34 @@ describe("compaction checkpoint", () => {
     }
   });
 
+  it("masks a key that an older checkpoint holds", async () => {
+    const seeded = await setup("covered");
+    try {
+      const key = `sk-ant-${"Zq7Xw2Lm9Rt4".repeat(2)}`;
+      seeded.host.history.unshift({
+        id: "msg_compact",
+        type: "compaction",
+        status: "completed",
+        summary: `earlier, ${key}`,
+        metadata: {
+          lcm: true,
+          summaryIds: [seeded.summaryId],
+          cutCount: 2,
+          checkpoint: "sha256:old",
+        },
+      });
+      const request = event([
+        { id: "msg_compact", role: "user", content: [{ type: "text", text: `earlier, ${key}` }] },
+        ...transcript(),
+      ]);
+      await seeded.host.sessionHooks.compaction?.(request);
+      expect(request.result?.summary).toMatch(/^earlier, \[REDACTED\]\n\n/);
+      expect(request.result?.summary).toContain("the first two entries, summarized");
+    } finally {
+      await seeded.cleanup();
+    }
+  });
+
   it("does not adopt a host checkpoint without this adapter's marker", async () => {
     const seeded = await setup("covered");
     try {

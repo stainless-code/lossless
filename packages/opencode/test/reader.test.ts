@@ -2,7 +2,7 @@ import { existsSync, mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { ingestEntries } from "lossless-core";
+import { ingestEntries, redactSecrets } from "lossless-core";
 import { describe, expect, it } from "vite-plus/test";
 
 import type { ReaderSession, SessionCreateInput, SessionMessageInfo } from "../src/host.ts";
@@ -285,6 +285,22 @@ describe("reader child session", () => {
       expect(host.removed).toEqual([CHILD]);
       expect(reader.isActive(CHILD)).toBe(false);
       expect(existsSync(sidecars.pathFor(CHILD))).toBe(false);
+    } finally {
+      sidecars.close();
+    }
+  });
+
+  it("sends no key to the reader or back when the prompt fails", async () => {
+    const sidecars = new Sidecars(tempDir());
+    useParentStore(sidecars, "the vault code is ORCHID-7319");
+    const key = `sk-ant-${"Zq7Xw2Lm9Rt4".repeat(2)}`;
+    const refused = new Error(`the provider refused ${key}`);
+    const host = scripted({ wait: () => Promise.reject(refused) });
+    const reader = createReader({ session: host.session, sidecars, redact: redactSecrets });
+    try {
+      const content = await reader.expand(PARENT, { query: "vault", prompt: `what is ${key}` });
+      expect(content).toBe("Retrieval failed: the provider refused [REDACTED]");
+      expect(host.prompts[0]?.text).toContain("what is [REDACTED]");
     } finally {
       sidecars.close();
     }

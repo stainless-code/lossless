@@ -596,6 +596,7 @@ export function registerLcmCommand(
                 stage: "heal",
                 span: { firstEntryId: span.first, lastEntryId: span.last },
                 sink: appendMetric,
+                redact,
               },
             );
             if (!llm) {

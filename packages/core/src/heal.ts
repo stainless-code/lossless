@@ -794,7 +794,7 @@ function sourceFor(
     for (const childId of sources.summaries) {
       const child = store.getSummary(childId);
       if (!child) return { kind: "missing", reason: "source-missing" };
-      items.push({ role: "summary", text: child.text, entryId: child.firstEntryId });
+      items.push({ role: "summary", text: opts.redact(child.text), entryId: child.firstEntryId });
       if (!isCleanSummary(child)) sourceQuality = "derived";
     }
   } else {

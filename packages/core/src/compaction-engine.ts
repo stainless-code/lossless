@@ -496,19 +496,15 @@ export async function runCompaction(
     const sourceChars = group.reduce((n, s) => n + s.text.length, 0);
     // No clean source in mechanical-only groups, so truncate without a call;
     // heal repairs leaves first, as with any tainted ancestor.
+    const source = group.map((n) => ({ role: "summary", text: redact(n.text) }));
     const mechanicalGroup = mechanicalTools.length > 0 && group.every((n) => isMechanicalNode(n));
     const answer = mechanicalGroup
       ? null
-      : await summarizeWithEscalation(
-          group.map((n) => ({ role: "summary", text: n.text })),
-          targetTokens,
-          llm,
-          session,
-        );
+      : await summarizeWithEscalation(source, targetTokens, llm, session);
     const { text, level } =
       answer ??
       (() => {
-        const plain = group.map((n) => `[summary]\n${n.text}`).join("\n\n");
+        const plain = source.map((n) => `[summary]\n${n.text}`).join("\n\n");
         return { text: deterministicTruncate(plain, LEVEL3_TOKENS), level: 3 as const };
       })();
     const stored = storedSummaryText(text, level, redact);
@@ -622,7 +618,7 @@ export async function runCompaction(
     const beforeTokens = lone.tokens;
     const started = Date.now();
     const answer = await summarizeTerse(
-      [{ role: "summary", text: lone.text }],
+      [{ role: "summary", text: redact(lone.text) }],
       targetTokens,
       llm,
       session,
@@ -702,6 +698,8 @@ export async function runCompaction(
   if (input.previousSummary && rendered[0]?.firstEntryId === bounds.firstEntryId) {
     finalText = `${input.previousSummary}\n\n${finalText}`;
   }
+  // A model reads this text next. Masked before the cut, like every source.
+  finalText = redact(finalText);
   if (estimateTokens(finalText) > targetTokens * 2) {
     const beforeTokens = estimateTokens(finalText);
     finalText = deterministicTruncate(finalText, targetTokens);

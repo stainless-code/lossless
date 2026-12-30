@@ -23,8 +23,8 @@ export interface RetrievalRequest {
   prompt: string;
   budgetTokens: number;
   maxSteps: number;
-  /** Masks stored text on its way to the reader and on its way back. Applied
-   * inside this module so a reader cannot be wired without one. */
+  /** Masks everything on its way to the reader and on its way back. Applied
+   * around the whole run, so a reader cannot be wired without one. */
   redact: (text: string) => string;
   scope?: RetrievalScope;
 }
@@ -105,6 +105,26 @@ export async function runRetrieval(
   request: RetrievalRequest,
   reader: Reader,
 ): Promise<RetrievalRun> {
+  const { redact } = request;
+  const run = await retrieve(store, request, {
+    begin: (opening) => {
+      const reading = reader.begin({ ...opening, brief: redact(opening.brief) });
+      return {
+        next: (results) =>
+          reading.next(results.map((result) => ({ ...result, text: redact(result.text) }))),
+      };
+    },
+  });
+  if (run.kind === "answered") return { ...run, text: redact(run.text) };
+  if (run.kind === "stopped") return { ...run, text: redact(run.text) };
+  return { ...run, reason: redact(run.reason) };
+}
+
+async function retrieve(
+  store: LcmStore,
+  request: RetrievalRequest,
+  reader: Reader,
+): Promise<RetrievalRun> {
   const problem = scopeProblem(store, request.scope);
   if (problem !== undefined) {
     return { kind: "refused", reason: problem, steps: 0, retrievedTokens: 0 };
@@ -162,14 +182,14 @@ export async function runRetrieval(
         ? {
             kind: "stopped",
             reason: "budget",
-            text: request.redact(text),
+            text,
             steps,
             retrievedTokens: tokens(retrievedChars),
             usage,
           }
         : {
             kind: "answered",
-            text: request.redact(text),
+            text,
             steps,
             retrievedTokens: tokens(retrievedChars),
             usage,
@@ -187,7 +207,7 @@ export async function runRetrieval(
   return {
     kind: "stopped",
     reason: "steps",
-    text: request.redact(text),
+    text,
     steps,
     retrievedTokens: tokens(retrievedChars),
     usage,

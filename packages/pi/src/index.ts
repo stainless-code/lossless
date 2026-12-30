@@ -700,6 +700,7 @@ export default function (pi: ExtensionAPI) {
         session: sessionTag,
         stage: "blocking",
         span: { firstEntryId: firstSpanEntry.entryId, lastEntryId: lastSpanEntry.entryId },
+        redact,
       });
       if (!llm) return; // falls back to Pi default; makeLlm recorded why
 
@@ -784,7 +785,7 @@ export default function (pi: ExtensionAPI) {
       if (!summary) return;
       return {
         compaction: {
-          summary,
+          summary: redact(summary),
           firstKeptEntryId: preparation.firstKeptEntryId,
           tokensBefore: preparation.tokensBefore,
         },
@@ -857,6 +858,7 @@ export default function (pi: ExtensionAPI) {
       session: sessionTag,
       stage: "async",
       span: { firstEntryId: span[0], lastEntryId: span[1] },
+      redact,
     });
     if (!llm) return;
     const generation = storeGeneration;
