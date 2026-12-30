@@ -1818,13 +1818,13 @@ export class LcmStore {
    * a metric can tell a real change from a no-op reconciliation. */
   setRemoved(entryIds: readonly string[], removedAt: number | null): number {
     if (entryIds.length === 0) return 0;
-    const placeholders = entryIds.map(() => "?").join(",");
-    const sql =
-      removedAt === null
-        ? `UPDATE messages SET removed_at = NULL WHERE removed_at IS NOT NULL AND entry_id IN (${placeholders})`
-        : `UPDATE messages SET removed_at = ? WHERE removed_at IS NULL AND entry_id IN (${placeholders})`;
-    const stmt = this.db.prepare(sql);
-    const result = removedAt === null ? stmt.run(...entryIds) : stmt.run(removedAt, ...entryIds);
+    // As one value, since SQLite takes only 32,766 of them.
+    const result = this.db
+      .prepare(
+        `UPDATE messages SET removed_at = ?1 WHERE (removed_at IS NULL) = (?1 IS NOT NULL)
+            AND entry_id IN (SELECT value FROM json_each(?2))`,
+      )
+      .run(removedAt, JSON.stringify(entryIds));
     return Number(result.changes);
   }
 
@@ -1855,12 +1855,11 @@ export class LcmStore {
 
   messagesByIds(ids: readonly number[]): StoredMessage[] {
     if (ids.length === 0) return [];
-    const placeholders = ids.map(() => "?").join(",");
     const rows = this.db
       .prepare(
-        `SELECT id, entry_id, role, ${this.whole("text")}, tokens, timestamp, payload, removed_at FROM messages WHERE id IN (${placeholders}) ORDER BY rowid ASC`,
+        `SELECT id, entry_id, role, ${this.whole("text")}, tokens, timestamp, payload, removed_at FROM messages WHERE id IN (SELECT value FROM json_each(?)) ORDER BY rowid ASC`,
       )
-      .all(...ids);
+      .all(JSON.stringify(ids));
     return rows.map(rToMessage);
   }
 

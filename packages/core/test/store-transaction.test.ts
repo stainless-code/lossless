@@ -178,3 +178,24 @@ test("backup: one that fails leaves nothing behind", () => {
   assert.deepEqual(readdirSync(join(dir, "copies")), []);
   store.close();
 });
+
+test("many rows at once: more than SQLite takes as single values", () => {
+  const store = new LcmStore(":memory:");
+  const first = store.insertMessage({
+    entryId: "e0",
+    role: "user",
+    text: "a",
+    tokens: 1,
+    timestamp: 1,
+  });
+  const numbers = Array.from({ length: 40_000 }, (_, i) => i + first);
+  const ids = numbers.map((i) => `e${i - first}`);
+  assert.equal(store.messagesByIds(numbers).length, 1);
+  assert.equal(store.setRemoved(ids, 7), 1);
+  assert.equal(store.setRemoved(ids, 8), 0, "what has the mark keeps it");
+  assert.equal(store.messageByEntryId("e0")?.removedAt, 7);
+  assert.equal(store.setRemoved(ids, null), 1);
+  assert.equal(store.setRemoved(ids, null), 0);
+  assert.equal(store.messageByEntryId("e0")?.removedAt, undefined);
+  store.close();
+});

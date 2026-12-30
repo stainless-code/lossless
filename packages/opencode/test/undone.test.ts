@@ -206,6 +206,23 @@ describe("undone messages", () => {
     await s.stop();
   });
 
+  it("get their mark back off at the next request when the history could not be read", async () => {
+    const s = await running(2, "u1", "a1");
+    await s.event("session.revert.committed", { to: "u2" });
+    expect(s.marked()).toEqual(["u2", "a2", "a2"]);
+    s.host.history.push(...history("u2", "a2"));
+    const { session } = s.host.ctx;
+    const context = session.context.bind(session);
+    session.context = () => Promise.reject(new Error("busy"));
+    s.prompt("u3");
+    await s.request();
+    expect(s.marked()).toEqual(["u2", "a2", "a2"]);
+    session.context = context;
+    await s.request();
+    expect(s.marked()).toEqual([]);
+    await s.stop();
+  });
+
   it.each([false, true])("are left out of every search, assembly %s", async (assembly) => {
     const dir = mkdtempSync(join(tmpdir(), "opencode-lossless-undone-"));
     storeOf(3, join(dir, `${SESSION}.sqlite`)).close();
