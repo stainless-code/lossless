@@ -88,8 +88,8 @@ Up to there, Pi works as it always does, and Lossless only writes along.
 Then it writes summaries in the background, while you go on. When they are ready, the next request has them in place of the old part. About 20,000 tokens at the end stay as they are. In the session of this page, that was:
 
 ```txt
-before: 93,376 tokens, 73% of the context
-after:  36,082 tokens, 28% of the context
+before: 93,214 tokens, 73% of the context
+after:  35,920 tokens, 28% of the context
 ```
 
 This is what the model gets in place of the first 24 messages:

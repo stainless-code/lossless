@@ -1,8 +1,8 @@
 // #region code
 100 requests                      Pi alone    Lossless
-tokens sent, all requests        5,300,000   5,100,000
-of these, fresh ones               170,000     170,000
-largest request                    110,000      90,000
+tokens sent, all requests        5,240,000   5,090,000
+of these, fresh ones               169,000     171,000
+largest request                    111,000      91,000
 requests for summaries                   2          22
-tokens read for summaries           89,000      69,000
+tokens read for summaries           89,500      70,000
 // #endregion

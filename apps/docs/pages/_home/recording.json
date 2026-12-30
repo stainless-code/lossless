@@ -287,7 +287,7 @@
   ],
   "moments": {
     "full": {
-      "tokens": 93376,
+      "tokens": 93214,
       "summaries": [],
       "rows": [
         "m1",
@@ -315,12 +315,12 @@
       ]
     },
     "replaced": {
-      "tokens": 36082,
+      "tokens": 35920,
       "summaries": [18, 19, 17],
       "rows": ["m17", "m18", "m19", "m20", "m21", "m22", "m23"]
     },
     "answered": {
-      "tokens": 36199,
+      "tokens": 36037,
       "summaries": [18, 19, 17],
       "rows": ["m17", "m18", "m19", "m20", "m21", "m22", "m23", "m24"]
     }
