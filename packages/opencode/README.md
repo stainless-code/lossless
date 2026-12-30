@@ -1,14 +1,12 @@
 # opencode-lossless
 
-**Lossless Context Management (LCM) for OpenCode v2. Long sessions keep working past the point where the model would forget, and every verbatim message stays searchable and readable.**
+<p align="center">
+  <img src="https://stainless-code.com/lossless/icon.svg" alt="Lossless" height="48" />
+</p>
 
-Install it, and the adapter mirrors every prompt, assistant reply, and tool exchange into a per-session SQLite sidecar. The model reads that history back through `lcm_grep`, `lcm_describe`, and `lcm_expand`. With `assembly` true (the default) it also gets `lcm_expand_query`, which answers through a child session without pulling the originals into the parent. With assembly on, the adapter also owns the context boundary. Past the swap point the DAG projection replaces the aged history, and when the host compacts, the adapter hands it the frontier as the checkpoint instead of letting it summarize. When a summarizer gives no answer, OpenCode writes its own summary, and the adapter takes over again at a later compaction. The summary by OpenCode stays in front until the adapter has summaries of the same messages. When it cannot be sure of that, it stays for good. Only a session that the provider compacts itself is left alone, because there is no text to go on from.
+**Long sessions in OpenCode v2: the old part becomes short summaries, and your agent can still look up the exact words.**
 
-This package is the OpenCode v2 adapter over
-[`lossless-core`](https://npmx.dev/package/lossless-core), the engine that
-ingests the history and builds the summaries. Verified against OpenCode v2 in
-live sessions. The plugin loads from its directory, all mirrored text matches
-verbatim, and host compactions store the DAG frontier as their checkpoint.
+A model can only read so much at once. When a session gets too long, OpenCode writes a summary and goes on with that, and what the summary leaves out is gone for the model. Lossless keeps every message in a file on your computer. The model gets summaries with numbers, and a search that leads back to the original.
 
 **It asks models on your account.** Once a conversation comes near the swap point, its older
 messages go to a summarizer, in many small requests that OpenCode alone would not make: about one
@@ -19,108 +17,113 @@ input. We have not measured it with a real model. Name a cheaper model in `summa
 
 ## Install
 
+<!-- page: agents/opencode#install-it -->
+
 ```sh
 opencode plugin add opencode-lossless
 ```
 
-The equivalent entry in `opencode.json`:
+This writes the plugin into `~/.config/opencode/opencode.json`:
+
+`opencode.json`:
 
 ```json
 {
-  "plugins": [{ "package": "opencode-lossless" }]
+  "plugins": ["opencode-lossless"]
 }
 ```
 
-To keep sidecars inside the project, set `sidecarDir` to `"./.lossless"`.
+There is nothing to set. If OpenCode runs in the background, type `opencode reload`.
 
-## Quick start
+It works in sessions that you already have, too. The next request keeps everything since OpenCode last compacted them. What was said before that isn't kept, so install it early, if you can.
 
-The plugin needs no configuration. Passive mirroring starts immediately, and swaps begin
-once context crosses the swap point. You can install it in a session that is already running.
-With `assembly` on, the first request after the install stores the turns before it, back to
-the last compaction, and puts a store that an older version filled in the wrong order right. The commands all start with `lossless-*`:
+<!-- end -->
+
+## See that it works
+
+<!-- page: agents/opencode#see-that-it-works -->
+
+Write something to your agent, wait for the answer, and type `/lossless-status`:
+
+```txt
+LCM sidecar status:
+ses_teashop: 28 messages, 12 summaries (~/.local/share/opencode/lossless/ses_teashop.sqlite)
+```
+
+That is one line for each open session: how many messages are kept, how many summaries were written, and the file.
+
+OpenCode gives a plugin no way to show you a text. So this answer goes to the model as a message, and **each command costs a request**.
+
+<!-- end -->
+
+## Ask for something it forgot
+
+<!-- page: agents/opencode#ask-for-something-it-forgot -->
+
+Write it as you would to a colleague, and say that it was earlier:
+
+```text
+Look it up in our session: which port did we give staging, and why?
+```
+
+Your agent then searches with a tool called `lcm_grep`, and gets your own message back, word for word. If it answers without looking, name the tool: "Use `lcm_grep`." And give it words that were in the message, two or three rather than a whole sentence. [The agent forgot something](https://stainless-code.com/lossless/guides/find-something) has more of this.
+
+<!-- end -->
+
+## What happens at 70 percent
+
+<!-- page: agents/opencode#what-happens-at-70-percent -->
+
+Up to there, OpenCode works as it always does, and Lossless only writes along.
+
+Then it writes summaries in the background, while you go on. When they are ready, the next request has them in place of the old part. About 20,000 tokens at the end stay as they are. The model gets a number for each summary, and a note that it can look things up.
+
+Lossless compares with the size that OpenCode knows for your model. If OpenCode knows none, it takes 128,000 tokens, and you can [set the right number](https://stainless-code.com/lossless/settings/when-to-replace#when-the-size-is-unknown).
+
+### And OpenCode's own compaction?
+
+It still works. When it comes first, OpenCode takes the summaries of Lossless instead of writing its own. If there are none, it does it the way it always did.
+
+You can also have the summaries written now, and not at 70 percent, with `/lossless-pass`.
+
+<!-- end -->
+
+## What it doesn't do
+
+<!-- page: start/introduction#what-it-doesnt-do -->
+
+- **It doesn't make the context larger.** The model reads as much as before, and gets the rest when it asks.
+- **It doesn't promise a smaller bill.** Summaries are requests to a model. In a long chat that was measured, they saved a little. In a session with many tools, they cost more than they saved. [What it costs](https://stainless-code.com/lossless/start/cost) has the numbers.
+- **It doesn't remember for you between sessions.** A new session starts empty. The model can [search earlier ones](https://stainless-code.com/lossless/guides/earlier-sessions), when you ask for it.
+- **It doesn't keep everything in OpenCode.** All text is there, but pictures and thinking aren't. [What is kept, and what isn't](https://stainless-code.com/lossless/concepts/what-is-kept) is the whole list.
+
+<!-- end -->
+
+## Take it out again
+
+<!-- page: agents/opencode#take-it-out-again -->
 
 ```sh
-/lossless-status    # message and compaction summary counts per live sidecar
-/lossless-report    # this session's metrics: projection, checkpoint, pass, recall, reader
-/lossless-pass      # run one DAG pass over the aged span now, without waiting for the swap
-/lossless-heal      # dry-run repair of tainted summaries; --apply spends model calls
-/lossless-backup    # copy this session's sidecar beside it
-/lossless-export    # write the verbatim transcript and summaries as JSONL (mode 0600)
-/lossless-import    # restore rows from an export
-/lossless-diagnose  # redacted, pasteable diagnostics block; --save writes it at mode 0600
-/lossless-migrate   # upgrade older-schema sidecars in place (dry-run by default)
-/lossless-gc        # list sidecars not used for 30 days whose session is gone; then --apply exports and deletes what was listed
-/lossless-dump      # read-only dump of this session's sidecar; --include-removed keeps removed rows, --save writes mode 0600
+opencode plugin remove opencode-lossless
 ```
 
-`/lossless-gc` deletes a sidecar only when the OpenCode database it asks once had the session
-and no longer does, and it writes an export of each one first. A sidecar carries the mark of its
-database from the next time its session is used. One without a mark, with the mark of another
-database, or of a database that was moved or copied stays, so old leftovers do not go away by
-themselves. If no other OpenCode uses the folder, delete one with
-`/lossless-gc --session <id> --force --apply`. The sidecar of a session that OpenCode still has
-stays in any case. A session that is in two databases which share one folder can lose its sidecar
-when you delete it in one of them; the export has all its messages.
+Your sessions stay as they are, and OpenCode writes its own summaries again. The files of Lossless stay in `~/.local/share/opencode/lossless` until you delete this folder. On Windows, it is in `%LOCALAPPDATA%\opencode\lossless`.
 
-The model gets recall tools: `lcm_grep` (search this session, `scope`
-`sessions` reaches past sessions of this project and `all_sessions` those of
-every project, `role`, `date_start`, `date_end`, and `tool_name`
-filter rows), `lcm_describe` (inspect one summary without expanding
-it), `lcm_expand` (read the originals a summary covers, `anchor` centers
-the listing on one entry), and
-`lcm_expand_query` (a bounded child session reads and answers, so the
-originals never enter the parent's context).
+<!-- end -->
 
-A summarizer gets 12,000 characters of a message: the first ones, or of a tool result the
-first 8,000 and the last 4,000. The summary names what is missing and the `lcm_expand_query`
-call that reads it. That call asks the model, usually two to six times. `lcm_expand` reads the same
-place without a request, with the same `entry_id` and `char_offset`. In a fork the first call is
-refused, and the answer names the `lcm_expand` call that reads the message in the session it was
-forked from. `/lossless-heal --apply` reads long messages whole, up to eight windows
-for one summary. A summary with more than that keeps the line.
+## Read on
 
-## Config
+- [Lossless in OpenCode](https://stainless-code.com/lossless/agents/opencode): this, and what you can change
+- [All commands](https://stainless-code.com/lossless/reference/opencode-commands) and [all settings](https://stainless-code.com/lossless/reference/opencode-settings)
+- [When the old part is replaced](https://stainless-code.com/lossless/settings/when-to-replace) and [which model writes the summaries](https://stainless-code.com/lossless/settings/summary-model)
+- [Where it is kept, and who can read it](https://stainless-code.com/lossless/settings/where-it-is-kept)
+- [What it costs](https://stainless-code.com/lossless/start/cost), with numbers
+- [Questions and problems](https://stainless-code.com/lossless/help)
+- [Compare](https://stainless-code.com/lossless/compare), [roadmap](https://stainless-code.com/lossless/roadmap) and [changelog](https://stainless-code.com/lossless/changelog)
 
-```json
-{
-  "enabled": true,
-  "sidecarDir": "./.lossless",
-  "assembly": true
-}
-```
+For coding agents, the package has a skill in `skills/opencode-lossless`, and every page of the site is there as Markdown: [llms.txt](https://stainless-code.com/lossless/llms.txt).
 
-The example stores sidecars in the project. Without `sidecarDir`, the plugin uses the global auto-detected path, which holds sessions from every project. The [config reference](https://stainless-code.com/lossless/reference/opencode/config) lists the exact default paths. `sidecarDir` holds one SQLite file per session (0700 dir, 0600 files).
-Delete one file to forget that session. `assembly: false` leaves compaction to the host
-and drops `/lossless-pass` and `lcm_expand_query`. The
-[config reference](https://stainless-code.com/lossless/reference/opencode/config)
-documents every other key and its default: thresholds,
-summarizer chain and budgets, heal window, and reader timeout.
-
-Summaries use the model of the session. To use a smaller one, name it in `summarizer`, the way
-OpenCode spells it: `"provider/model"`, or `"provider/model#variant"`. If OpenCode does not list
-that model, the plugin says so once in the server output and uses the model of the session. An
-option the plugin does not know, or a value it cannot use, is named in the server output at the
-start and in `/lossless-status`.
-
-## Verify
-
-From a checkout of this repo:
-
-```sh
-bun run opencode:check   # read-only: host version, config, bundle hash, sidecar counts
-bun run opencode:smoke   # one real model call, asserts the verbatim mirror
-bun run opencode:compact # compaction gate, makes real model calls
-```
-
-## Documentation
-
-|                                                                                 |                                                           |
-| ------------------------------------------------------------------------------- | --------------------------------------------------------- |
-| [The docs site](https://stainless-code.com/lossless/)                           | How LCM behaves in a session, the config keys, the limits |
-| [Commands](https://stainless-code.com/lossless/reference/opencode/command)      | What each `/lossless-*` command does                      |
-| [Comparison](https://stainless-code.com/lossless/reference/opencode/comparison) | The competing engines on one set of axes, verified cells  |
-| [CHANGELOG.md](./CHANGELOG.md)                                                  | Version history (changesets)                              |
+Before version 1.0, a minor version can change a name or a behaviour. [Update, and go back](https://stainless-code.com/lossless/reference/updating).
 
 ## Credits
 
@@ -132,6 +135,4 @@ bun run opencode:compact # compaction gate, makes real model calls
   Dictionary, <https://www.aihero.dev/ai-coding-dictionary/smart-zone>.
 - All code is an original implementation written from the paper's spec.
 
-## License
-
-MIT, see [LICENSE](./LICENSE).
+MIT licence. [Source on GitHub](https://github.com/stainless-code/lossless/tree/main/packages/opencode)

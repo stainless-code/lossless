@@ -7,24 +7,28 @@ description: Doc lanes for this repo. Use when creating or editing README.md, do
 
 Each doc has exactly one job, keep content in its lane:
 
-| File                                 | Is for                                                                                  | Never contains                                                                  |
-| ------------------------------------ | --------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
-| `README.md`                          | Repo map: the three packages, where to work, the gates, doc links                       | Install, config or usage sections; version history; roadmap; internal rationale |
-| `packages/pi/README.md`              | The adapter's npm landing: what it does, install, commands, config pointers             | Version history, roadmap, repo map, engine internals                            |
-| `packages/opencode/README.md`        | The OpenCode adapter's npm landing: what it does, install, commands, tools, live loop   | Version history, roadmap, repo map, engine internals                            |
-| `packages/*/CHANGELOG.md`            | Each package's version history, written by changesets                                   | Marketing prose, roadmap                                                        |
-| `apps/docs/content/**`               | The site for users. [`docs-voice`](../docs-voice/SKILL.md) says what each folder is for | A copy of a package README, rationale for people who work on the engine         |
-| `apps/docs/content/compare.mdx`      | The audited comparison with other packages. The page and the source are one file        | Feature marketing, unverified cells                                             |
-| `apps/docs/content/reference/api/**` | Written by `bun run api` from the types of the engine                                   | Anything written by hand                                                        |
-| `apps/examples/**`                   | Recorded outputs, settings and programs that the pages print                            | Prose, real sessions                                                            |
-| `packages/core/README.md`            | The engine's API: the entry, the two ports, the boundary rule                           | Pi-specific behaviour, the split's rationale                                    |
-| `docs/roadmap.md`                    | Forward-looking work, evidence gates, rejected items                                    | Shipped-feature history                                                         |
-| `.agents/**`                         | Agent rules, skills, lessons                                                            | Product docs                                                                    |
+| File                                 | Is for                                                                                  | Never contains                                                          |
+| ------------------------------------ | --------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
+| `README.md`                          | What Lossless is, the three packages, where to work, the checks                         | Version history, roadmap, internal rationale                            |
+| `packages/*/README.md`               | What npm shows: what it does, install, one tested example, links                        | Version history, roadmap, repo map, engine internals                    |
+| `packages/*/CHANGELOG.md`            | Each package's version history, written by changesets                                   | Marketing prose, roadmap                                                |
+| `apps/docs/content/**`               | The site for users. [`docs-voice`](../docs-voice/SKILL.md) says what each folder is for | A copy of a package README, rationale for people who work on the engine |
+| `apps/docs/content/compare.mdx`      | The audited comparison with other packages. The page and the source are one file        | Feature marketing, unverified cells                                     |
+| `apps/docs/content/reference/api/**` | Written by `bun run api` from the types of the engine                                   | Anything written by hand                                                |
+| `apps/examples/**`                   | Recorded outputs, settings and programs that the pages print                            | Prose, real sessions                                                    |
+| `packages/*/skills/**`               | What a coding agent needs: rules, commands, settings, a list of pages                   | Text that the site has, typed by hand                                   |
+| `docs/roadmap.md`                    | Forward-looking work, evidence gates, rejected items                                    | Shipped-feature history                                                 |
+| `docs/engine.md`                     | How the engine works inside, with the paper sections and the limits                     | Guides for users                                                        |
+| `.agents/**`                         | Agent rules, skills, lessons                                                            | Product docs                                                            |
 
 ## Rules
 
-1. **Never duplicate content across these docs**, package READMEs included, link
-   instead. On the site, a page is there once for both agents. Where a step
+1. **Never copy content between these docs by hand.** Link instead. The READMEs and
+   the skills of the packages take their texts, examples and outputs from the site:
+   between comments such as `<!-- page: agents/pi#install-it -->` and `<!-- end -->`,
+   `bun run examples` in `apps/docs` writes them, and `check:content` compares them.
+   `apps/docs/scripts/package-texts.ts` lists the comments. Text that only skills
+   need is in `apps/docs/texts/`. On the site, a page is there once for both agents. Where a step
    differs, each agent has its own part of the same page.
 2. **Version bumps flow through changesets**, run `bun run changeset` with
    your change; `bun run version` generates the CHANGELOG entry. Every changeset

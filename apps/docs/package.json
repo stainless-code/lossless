@@ -12,10 +12,10 @@
     "check:reference": "bun scripts/check-reference.ts",
     "check:recording": "node ../examples/record.ts --check",
     "dev": "blume dev",
-    "examples": "bun scripts/examples.ts",
+    "examples": "bun scripts/examples.ts && bun scripts/package-texts.ts",
     "preview": "blume preview",
     "record": "node ../examples/record.ts",
-    "test": "bun test pages tests/numbers.test.ts",
+    "test": "bun test pages scripts tests/numbers.test.ts",
     "test:browser": "playwright test",
     "validate": "blume validate"
   },
