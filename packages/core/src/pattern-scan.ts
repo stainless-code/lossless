@@ -116,9 +116,15 @@ export function needsOwnProcess(pattern: CompiledPattern): boolean {
   return RUNS_ON_BUN && canBeSlow(pattern.source);
 }
 
+/** How far to go on behind an empty match: over a whole character, below as well. Between the halves of
+ * an emoji a pattern with the `u` flag would step back, and find the same place again. */
+function stepAt(text: string, index: number): number {
+  return (text.codePointAt(index) ?? 0) > 0xffff ? 2 : 1;
+}
+
 /** Says "0 0" when it begins, then a line for each text: where its first match is, as
- * soon as that is known, and how many there are. A second thread ends it
- * soon after its time, also when nobody is left who could kill it. */
+ * soon as that is known, and how many there are. A second thread ends it soon after its
+ * time, also when nobody is left who could kill it. */
 const MATCH_IN_PROCESS = `
 const { readFileSync, writeSync } = require("node:fs");
 const { Worker } = require("node:worker_threads");
@@ -133,15 +139,15 @@ for (const text of texts) {
   while (matches < most && (match = pattern.exec(text)) !== null) {
     if (first < 0) writeSync(1, (first = match.index) + " ");
     matches++;
-    if (match[0].length === 0) pattern.lastIndex++;
+    if (match[0].length === 0) pattern.lastIndex += text.codePointAt(pattern.lastIndex) > 0xffff ? 2 : 1;
   }
   writeSync(1, (first < 0 ? "-1 " : "") + matches + "\\n");
 }`;
 
 /** The matches of each text, up to the one that took too long, and what is known of
- * that one. Undefined when the time was over before the first one. A program that holds Bun acts as Bun when it
- * is told to. It runs in its own folder and knows nothing of ours, so that no
- * settings of a project load code into it. */
+ * that one. Undefined when the time was over before the first one. A program that holds
+ * Bun acts as Bun when it is told to. It runs in its own folder and knows nothing of
+ * ours, so that no settings of a project load code into it. */
 function matchInProcess(
   pattern: CompiledPattern,
   texts: string[],
@@ -255,7 +261,7 @@ export function scanRows(rows: Iterable<ScannedRow>, opts: PatternScanOptions): 
         if (match === null) break;
         if (found.first < 0) found.first = match.index;
         found.matches++;
-        if (match[0].length === 0) pattern.lastIndex++;
+        if (match[0].length === 0) pattern.lastIndex += stepAt(window, pattern.lastIndex);
         if (now() >= deadlineAt) return cutShort(row, found);
       }
       take(row, found);
@@ -279,6 +285,21 @@ export type PatternCompileResult =
   | { ok: true; pattern: CompiledPattern }
   | { ok: false; reason: string };
 
+/** Only with the `u` flag these mean letters and characters. Without it, `\\p{L}` is the
+ * text "p{L}", and nothing says so. */
+const NEEDS_UNICODE = /(?:^|[^\\])(?:\\\\)*\\(?:[pP]|u)\{/;
+
+/** The `u` flag refuses some escapes that are common and harmless, as in `foo\\-bar`. So
+ * a pattern goes without it when that is the only way, unless that changes its meaning. */
+function newPattern(source: string, flags: string): RegExp {
+  try {
+    return new RegExp(source, `${flags}u`);
+  } catch (error) {
+    if (NEEDS_UNICODE.test(source)) throw error;
+    return new RegExp(source, flags);
+  }
+}
+
 /** Compile a caller's pattern, with `g` for iteration and `i` unless the caller
  * asked for case sensitivity, which is the reading the FTS path already has. A
  * refusal is returned before any row is read. */
@@ -288,7 +309,7 @@ export function compilePattern(pattern: string, caseSensitive: boolean): Pattern
   }
   let compiled: RegExp;
   try {
-    compiled = new RegExp(pattern, caseSensitive ? "g" : "gi");
+    compiled = newPattern(pattern, caseSensitive ? "g" : "gi");
   } catch (error) {
     return {
       ok: false,
