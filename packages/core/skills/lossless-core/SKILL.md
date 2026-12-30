@@ -5,7 +5,7 @@ license: MIT
 metadata:
   type: core
   library: "lossless-core"
-  library_version: "0.2.0"
+  library_version: "0.2.1"
 sources:
   - stainless-code/lossless:packages/core/src/host.ts
   - stainless-code/lossless:packages/core/src/index.ts
