@@ -381,3 +381,173 @@ describe("runLosslessPass", () => {
     }
   });
 });
+
+describe("a pass while another one of the session is running", () => {
+  /** A model that answers when it is told to. */
+  function heldModel() {
+    const waiting: Array<() => void> = [];
+    const prompts: string[] = [];
+    const text = async ({ prompt }: { prompt: string }) => {
+      prompts.push(prompt);
+      await new Promise<void>((resolve) => waiting.push(resolve));
+      return { text: "a summary" };
+    };
+    return { ctx: ctxWith({ text }), prompts, answer: () => waiting.shift()?.() };
+  }
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 30));
+  const started = (model: { prompts: readonly string[] }) =>
+    vi.waitFor(() => expect(model.prompts.length).toBeGreaterThan(0), 5_000);
+  /** Let the model answer until these passes are done. */
+  async function finish<T>(model: { answer: () => void }, ...passes: Array<Promise<T>>) {
+    let isDone = false;
+    const all = Promise.all(passes).finally(() => (isDone = true));
+    const until = Date.now() + 8_000;
+    while (!isDone && Date.now() < until) {
+      model.answer();
+      await settle();
+    }
+    expect(isDone).toBe(true);
+    return all;
+  }
+
+  let sessions = 0;
+  function twoPasses(stalledMs?: number) {
+    // What the summarizer has gone through in another test counts for its session.
+    const session = `ses_two_${++sessions}`;
+    const { store, path, entries } = seeded(session);
+    const model = heldModel();
+    const rows: Array<Record<string, unknown>> = [];
+    const deps = {
+      store: () => store,
+      ctx: model.ctx,
+      model: MODEL,
+      record: (row: Record<string, unknown>) => void rows.push(row),
+    };
+    const pass = (stage: "async" | "blocking" | "direct") =>
+      runLosslessPass(deps, session, entries, {
+        stage,
+        ...(stalledMs === undefined ? {} : { stalledMs }),
+      });
+    return { store, path, model, rows, pass, entries };
+  }
+
+  it.each(["blocking", "direct"] as const)(
+    "waits for it, and asks the model nothing twice: %s",
+    async (stage) => {
+      const { store, path, model, rows, pass } = twoPasses();
+      const first = pass("async");
+      await started(model);
+      const second = pass(stage);
+      await settle();
+      const asked = model.prompts.length;
+      expect(new Set(model.prompts).size).toBe(asked);
+      const [one, two] = await finish(model, first, second);
+      expect(one).toMatchObject({ kind: "stored" });
+      expect(two).toMatchObject({ leafSummaryIds: [], condensedSummaryIds: [] });
+      expect(new Set(model.prompts).size).toBe(model.prompts.length);
+      expect(rows).toContainEqual(
+        expect.objectContaining({ kind: "compaction-awaited", timedOut: false }),
+      );
+      expect(countRows(path, "status = 'pending'")).toBe(0);
+      store.close();
+    },
+  );
+
+  it("waits also when both begin at once", async () => {
+    const { store, model, pass } = twoPasses();
+    const both = [pass("blocking"), pass("direct")];
+    await finish(model, ...both);
+    expect(new Set(model.prompts).size).toBe(model.prompts.length);
+    store.close();
+  });
+
+  it("does not start in the background", async () => {
+    const { store, model, pass } = twoPasses();
+    const first = pass("blocking");
+    await started(model);
+    const asked = model.prompts.length;
+    expect(await pass("async")).toMatchObject({ kind: "nothing", reason: "pass-running" });
+    expect(model.prompts).toHaveLength(asked);
+    await finish(model, first);
+    store.close();
+  });
+
+  it("waits longer than that for one that stores something from time to time", async () => {
+    const { store, model, rows, pass, entries } = twoPasses(400);
+    const more = Array.from({ length: 6 }, (_, i) => ({
+      entryId: `${entries[0]!.entryId}_${i}`,
+      role: "user" as const,
+      text: `part ${i} ${"of a long message. ".repeat(700)}`,
+      timestamp: 3 + i,
+    }));
+    ingestEntries(store, more);
+    entries.push(...more);
+    const first = pass("async");
+    await started(model);
+    const from = Date.now();
+    const second = pass("blocking");
+    let isDone = false;
+    const both = Promise.all([first, second]).finally(() => (isDone = true));
+    while (!isDone && Date.now() - from < 8_000) {
+      model.answer();
+      await new Promise((resolve) => setTimeout(resolve, 150));
+    }
+    await both;
+    const awaited = rows.find((row) => row.kind === "compaction-awaited");
+    expect(awaited).toMatchObject({ timedOut: false });
+    expect(Number(awaited?.elapsedMs)).toBeGreaterThan(400);
+    expect(new Set(model.prompts).size).toBe(model.prompts.length);
+    store.close();
+  });
+
+  it("starts in the background again when the running one gets nowhere", async () => {
+    const { store, model, pass } = twoPasses(200);
+    const first = pass("blocking");
+    await started(model);
+    const asked = model.prompts.length;
+    // Nobody has looked at the first one meanwhile. Its own beginning counts.
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    const second = pass("async");
+    await vi.waitFor(() => expect(model.prompts.length).toBeGreaterThan(asked));
+    await finish(model, first, second);
+    store.close();
+  });
+
+  it("stops waiting when the plugin is reloaded and closes the store", async () => {
+    const { store, model, pass } = twoPasses();
+    const first = pass("async");
+    await started(model);
+    const second = pass("blocking");
+    await settle();
+    store.close();
+    // The first one still waits for its answer, which nobody has given yet.
+    await expect(second).rejects.toThrow();
+    model.answer();
+    await expect(finish(model, first)).rejects.toThrow();
+  });
+
+  it("does not wait for an hour when the clock was set back by one", async () => {
+    const { store, path, model, pass } = twoPasses();
+    store.openRun({ session: "s" });
+    const raw = new DatabaseSync(path);
+    raw.prepare("UPDATE runs SET started_at = ?").run(Date.now() + 3_600_000);
+    raw.close();
+    await finish(model, pass("blocking"));
+    expect(model.prompts.length).toBeGreaterThan(0);
+    store.close();
+  });
+
+  it("goes on by itself when the other one gets nowhere", async () => {
+    const { store, model, rows, pass } = twoPasses(60);
+    const first = pass("async");
+    await started(model);
+    const asked = model.prompts.length;
+    const second = pass("blocking");
+    await vi.waitFor(() => expect(model.prompts.length).toBeGreaterThan(asked));
+    expect(rows).toContainEqual(
+      expect.objectContaining({ kind: "compaction-awaited", timedOut: true }),
+    );
+    await finish(model, first, second);
+    store.close();
+  });
+});

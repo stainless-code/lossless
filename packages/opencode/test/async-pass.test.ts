@@ -248,6 +248,25 @@ describe("async pass", () => {
     expect(failed).toHaveLength(3);
   });
 
+  it("starts none while another pass of the session runs, and does not count that as a try", async () => {
+    const seeded = await setup();
+    const other = new LcmStore(sidecarPath(seeded.dir));
+    try {
+      const { token } = other.openRun({ session: SESSION });
+      for (let i = 0; i < 5; i++) await seeded.host.sessionHooks.context?.(event(outgoing()));
+      expect(seeded.calls()).toBe(0);
+      expect(lastAction(seeded.dir)).toMatchObject({ action: "kick", reason: "kick-in-flight" });
+      other.abandonRun(token);
+      await seeded.host.sessionHooks.context?.(event(outgoing()));
+      expect(seeded.calls()).toBe(1);
+      expect(lastAction(seeded.dir)).toMatchObject({ action: "kick", reason: "summary-missing" });
+    } finally {
+      other.close();
+      seeded.release();
+      await seeded.cleanup();
+    }
+  });
+
   it("starts one pass per boundary and applies its frontier on the next request", async () => {
     const seeded = await setup();
     try {

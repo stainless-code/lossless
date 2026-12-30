@@ -605,8 +605,9 @@ export type CompactionAbandonedRow = LcmRowBase & {
 
 /** Why a pass produced no text. `no-entries` is a span the store holds no message
  * row for, and `covered` is one whose every message is already memory or another
- * live run's. Neither is a failure, so neither is a `compaction-error`. */
-export type CompactionNoopReason = "no-entries" | "covered";
+ * live run's. `pass-running` means that another pass of the session is doing the work.
+ * None is a failure, so none is a `compaction-error`. */
+export type CompactionNoopReason = "no-entries" | "covered" | "pass-running";
 
 /** A pass that stored nothing, with the span it was given. The walk was paid for,
  * so the count is worth keeping even when the outcome is correct. */
