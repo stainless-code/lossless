@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { mkdtempSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
 import { test } from "vite-plus/test";
@@ -152,9 +152,11 @@ test("backup: two at the same moment to one path leave one whole copy", () => {
     return store;
   }) as [LcmStore, LcmStore];
   const out = join(dir, "copies", "out");
-  duringBackup(second, () => {
+  duringBackup(second, (copy) => {
     const parts = readdirSync(join(dir, "copies")).filter((name) => name.endsWith(".part"));
-    assert.equal(parts.length, 2, "each has a file of its own");
+    assert.equal(parts.length, 2, "each has a folder of its own");
+    assert.equal(statSync(dirname(copy)).mode & 0o777, 0o700, "nobody else gets in");
+    assert.equal(existsSync(copy), false, "Apple's SQLite refuses a file that is there");
   });
   duringBackup(first, () => second.backup(out));
   assert.throws(() => first.backup(out), /is a file at .* already/);
@@ -170,8 +172,9 @@ test("backup: two at the same moment to one path leave one whole copy", () => {
 test("backup: one that fails leaves nothing behind", () => {
   const dir = mkdtempSync(join(tmpdir(), "lcm-backup-"));
   const store = new LcmStore(join(dir, "store.db"));
-  duringBackup(store, (part) => {
-    writeFileSync(`${part}-journal`, "");
+  duringBackup(store, (copy) => {
+    writeFileSync(copy, "half of it");
+    writeFileSync(`${copy}-journal`, "");
     throw new Error("disk full");
   });
   assert.throws(() => store.backup(join(dir, "copies", "out")), /disk full/);

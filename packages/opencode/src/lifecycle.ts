@@ -3,10 +3,8 @@ import {
   existsSync,
   readFileSync,
   renameSync,
-  statSync,
   unlinkSync,
   writeFileSync,
-  type Stats,
 } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
@@ -21,6 +19,7 @@ import {
   checkIntegrity,
   depthStats,
   closeUnused,
+  dbFootprint,
   effectiveThresholds,
   exportTranscript,
   importTranscript,
@@ -476,21 +475,6 @@ const GC_YOUNG_MS = GC_WARN_YOUNG_HOURS * 3_600_000;
 /** Kept sidecars that one answer names. The model reads every line of it. */
 const GC_KEPT_LINES = 20;
 
-function maxSidecarMtime(path: string): { stat: Stats; mtimeMs: number } | undefined {
-  try {
-    const stat = statSync(path);
-    let mtimeMs = stat.mtimeMs;
-    for (const suffix of ["-wal", "-shm"] as const) {
-      try {
-        mtimeMs = Math.max(mtimeMs, statSync(`${path}${suffix}`).mtimeMs);
-      } catch {}
-    }
-    return { stat, mtimeMs };
-  } catch {
-    return undefined;
-  }
-}
-
 function gcYoungWarning(ids: readonly string[]): string | undefined {
   if (ids.length === 0) return undefined;
   const shown = ids.slice(0, 5).join(", ");
@@ -563,8 +547,10 @@ export function gcCommand(deps: LifecycleDeps): CommandDefinition {
       const skip = (session: string, reason: string): void =>
         deps.record({ kind: "gc", action: "skipped", session, reason });
       const entries = selected.flatMap((ref) => {
-        const found = maxSidecarMtime(ref.path);
-        return found === undefined ? [] : [{ ref, ...found }];
+        const found = dbFootprint(ref.path);
+        return found === undefined
+          ? []
+          : [{ ref, size: found.sizeBytes, mtimeMs: found.modifiedAt }];
       });
       if (sessionId !== undefined && entries.length === 0) {
         await deps.prompt(
@@ -645,8 +631,8 @@ export function gcCommand(deps: LifecycleDeps): CommandDefinition {
       );
       if (!apply) {
         const lines = candidates.map(
-          ({ ref, stat, mtimeMs }) =>
-            `  ${ref.id}: ${(stat.size / 1024).toFixed(0)} KB, ${(ageMsOf(mtimeMs) / 86_400_000).toFixed(1)} day(s) old`,
+          ({ ref, size, mtimeMs }) =>
+            `  ${ref.id}: ${(size / 1024).toFixed(0)} KB, ${(ageMsOf(mtimeMs) / 86_400_000).toFixed(1)} day(s) old`,
         );
         await deps.prompt(
           input.sessionID,
@@ -662,9 +648,9 @@ export function gcCommand(deps: LifecycleDeps): CommandDefinition {
       for (const { ref } of candidates) {
         try {
           // A session can come back while the others are exported.
-          const fresh = maxSidecarMtime(ref.path);
+          const fresh = dbFootprint(ref.path);
           if (fresh === undefined) throw new Error("sidecar unreadable before delete");
-          if (isRecent(fresh.mtimeMs)) {
+          if (isRecent(fresh.modifiedAt)) {
             skip(ref.id, "recency-grace");
             recent.push(ref.id);
             continue;
@@ -690,7 +676,7 @@ export function gcCommand(deps: LifecycleDeps): CommandDefinition {
             kind: "gc",
             action: "deleted",
             session: ref.id,
-            sizeBytes: fresh.stat.size,
+            sizeBytes: fresh.sizeBytes,
             exportedTo,
           });
         } catch (error) {

@@ -161,15 +161,24 @@ test("grep pattern: a deadline stop names where to resume, and after resumes the
   s.close();
 });
 
-test("grep pattern: a slow pattern gives an answer about its limit after a second", async () => {
-  const s = storeOf([`${"a".repeat(60)}!`, "aaa"]);
-  const tool = grepTool(s);
-  const cut = await tool.execute("t", { pattern: "^(a+)+$" });
-  assert.match(textOf(cut), /message "e00" was not searched to its end.*pass after "e00" to go on/);
-  const rest = await tool.execute("t", { pattern: "^(a+)+$", after: "e00" });
-  assert.equal(rest.details.hits, 1);
-  s.close();
-});
+// Bun gives up on `^(a+)+$` by itself after half a second and says that nothing matches,
+// so there it never runs into the limit. The pattern tests of the core have one that does.
+const givesUpItself = process.versions["bun"] !== undefined;
+test.skipIf(givesUpItself)(
+  "grep pattern: a slow pattern gives an answer about its limit after a second",
+  async () => {
+    const s = storeOf([`${"a".repeat(60)}!`, "aaa"]);
+    const tool = grepTool(s);
+    const cut = await tool.execute("t", { pattern: "^(a+)+$" });
+    assert.match(
+      textOf(cut),
+      /message "e00" was not searched to its end.*pass after "e00" to go on/,
+    );
+    const rest = await tool.execute("t", { pattern: "^(a+)+$", after: "e00" });
+    assert.equal(rest.details.hits, 1);
+    s.close();
+  },
+);
 
 test("grep pattern: following after finds every hit, wherever the time ran out", () => {
   const isHit = (i: number) => i % 97 === 0 || i === 200 || i === 201;
@@ -209,19 +218,22 @@ test("grep pattern: following after finds every hit, wherever the time ran out",
   s.close();
 });
 
-test("grep pattern: a slow message behind a fast one is not passed over in silence", async () => {
-  const s = storeOf(["aaa", `${"a".repeat(60)}!`, "aaaa"]);
-  const tool = grepTool(s);
-  const pattern = "^(a+)+$";
-  const first = await tool.execute("t", { pattern });
-  assert.match(textOf(first), /^\[e00 /m);
-  assert.match(textOf(first), /after 1 message\(s\); pass after "e00" to continue/);
-  const second = await tool.execute("t", { pattern, after: "e00" });
-  assert.match(textOf(second), /message "e01" was not searched to its end/);
-  const third = await tool.execute("t", { pattern, after: "e01" });
-  assert.match(textOf(third), /^\[e02 /m);
-  s.close();
-});
+test.skipIf(givesUpItself)(
+  "grep pattern: a slow message behind a fast one is not passed over in silence",
+  async () => {
+    const s = storeOf(["aaa", `${"a".repeat(60)}!`, "aaaa"]);
+    const tool = grepTool(s);
+    const pattern = "^(a+)+$";
+    const first = await tool.execute("t", { pattern });
+    assert.match(textOf(first), /^\[e00 /m);
+    assert.match(textOf(first), /after 1 message\(s\); pass after "e00" to continue/);
+    const second = await tool.execute("t", { pattern, after: "e00" });
+    assert.match(textOf(second), /message "e01" was not searched to its end/);
+    const third = await tool.execute("t", { pattern, after: "e01" });
+    assert.match(textOf(third), /^\[e02 /m);
+    s.close();
+  },
+);
 
 test("grep pattern: every hit is on exactly one page, over more rows than one read takes", async () => {
   const s = storeOf(Array.from({ length: 450 }, (_, i) => (i % 9 === 0 ? `hit ${i}` : `row ${i}`)));

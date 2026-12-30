@@ -8,7 +8,7 @@ import { realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 
-import { LcmStore } from "lossless-core";
+import { closeUnused, LcmStore } from "lossless-core";
 
 import type { StorageDomain } from "./host.ts";
 import type { Sidecars } from "./sidecars.ts";
@@ -76,12 +76,13 @@ export function createOwnership(deps: {
     async owns(sessionID) {
       const mark = await markOf(sessionID);
       if (mark === undefined) return false;
-      const store = new LcmStore(sidecars.pathFor(sessionID), { queryOnly: true });
+      const path = sidecars.pathFor(sessionID);
+      const store = new LcmStore(path, { queryOnly: true });
       try {
         const owners = store.owners();
         return owners.length === 1 && owners[0] === mark;
       } finally {
-        store.close();
+        closeUnused(path, store);
       }
     },
   };

@@ -183,6 +183,10 @@ test("pattern scan: a pattern that matches the empty string is refused before an
   assert.equal(compilePattern("abc", false).ok, true);
 });
 
+// Bun gives up on `^(a+)+$` by itself after half a second and says that nothing matches,
+// so there it never runs into the limit. "Bun is stopped too" has a pattern that does.
+const givesUpItself = process.versions["bun"] !== undefined;
+
 /** Doubles its work with every letter, and never matches. */
 const SLOW = "^(a+)+$";
 const VICTIM = `${"a".repeat(60)}!`;
@@ -225,10 +229,12 @@ test("pattern scan: a process of its own finds the same, and is ended just as we
       assert.deepEqual(scan(source, rows, true, offset), scan(source, rows, false, offset), source);
     }
   }
-  const cut = scan(SLOW, [row(1, "aaa"), row(2, VICTIM), row(3, "aaa")], true);
-  assert.equal(cut.stopped, "deadline");
-  assert.deepEqual([cut.hits.length, cut.rows, cut.lastEntryId], [1, 1, "e1"]);
-  assert.equal(cut.cutEntryId, "e2");
+  if (!givesUpItself) {
+    const cut = scan(SLOW, [row(1, "aaa"), row(2, VICTIM), row(3, "aaa")], true);
+    assert.equal(cut.stopped, "deadline");
+    assert.deepEqual([cut.hits.length, cut.rows, cut.lastEntryId], [1, 1, "e1"]);
+    assert.equal(cut.cutEntryId, "e2");
+  }
   // No time to begin: no row is to blame.
   const none = scanRows([row(1, "a hit")], {
     pattern: compiled("hit"),

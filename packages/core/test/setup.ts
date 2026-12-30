@@ -11,6 +11,15 @@ import { vi } from "vite-plus/test";
 
 import { isUnderTempDir, lcmHomePath } from "../src/home-paths.ts";
 
+// Bun answers `homedir()` with the home the process began with, so the tests of every
+// file would write into one folder. Here it answers as Node does.
+vi.mock("node:os", async (original) => {
+  const os = await original<typeof import("node:os")>();
+  if (process.versions["bun"] === undefined) return os;
+  const homedir = (): string => process.env["HOME"] ?? os.homedir();
+  return { ...os, default: { ...os, homedir }, homedir };
+});
+
 // A test waits for its result. The limit is there to end one that hangs, and must
 // not fail a slow one: a busy machine can take many times as long.
 vi.setConfig({ testTimeout: 120_000, hookTimeout: 120_000 });

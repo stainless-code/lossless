@@ -13,10 +13,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
-import { LcmStore } from "lossless-core";
+import { dbFootprint, LcmStore } from "lossless-core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { databaseFile } from "../src/owner.ts";
+import { createOwnership, databaseFile } from "../src/owner.ts";
 import { setupOpencodeLossless } from "../src/plugin.ts";
 import { fakeHost } from "./support/opencode-fake.ts";
 
@@ -133,6 +133,42 @@ describe("gc with several databases", () => {
     db.down = false;
     expect(await gcOf(db)).toContain("removed 1 of 1");
     expect([has("ses_a"), has("ses_b")]).toEqual([false, true]);
+  });
+
+  it("deletes after a dry run, also where SQLite keeps the files beside a sidecar", async () => {
+    const db = emptyDatabase();
+    await usedOnce(db, "ses_a");
+    db.sessions.clear();
+    // Some builds do, and touch them whenever somebody looks.
+    const path = join(stores, "ses_a.sqlite");
+    const touch = () => {
+      writeFileSync(`${path}-wal`, "");
+      writeFileSync(`${path}-shm`, "an index of the log");
+    };
+    touch();
+    expect(await gcOf(db, "")).toContain("1 sidecar(s) removable");
+    touch();
+    expect(await gcOf(db)).toContain("removed 1 of 1");
+    expect(readdirSync(stores).filter((name) => name.startsWith("ses_a"))).toEqual([]);
+  });
+
+  it("does not make a sidecar look used by asking whose it is", async () => {
+    const path = join(stores, "ses_a.sqlite");
+    mkdirSync(stores);
+    const open = new LcmStore(path);
+    open.addOwner("somebody");
+    const [data, log] = [readFileSync(path), readFileSync(`${path}-wal`)];
+    open.close();
+    writeFileSync(path, data);
+    writeFileSync(`${path}-wal`, log);
+    age("ses_a");
+    const ownership = createOwnership({
+      sidecars: { pathFor: () => path } as never,
+      storage: { get: () => Promise.resolve("x"), set: () => Promise.resolve() },
+      channel: undefined,
+    });
+    expect(await ownership.owns("ses_a")).toBe(false);
+    expect(dbFootprint(path)?.modifiedAt).toBe(0);
   });
 
   it("deletes after a dry run, also when a crash left the log behind", async () => {

@@ -127,7 +127,8 @@ export interface IntegritySnapshot {
   orphanSidecars: string[];
 }
 
-/** What a backup writes to until it is whole. */
+/** The folder a backup is written in until it is whole. 0.2.0 made a file. */
+const BACKUP_COPY = "copy";
 const BACKUP_PART = /\.[0-9a-f]{8}\.part(?:-journal)?$/;
 const BACKUP_IS_DEAD_MS = 3_600_000;
 
@@ -147,8 +148,14 @@ function leftoverFiles(dbPath: string): string[] {
   const store = `${extname(dbPath)}-`;
   const isLeft = (name: string): boolean => {
     if (BACKUP_PART.test(name)) {
-      const part = statSync(join(dir, name), { throwIfNoEntry: false });
-      return part !== undefined && part.mtimeMs < Date.now() - BACKUP_IS_DEAD_MS;
+      const path = join(dir, name);
+      const part = statSync(path, { throwIfNoEntry: false });
+      // Only in a folder: Bun throws for a path that runs through a file.
+      const copy = part?.isDirectory()
+        ? statSync(join(path, BACKUP_COPY), { throwIfNoEntry: false })
+        : undefined;
+      const writtenAt = Math.max(part?.mtimeMs ?? 0, copy?.mtimeMs ?? 0);
+      return writtenAt < Date.now() - BACKUP_IS_DEAD_MS;
     }
     const isLog = /-(?:wal|shm)$/.test(name) && name.slice(0, -3).endsWith(store);
     return isLog && !present.has(name.slice(0, -4));
@@ -1908,22 +1915,25 @@ export class LcmStore {
       }
     };
     refuseTaken();
-    // Under a name of its own until it is whole, so that a backup that is killed
-    // never looks like one, and two at once do not write into one file. SQLite
-    // takes an empty file, and this one is private.
+    // In a folder of its own until it is whole, so that a backup that is killed never
+    // looks like one, and two at once do not write into one file. SQLite makes the
+    // file itself, readable for others, and Apple's refuses one that is there. So the
+    // folder is what keeps it private.
     const part = `${backupPath}.${randomBytes(4).toString("hex")}.part`;
-    closeSync(openSync(part, "wx", 0o600));
+    mkdirSync(part, { mode: 0o700 });
     try {
-      this.db.prepare("VACUUM INTO ?").run(part);
+      const copy = join(part, BACKUP_COPY);
+      this.db.prepare("VACUUM INTO ?").run(copy);
+      chmodSync(copy, 0o600);
       try {
-        linkSync(part, backupPath);
+        linkSync(copy, backupPath);
       } catch {
         // The name is taken by now, or the file system knows no links.
         refuseTaken();
-        renameSync(part, backupPath);
+        renameSync(copy, backupPath);
       }
     } finally {
-      for (const left of [part, `${part}-journal`]) rmSync(left, { force: true });
+      rmSync(part, { recursive: true, force: true });
     }
   }
 
