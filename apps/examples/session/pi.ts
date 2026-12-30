@@ -13,7 +13,10 @@ import { startModel } from "./model.ts";
 import { writeProject } from "./project.ts";
 
 const packages = resolve(import.meta.dirname, "../../../packages");
-const PI = join(packages, "pi/node_modules/@earendil-works/pi-coding-agent/dist/bundle/cli.js");
+const PI = join(
+  packages,
+  "pi/node_modules/@earendil-works/pi-coding-agent/dist/bundle/cli.js",
+);
 const LOSSLESS = join(packages, "pi/dist/index.mjs");
 
 const OPTIONS =
@@ -47,16 +50,29 @@ export function makeHome() {
   mkdirSync(project);
   writeProject(project);
   writeFileSync(join(home, "provider.mjs"), PROVIDER);
-  return { home, project, remove: untilExit(() => rmSync(home, { recursive: true, force: true })) };
+  return {
+    home,
+    project,
+    remove: untilExit(() => rmSync(home, { recursive: true, force: true })),
+  };
 }
 
 export type Home = ReturnType<typeof makeHome>;
 
-export async function startPi({ home, project }: Home, { lossless }: { lossless: boolean }) {
+export async function startPi(
+  { home, project }: Home,
+  { lossless }: { lossless: boolean },
+) {
   const model = await startModel();
   const child = spawn(
     process.execPath,
-    [PI, ...OPTIONS, ...(lossless ? ["-e", LOSSLESS] : []), "-e", join(home, "provider.mjs")],
+    [
+      PI,
+      ...OPTIONS,
+      ...(lossless ? ["-e", LOSSLESS] : []),
+      "-e",
+      join(home, "provider.mjs"),
+    ],
     {
       cwd: project,
       stdio: ["pipe", "pipe", "inherit"],

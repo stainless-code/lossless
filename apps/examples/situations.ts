@@ -2,7 +2,11 @@
 import { mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { grepView, LcmStore, redactSecrets } from "../../packages/core/dist/index.mjs";
+import {
+  grepView,
+  LcmStore,
+  redactSecrets,
+} from "../../packages/core/dist/index.mjs";
 import { turns } from "./session/conversation.ts";
 import { textOf } from "./session/model.ts";
 import { startOpenCode } from "./session/opencode.ts";
@@ -19,7 +23,11 @@ function openStore({ home }: Home): LcmStore {
 }
 
 export async function recordInPi(output: Output): Promise<void> {
-  await Promise.all([recordCare(output), recordFailure(output), recordNoisy(output)]);
+  await Promise.all([
+    recordCare(output),
+    recordFailure(output),
+    recordNoisy(output),
+  ]);
 }
 
 /** Back up, take along, clean up. */
@@ -48,7 +56,10 @@ async function recordCare(output: Output): Promise<void> {
 
     // One of the two session files goes, and its store is left over.
     const sessions = join(place.home, ".pi/agent/sessions");
-    const [oldest] = readdirSync(sessions, { recursive: true, encoding: "utf8" })
+    const [oldest] = readdirSync(sessions, {
+      recursive: true,
+      encoding: "utf8",
+    })
       .filter((file) => file.endsWith(".jsonl"))
       .sort();
     rmSync(join(sessions, oldest!));
@@ -76,7 +87,9 @@ async function recordFailure(output: Output): Promise<void> {
       .flatMap(({ messages }) => messages.map(textOf))
       .findLast((text) => text.startsWith("[LCM session memory"));
     const [, cut] =
-      /(\[lcm:summary #\d+[^\n]*\n\[lcm:truncated\][\s\S]{0,260})/u.exec(memory ?? "") ?? [];
+      /(\[lcm:summary #\d+[^\n]*\n\[lcm:truncated\][\s\S]{0,260})/u.exec(
+        memory ?? "",
+      ) ?? [];
     if (!cut) throw new Error("Pi: no summary was cut");
     output("pi/cut-off.txt", `${stable(cut)}…`);
     output("pi/heal.txt", stable(await pi.run("/lcm heal")));
@@ -92,7 +105,10 @@ async function recordNoisy(output: Output): Promise<void> {
   const place = makeHome();
   const stable = makeStable(place);
   mkdirSync(join(place.home, ".pi/agent"), { recursive: true });
-  writeFileSync(join(place.home, ".pi/agent/lcm.json"), '{ "mechanicalTools": ["read"] }');
+  writeFileSync(
+    join(place.home, ".pi/agent/lcm.json"),
+    '{ "mechanicalTools": ["read"] }',
+  );
   const pi = await startPi(place, { lossless: true });
   try {
     for (const { user } of turns) await pi.say(user);
@@ -102,7 +118,9 @@ async function recordNoisy(output: Output): Promise<void> {
   const store = openStore(place);
   const skipped = store
     .allSummaries()
-    .find(({ text }) => /^\[lcm:truncated\]\n[\s\S]*\[toolResult\]/u.test(text));
+    .find(({ text }) =>
+      /^\[lcm:truncated\]\n[\s\S]*\[toolResult\]/u.test(text),
+    );
   store.close();
   place.remove();
   if (!skipped) throw new Error("Pi: every summary was written by a model");
@@ -148,7 +166,10 @@ export const secrets: readonly (readonly [kind: string, text: string])[] = [
   ["npm", `npm_${"a1B2c3D4".repeat(4)}`],
   ["Bearer token", `Authorization: Bearer ${"abc123DEF".repeat(3)}`],
   ["Basic login", "Authorization: Basic YWRtaW46U3VwM3JTZWNyZXQ5OQ=="],
-  ["JSON web token", `eyJhbGciOiJI.${"eyJzdWIiOi".repeat(2)}.${"SflKxwRJSM".repeat(2)}`],
+  [
+    "JSON web token",
+    `eyJhbGciOiJI.${"eyJzdWIiOi".repeat(2)}.${"SflKxwRJSM".repeat(2)}`,
+  ],
   ["Password in an address", "postgres://shop:Sup3rSecret99@db.example/tea"],
   ["Variable in an .env file", "DATABASE_PASSWORD=correcthorsebattery"],
   ["Password in a sentence", "the password is Tr0ub4dor3"],
@@ -156,7 +177,10 @@ export const secrets: readonly (readonly [kind: string, text: string])[] = [
   ["Card number", "4242 4242 4242 4242"],
 ];
 
-export async function recordInOpenCode(program: string, output: Output): Promise<void> {
+export async function recordInOpenCode(
+  program: string,
+  output: Output,
+): Promise<void> {
   const place = makeHome();
   const stable = makeStable(place);
   const opencode = await startOpenCode(place, program);
@@ -181,7 +205,10 @@ export async function recordInOpenCode(program: string, output: Output): Promise
 /** Which kinds are masked, as a page can show them. */
 export const masked = (): string =>
   secrets
-    .map(([kind, text]) => `${redactSecrets(text) === text ? "not masked" : "masked    "}  ${kind}`)
+    .map(
+      ([kind, text]) =>
+        `${redactSecrets(text) === text ? "not masked" : "masked    "}  ${kind}`,
+    )
     .join("\n");
 
 if (import.meta.main) writeFileSync(1, `${masked()}\n`);

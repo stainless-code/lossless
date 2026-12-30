@@ -78,7 +78,9 @@ export default defineConfig({
     agentReadability: true,
     markdownComponents: {
       FaqSection: () =>
-        FAQS.map(({ question, answer }) => `## ${question}\n\n${answer}`).join("\n\n"),
+        FAQS.map(({ question, answer }) => `## ${question}\n\n${answer}`).join(
+          "\n\n",
+        ),
       Frameworks: () => "",
       Live: ({ props }) => `On the page, this runs: ${props.text}`,
       ReactOnly: ({ props }) =>

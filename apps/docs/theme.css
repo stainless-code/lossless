@@ -18,15 +18,20 @@
   --sc-grid-minor: rgb(0 0 0 / 0.035);
   --sc-wordmark: #111111;
   --sc-steel:
-    repeating-linear-gradient(90deg, rgb(255 255 255 / 0.1) 0 1px, rgb(0 0 0 / 0.025) 1px 3px),
+    repeating-linear-gradient(
+      90deg,
+      rgb(255 255 255 / 0.1) 0 1px,
+      rgb(0 0 0 / 0.025) 1px 3px
+    ),
     linear-gradient(180deg, #ecece9, #d3d3cf);
   --sc-steel-shadow:
-    inset 0 1px 0 #ffffff, inset 0 -2px 0 rgb(0 0 0 / 0.12), 0 50px 90px -40px rgb(0 0 0 / 0.45),
-    0 12px 24px -14px rgb(0 0 0 / 0.3);
+    inset 0 1px 0 #ffffff, inset 0 -2px 0 rgb(0 0 0 / 0.12),
+    0 50px 90px -40px rgb(0 0 0 / 0.45), 0 12px 24px -14px rgb(0 0 0 / 0.3);
   --sc-highlight: rgb(255 255 255 / 0.95);
   --sc-screw: radial-gradient(circle at 35% 35%, #f4f4f2, #a9a9a4);
   --sc-plate: #f6f6f3;
-  --sc-plate-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.08), 0 1px 0 rgb(255 255 255 / 0.9);
+  --sc-plate-shadow:
+    inset 0 0 0 1px rgb(0 0 0 / 0.08), 0 1px 0 rgb(255 255 255 / 0.9);
   --sc-key: linear-gradient(180deg, #fafaf8, #e3e3df);
   --sc-key-light: inset 0 1px 0 #ffffff, 0 5px 8px rgb(0 0 0 / 0.18);
   --sc-key-edge: #a3a39e;
@@ -38,7 +43,8 @@
     0 1px 0 rgb(255 255 255 / 0.9);
   /* Dark in both themes: the lights of an answer are made for it. */
   --sc-screen: #0b0b0a;
-  --sc-screen-shadow: inset 0 2px 6px rgb(0 0 0 / 0.6), 0 1px 0 rgb(255 255 255 / 0.8);
+  --sc-screen-shadow:
+    inset 0 2px 6px rgb(0 0 0 / 0.6), 0 1px 0 rgb(255 255 255 / 0.8);
   /* Where a table goes on beyond the edge. */
   --sc-more: rgb(0 0 0 / 0.2);
   --gutter: 1rem;
@@ -66,7 +72,11 @@
   --sc-grid-minor: rgb(255 255 255 / 0.03);
   --sc-wordmark: #62625e;
   --sc-steel:
-    repeating-linear-gradient(90deg, rgb(255 255 255 / 0.035) 0 1px, rgb(0 0 0 / 0.04) 1px 3px),
+    repeating-linear-gradient(
+      90deg,
+      rgb(255 255 255 / 0.035) 0 1px,
+      rgb(0 0 0 / 0.04) 1px 3px
+    ),
     linear-gradient(180deg, #3b3b39, #262624);
   --sc-steel-shadow:
     inset 0 1px 0 rgb(255 255 255 / 0.18), inset 0 -2px 0 rgb(0 0 0 / 0.35),
@@ -76,7 +86,8 @@
   --sc-plate: #1c1c1b;
   --sc-plate-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.1);
   --sc-key: linear-gradient(180deg, #3f3f3d, #2c2c2a);
-  --sc-key-light: inset 0 1px 0 rgb(255 255 255 / 0.15), 0 5px 8px rgb(0 0 0 / 0.5);
+  --sc-key-light:
+    inset 0 1px 0 rgb(255 255 255 / 0.15), 0 5px 8px rgb(0 0 0 / 0.5);
   --sc-key-edge: #141413;
   --sc-key-label: #b9b9b4;
   /* Lighter than the paper with a fine edge: a dark hole in dark paper has no shape. */
@@ -87,7 +98,8 @@
   --sc-more: rgb(255 255 255 / 0.16);
   /* Darker than the paper, and with an edge: without them it is no box. */
   --sc-screen: #050505;
-  --sc-screen-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.2), inset 0 2px 6px #000000;
+  --sc-screen-shadow:
+    inset 0 0 0 1px rgb(255 255 255 / 0.2), inset 0 2px 6px #000000;
 
   --blume-muted: #232322;
   --blume-border: #333331;
@@ -243,10 +255,14 @@ main details.rounded-blume.border,
 .blume-table-scroll {
   --fill: var(--sc-plate);
   background:
-    linear-gradient(90deg, var(--fill) 40%, transparent) left / 3rem 100% no-repeat local,
-    linear-gradient(270deg, var(--fill) 40%, transparent) right / 3rem 100% no-repeat local,
-    linear-gradient(90deg, var(--sc-more), transparent) left / 0.875rem 100% no-repeat scroll,
-    linear-gradient(270deg, var(--sc-more), transparent) right / 0.875rem 100% no-repeat scroll,
+    linear-gradient(90deg, var(--fill) 40%, transparent) left / 3rem 100%
+      no-repeat local,
+    linear-gradient(270deg, var(--fill) 40%, transparent) right / 3rem 100%
+      no-repeat local,
+    linear-gradient(90deg, var(--sc-more), transparent) left / 0.875rem 100%
+      no-repeat scroll,
+    linear-gradient(270deg, var(--sc-more), transparent) right / 0.875rem 100%
+      no-repeat scroll,
     var(--fill);
 }
 
@@ -330,7 +346,8 @@ details blume-toc ul {
   }
 }
 
-:is([data-blume-nav-drawer] nav, blume-toc) a[aria-current]:not(.menu a)::before {
+:is([data-blume-nav-drawer] nav, blume-toc)
+  a[aria-current]:not(.menu a)::before {
   background: var(--sc-mark);
 }
 

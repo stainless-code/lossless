@@ -9,23 +9,48 @@
  * and this must never touch the sessions of whoever starts it.
  */
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 
 import { LcmStore } from "../../packages/core/dist/index.mjs";
-import type { Moment, Recording, Row, Summary } from "../docs/pages/_home/recording.ts";
+import type {
+  Moment,
+  Recording,
+  Row,
+  Summary,
+} from "../docs/pages/_home/recording.ts";
 import { recordCost } from "./cost.ts";
-import { largeFile, later, nextDay, question, questions, turns } from "./session/conversation.ts";
+import {
+  largeFile,
+  later,
+  nextDay,
+  question,
+  questions,
+  turns,
+} from "./session/conversation.ts";
 import { textOf, tokensOf } from "./session/model.ts";
 import type { Message, Request } from "./session/model.ts";
 import { startOpenCode } from "./session/opencode.ts";
 import { makeHome, startPi } from "./session/pi.ts";
 import type { Home } from "./session/pi.ts";
 import { makeStable, only } from "./session/text.ts";
-import { masked, recordInOpenCode, recordInPi, recordSearches } from "./situations.ts";
+import {
+  masked,
+  recordInOpenCode,
+  recordInPi,
+  recordSearches,
+} from "./situations.ts";
 
-if (process.versions.bun) throw new Error("Run this with Node, Bun ignores HOME");
+if (process.versions.bun)
+  throw new Error("Run this with Node, Bun ignores HOME");
 
 const here = import.meta.dirname;
 /** The context of the stand-in model, as in `session/pi.ts`. */
@@ -33,11 +58,16 @@ const WINDOW = 128_000;
 const isCheck = process.argv.includes("--check");
 const files = new Map<string, string>();
 const versionOf = (path: string): string =>
-  JSON.parse(readFileSync(join(here, "../../packages", path, "package.json"), "utf8")).version;
+  JSON.parse(
+    readFileSync(join(here, "../../packages", path, "package.json"), "utf8"),
+  ).version;
 
 /** A part of a page. scripts/examples.ts takes what stands between the two marks. */
 function output(path: string, text: string): void {
-  files.set(join(here, "output", path), `// #region code\n${text.trimEnd()}\n// #endregion\n`);
+  files.set(
+    join(here, "output", path),
+    `// #region code\n${text.trimEnd()}\n// #endregion\n`,
+  );
 }
 
 /** What the guide says about the checks, in both agents. */
@@ -66,14 +96,17 @@ function rowsOf(messages: readonly Message[]): Omit<Row, "id">[] {
     const text = textOf(message);
     const last = rows.at(-1);
     if (message.role === "tool" && last) last.tokens += tokensOf(text);
-    else if (message.role === "user") rows.push({ role: "user", text, tokens: tokensOf(text) });
+    else if (message.role === "user")
+      rows.push({ role: "user", text, tokens: tokensOf(text) });
     else if (message.role === "assistant") {
       const [call] = message.tool_calls ?? [];
       rows.push(
         call
           ? {
               role: "read",
-              text: (JSON.parse(call.function.arguments) as { path?: string }).path ?? "",
+              text:
+                (JSON.parse(call.function.arguments) as { path?: string })
+                  .path ?? "",
               tokens: tokensOf(call.function.arguments),
             }
           : { role: "agent", text, tokens: tokensOf(text) },
@@ -94,7 +127,9 @@ function openStoreOf({ home }: Home): LcmStore {
   return new LcmStore(join(folder, name), { queryOnly: true });
 }
 
-async function recordPi(): Promise<Omit<Recording, "largeFile" | "twice" | "versions" | "window">> {
+async function recordPi(): Promise<
+  Omit<Recording, "largeFile" | "twice" | "versions" | "window">
+> {
   const place = makeHome();
   const stable = makeStable(place);
   let pi = await startPi(place, { lossless: true });
@@ -106,7 +141,10 @@ async function recordPi(): Promise<Omit<Recording, "largeFile" | "twice" | "vers
     const { requests } = pi.model;
 
     output("pi/status.txt", stable(await pi.run("/lcm status")));
-    output("pi/doctor.txt", stable(only(await pi.run("/lcm doctor"), [/^LCM doctor/u, ...CHECKS])));
+    output(
+      "pi/doctor.txt",
+      stable(only(await pi.run("/lcm doctor"), [/^LCM doctor/u, ...CHECKS])),
+    );
     const report = await pi.run("/lcm report");
     output(
       "pi/report.txt",
@@ -134,13 +172,18 @@ async function recordPi(): Promise<Omit<Recording, "largeFile" | "twice" | "vers
     const found = textOf(last.messages.at(-1)!);
     const size = ({ tokens }: Request): string =>
       `${tokens.toLocaleString("en-US")} tokens, ${Math.round((tokens / WINDOW) * 100)}% of the context`;
-    output("pi/size.txt", `before: ${size(session[at - 1]!)}\nafter:  ${size(session[at]!)}`);
+    output(
+      "pi/size.txt",
+      `before: ${size(session[at - 1]!)}\nafter:  ${size(session[at]!)}`,
+    );
     output("pi/memory.txt", stable(memory));
     output("pi/search.txt", stable(found));
 
     const firstEver = rowsOf(session[at - 1]!.messages);
     const rest = rowsOf(last.messages.filter((message) => !isMemory(message)));
-    const added = rest.slice(rest.findIndex(({ text }) => text === firstEver.at(-1)!.text) + 1);
+    const added = rest.slice(
+      rest.findIndex(({ text }) => text === firstEver.at(-1)!.text) + 1,
+    );
     const all = [...firstEver, ...added.slice(0, -2)].map((row, n) => ({
       ...row,
       id: `m${n + 1}`,
@@ -163,22 +206,24 @@ async function recordPi(): Promise<Omit<Recording, "largeFile" | "twice" | "vers
       const at = all[row];
       if (at) rowOf.set(entryId, at.id);
     }
-    const summaries = store.allSummaries().map(({ id, text, tokens }): Summary => ({
-      id,
-      text: text
-        .split("\n")
-        .filter((line) => !line.startsWith("Functions: "))
-        .join("\n"),
-      tokens,
-      covers: [
-        ...new Set(
-          store
-            .messagesByIds(store.coveredMessageIds(id))
-            .flatMap(({ entryId }) => rowOf.get(entryId) ?? []),
-        ),
-      ],
-      parts: store.childSummaryIds(id),
-    }));
+    const summaries = store
+      .allSummaries()
+      .map(({ id, text, tokens }): Summary => ({
+        id,
+        text: text
+          .split("\n")
+          .filter((line) => !line.startsWith("Functions: "))
+          .join("\n"),
+        tokens,
+        covers: [
+          ...new Set(
+            store
+              .messagesByIds(store.coveredMessageIds(id))
+              .flatMap(({ entryId }) => rowOf.get(entryId) ?? []),
+          ),
+        ],
+        parts: store.childSummaryIds(id),
+      }));
     store.close();
     const answered = moment(last);
 
@@ -186,11 +231,21 @@ async function recordPi(): Promise<Omit<Recording, "largeFile" | "twice" | "vers
     for (const { answer, search, user, words } of questions) {
       if (user !== question.user) await pi.say(user);
       const back = textOf(inSession(requests).at(-1)!.messages.at(-1)!);
-      const row = all.find(({ role, text }) => role === "user" && text.includes(words))!;
+      const row = all.find(
+        ({ role, text }) => role === "user" && text.includes(words),
+      )!;
       if (!back.includes(row.text))
         throw new Error(`Pi: "${search}" didn't find ${row.id}: ${back}`);
-      if (memory.includes(words)) throw new Error(`Pi: a summary has "${words}" already`);
-      asks.push({ question: user, search, found: stable(back), row: row.id, words, answer });
+      if (memory.includes(words))
+        throw new Error(`Pi: a summary has "${words}" already`);
+      asks.push({
+        question: user,
+        search,
+        found: stable(back),
+        row: row.id,
+        words,
+        answer,
+      });
     }
 
     await pi.stop();
@@ -199,7 +254,9 @@ async function recordPi(): Promise<Omit<Recording, "largeFile" | "twice" | "vers
     const other = inSession(pi.model.requests)
       .at(-1)!
       .messages.filter(({ role }) => role === "tool");
-    const [pointer = "", reading = ""] = other.map((message) => stable(textOf(message)));
+    const [pointer = "", reading = ""] = other.map((message) =>
+      stable(textOf(message)),
+    );
     output("pi/earlier-search.txt", pointer);
     output("pi/earlier-reading.txt", reading);
 
@@ -213,7 +270,12 @@ async function recordPi(): Promise<Omit<Recording, "largeFile" | "twice" | "vers
       },
       calls,
       asks,
-      nextDay: { question: nextDay.user, pointer, found: reading, answer: nextDay.answer },
+      nextDay: {
+        question: nextDay.user,
+        pointer,
+        found: reading,
+        answer: nextDay.answer,
+      },
     };
   } finally {
     await pi.stop();
@@ -230,8 +292,10 @@ async function recordOldPart(lossless: boolean): Promise<string> {
     await pi.say(question.user);
     const last = inSession(pi.model.requests).at(-1)!;
     const first = textOf(last.messages.find(({ role }) => role === "user")!);
-    if (first.includes(question.words)) throw new Error("a summary has the answer already");
-    if (!lossless && !first.includes("<summary>")) throw new Error("Pi alone didn't make room");
+    if (first.includes(question.words))
+      throw new Error("a summary has the answer already");
+    if (!lossless && !first.includes("<summary>"))
+      throw new Error("Pi alone didn't make room");
     return makeStable(place)(first);
   } finally {
     await pi.stop();
@@ -246,16 +310,22 @@ async function recordLargeFile(): Promise<Recording["largeFile"]> {
     for (const { user } of [largeFile, ...turns]) await pi.say(user);
     const asked = pi.model.requests.find(
       ({ kind, messages }) =>
-        kind === "summary" && messages.some((message) => textOf(message).includes("[lcm:file")),
+        kind === "summary" &&
+        messages.some((message) => textOf(message).includes("[lcm:file")),
     );
-    if (!asked) throw new Error("Pi: no summary was asked about the large file");
+    if (!asked)
+      throw new Error("Pi: no summary was asked about the large file");
     const text = asked.messages.map(textOf).join("\n");
     const description = makeStable(place)(
-      text.slice(text.indexOf("[lcm:file"), text.indexOf("</conversation_chunk>")).trim(),
+      text
+        .slice(text.indexOf("[lcm:file"), text.indexOf("</conversation_chunk>"))
+        .trim(),
     );
     output("pi/large-file.txt", description);
     const store = openStoreOf(place);
-    const log = store.allMessages().find(({ text }) => text.startsWith("02:00:00"))!.text;
+    const log = store
+      .allMessages()
+      .find(({ text }) => text.startsWith("02:00:00"))!.text;
     store.close();
     const lines = log.split("\n");
     return {
@@ -279,16 +349,31 @@ async function recordOpenCode(program: string): Promise<void> {
   try {
     for (const { user } of turns) await opencode.say(user);
     await opencode.say(question.user);
-    output("opencode/status.txt", stable(await opencode.run("lossless-status")));
+    output(
+      "opencode/status.txt",
+      stable(await opencode.run("lossless-status")),
+    );
     const report = await opencode.run("lossless-report");
     output(
       "opencode/report.txt",
       stable(
-        only(report, [/^projections/u, /^checkpoints/u, /^summary nodes/u, /^recall/u, /^last/u]),
+        only(report, [
+          /^projections/u,
+          /^checkpoints/u,
+          /^summary nodes/u,
+          /^recall/u,
+          /^last/u,
+        ]),
       ),
     );
-    output("opencode/dump.txt", stable(summariesIn(await opencode.run("lossless-dump"))));
-    output("opencode/diagnose.txt", stable(only(await opencode.run("lossless-diagnose"), CHECKS)));
+    output(
+      "opencode/dump.txt",
+      stable(summariesIn(await opencode.run("lossless-dump"))),
+    );
+    output(
+      "opencode/diagnose.txt",
+      stable(only(await opencode.run("lossless-diagnose"), CHECKS)),
+    );
   } finally {
     await opencode.stop();
     place.remove();
@@ -300,10 +385,14 @@ const hook = join(here, "session/this-checkout.mjs");
 function run(path: string): string {
   const cwd = mkdtempSync(join(tmpdir(), "lossless-engine-"));
   try {
-    return execFileSync(process.execPath, ["--import", hook, join(here, path)], {
-      cwd,
-      encoding: "utf8",
-    });
+    return execFileSync(
+      process.execPath,
+      ["--import", hook, join(here, path)],
+      {
+        cwd,
+        encoding: "utf8",
+      },
+    );
   } finally {
     rmSync(cwd, { recursive: true, force: true });
   }
@@ -321,7 +410,10 @@ for (const [agent, name] of [
 ] as const) {
   for (const file of readdirSync(join(here, "settings", agent))) {
     const text = readFileSync(join(here, "settings", agent, file), "utf8");
-    files.set(join(here, "output/settings", agent, basename(file, ".json"), name), text);
+    files.set(
+      join(here, "output/settings", agent, basename(file, ".json"), name),
+      text,
+    );
   }
 }
 
@@ -365,7 +457,8 @@ const isSame = (path: string, before: string, text: string): boolean =>
 
 const others: string[] = [];
 for (const [path, text] of files) {
-  if (text.includes(homedir())) throw new Error(`${path} has a folder of this computer in it`);
+  if (text.includes(homedir()))
+    throw new Error(`${path} has a folder of this computer in it`);
   let before = "";
   try {
     before = readFileSync(path, "utf8");
@@ -377,8 +470,12 @@ for (const [path, text] of files) {
   writeFileSync(path, text);
 }
 const what = `Pi ${versions.pi}${program ? " and OpenCode" : ", without OpenCode"}`;
-console.log(`record: ${files.size} files from ${what}, ${others.length} different`);
+console.log(
+  `record: ${files.size} files from ${what}, ${others.length} different`,
+);
 if (isCheck && others.length > 0) {
-  console.error(others.map((path) => `record: another output for ${path}`).join("\n"));
+  console.error(
+    others.map((path) => `record: another output for ${path}`).join("\n"),
+  );
   process.exit(1);
 }

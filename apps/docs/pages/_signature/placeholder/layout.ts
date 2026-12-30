@@ -42,7 +42,8 @@ function stack(lines: readonly Line[]): Map<string, Place> {
   for (const line of lines) {
     const height = heightOf(line);
     places.set(line.key, [top, height, 1]);
-    top += height + (line.role === "summary" || line.role === "note" ? 0.3 : 0.08);
+    top +=
+      height + (line.role === "summary" || line.role === "note" ? 0.3 : 0.08);
   }
   return places;
 }
@@ -68,7 +69,9 @@ export function placesOf(scene: Scene): Record<Side, Record<string, Place>> {
   const whereWent = ({ covers = [], key }: Line): number => {
     const holder = scene.model.find((line) => line.covers?.includes(key));
     const at = holder ?? scene.model.find((line) => covers.includes(line.key));
-    return at ? model.get(at.key)![0] + 0.4 : ([...model.values()].at(-1)?.[0] ?? TOP) + 1.2;
+    return at
+      ? model.get(at.key)![0] + 0.4
+      : ([...model.values()].at(-1)?.[0] ?? TOP) + 1.2;
   };
   const hiddenLeft = ([...session.values()].at(-1)?.[0] ?? TOP) + 1.2;
   const round = ([top, height, isShown]: Place): Place => [
@@ -78,10 +81,16 @@ export function placesOf(scene: Scene): Record<Side, Record<string, Place>> {
   ];
   return {
     left: Object.fromEntries(
-      left.map(({ key }) => [key, round(session.get(key) ?? [hiddenLeft, 0, 0])]),
+      left.map(({ key }) => [
+        key,
+        round(session.get(key) ?? [hiddenLeft, 0, 0]),
+      ]),
     ),
     right: Object.fromEntries(
-      right.map((line) => [line.key, round(model.get(line.key) ?? [whereWent(line), 0, 0])]),
+      right.map((line) => [
+        line.key,
+        round(model.get(line.key) ?? [whereWent(line), 0, 0]),
+      ]),
     ),
   };
 }
@@ -94,7 +103,10 @@ const bandPath = ([a, b]: Span, [c, d]: Span): string => {
   return `M0 ${at(a)}C${half} ${at(a)} ${half} ${at(c)} ${GAP_WIDTH} ${at(c)}V${at(d)}C${half} ${at(d)} ${half} ${at(b)} 0 ${at(b)}Z`;
 };
 
-const spanOf = (places: Record<string, Place>, keys: readonly string[]): Span | undefined => {
+const spanOf = (
+  places: Record<string, Place>,
+  keys: readonly string[],
+): Span | undefined => {
   const shown = keys.flatMap((key) => (places[key]?.[2] ? [places[key]] : []));
   const [first] = shown;
   const last = shown.at(-1);
@@ -108,12 +120,14 @@ export function bandsOf(scene: Scene, places = placesOf(scene)): Band[] {
   for (const { covers, key } of parts.length > 0 ? parts : scene.model) {
     const from = covers && spanOf(places.left, covers);
     const to = spanOf(places.right, [key]);
-    if (from && to) bands.push({ key, path: bandPath(from, to), is: "summary" });
+    if (from && to)
+      bands.push({ key, path: bandPath(from, to), is: "summary" });
   }
   const both = scene.model.flatMap(({ covers, key }) => (covers ? [] : [key]));
   const from = spanOf(places.left, both);
   const to = spanOf(places.right, both);
-  if (from && to) bands.push({ key: "kept", path: bandPath(from, to), is: "kept" });
+  if (from && to)
+    bands.push({ key: "kept", path: bandPath(from, to), is: "kept" });
   return bands;
 }
 

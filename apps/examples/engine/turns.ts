@@ -24,7 +24,13 @@ for (let n = 0; n < 80; n += 2) {
 
   if (outcome === last) continue;
   last = outcome;
-  const cells = [String(n + 1).padEnd(8), outcome.padEnd(7), String(send.length).padEnd(4)];
-  console.log([...cells, tokens.toLocaleString("en-US").padStart(6)].join("  "));
+  const cells = [
+    String(n + 1).padEnd(8),
+    outcome.padEnd(7),
+    String(send.length).padEnd(4),
+  ];
+  console.log(
+    [...cells, tokens.toLocaleString("en-US").padStart(6)].join("  "),
+  );
 }
 store.close();

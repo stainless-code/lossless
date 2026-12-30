@@ -54,7 +54,10 @@ export const turns: readonly Turn[] = [
     user: "Never refund an order twice. Ask support first.",
     gist: "A rule for refunds.",
     reads: [
-      { path: "src/refunds/refund.ts", note: "Refunds are made in src/refunds/refund.ts." },
+      {
+        path: "src/refunds/refund.ts",
+        note: "Refunds are made in src/refunds/refund.ts.",
+      },
       {
         path: "src/refunds/rules.ts",
         note: "Decision: no order is refunded twice. Support is asked first.",
@@ -66,8 +69,14 @@ export const turns: readonly Turn[] = [
     user: "The checkout test fails: 1998 instead of 1999.",
     gist: "A test is off by one.",
     reads: [
-      { path: "tests/checkout.test.ts", note: "The checkout test was wrong by one cent." },
-      { path: "src/money/round.ts", note: "Fixed: src/money/round.ts cut off half a cent." },
+      {
+        path: "tests/checkout.test.ts",
+        note: "The checkout test was wrong by one cent.",
+      },
+      {
+        path: "src/money/round.ts",
+        note: "Fixed: src/money/round.ts cut off half a cent.",
+      },
     ],
     answer: "Half a cent was cut off. It rounds now.",
   },
@@ -90,8 +99,14 @@ export const turns: readonly Turn[] = [
     user: "Show the reserved money in the admin list.",
     gist: "A column for the admin list.",
     reads: [
-      { path: "src/admin/orders.ts", note: "The admin list is built in src/admin/orders.ts." },
-      { path: "src/admin/columns.ts", note: "The admin list has a column for reserved money." },
+      {
+        path: "src/admin/orders.ts",
+        note: "The admin list is built in src/admin/orders.ts.",
+      },
+      {
+        path: "src/admin/columns.ts",
+        note: "The admin list has a column for reserved money.",
+      },
     ],
     answer: "There is a new column for it.",
   },
@@ -103,8 +118,14 @@ export const later: readonly Turn[] = [
     user: "Send a mail when a payment fails.",
     gist: "A mail after a failure.",
     reads: [
-      { path: "src/mail/send.ts", note: "Mails go out through src/mail/send.ts." },
-      { path: "src/mail/failed.ts", note: "A failed payment sends one mail with a link." },
+      {
+        path: "src/mail/send.ts",
+        note: "Mails go out through src/mail/send.ts.",
+      },
+      {
+        path: "src/mail/failed.ts",
+        note: "A failed payment sends one mail with a link.",
+      },
     ],
     answer: "One mail goes out, with a link to the cart.",
   },
@@ -113,7 +134,10 @@ export const later: readonly Turn[] = [
     gist: "Gift cards in the cart.",
     reads: [
       { path: "src/cart/cart.ts", note: "The cart is in src/cart/cart.ts." },
-      { path: "src/cart/gift.ts", note: "Gift cards are paid out before the rest." },
+      {
+        path: "src/cart/gift.ts",
+        note: "Gift cards are paid out before the rest.",
+      },
     ],
     answer: "A gift card is used first, then the rest is paid.",
   },

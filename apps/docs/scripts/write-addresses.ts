@@ -12,7 +12,10 @@ import { join } from "node:path";
 import { product } from "../product";
 
 const HOME = product.site + product.base;
-const TWICE = new RegExp(`(<title>[^<]*${product.name}[^<]*) - ${product.name}(?=</title>)`, "u");
+const TWICE = new RegExp(
+  `(<title>[^<]*${product.name}[^<]*) - ${product.name}(?=</title>)`,
+  "u",
+);
 const dist = join(import.meta.dirname, "../dist");
 
 function replaceOnce(file: string, search: string, replacement: string): void {
@@ -27,10 +30,14 @@ function replaceOnce(file: string, search: string, replacement: string): void {
 }
 
 const htaccess = join(dist, ".htaccess");
-writeFileSync(htaccess, readFileSync(htaccess, "utf8").replaceAll("@base", product.base));
+writeFileSync(
+  htaccess,
+  readFileSync(htaccess, "utf8").replaceAll("@base", product.base),
+);
 replaceOnce("sitemap.xml", `<loc>${HOME}</loc>`, `<loc>${HOME}/</loc>`);
 
-const JSON_LD = /(<script[^>]*type="application\/ld\+json"[^>]*>)(.*?)(<\/script>)/gs;
+const JSON_LD =
+  /(<script[^>]*type="application\/ld\+json"[^>]*>)(.*?)(<\/script>)/gs;
 const COMPANY = "https://stainless-code.com";
 
 interface Node {
@@ -51,7 +58,8 @@ function correct(json: string): string {
       continue;
     }
     if (node.url === HOME) node.url = `${HOME}/`;
-    if (node["@type"] === "SoftwareApplication") node["@id"] = `${HOME}#software`;
+    if (node["@type"] === "SoftwareApplication")
+      node["@id"] = `${HOME}#software`;
   }
   return JSON.stringify(data).replaceAll("<", "\\u003c");
 }

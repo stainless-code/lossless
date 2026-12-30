@@ -14,15 +14,21 @@ test("the old part was replaced at the default line, and the request got smaller
 test("no summary has the words that somebody asks for, and the found message has", () => {
   for (const { line, summary, text, words } of founds) {
     assert.ok(text.includes(words));
-    assert.ok(!recording.summaries.some((each) => each.text.includes(words)), words);
+    assert.ok(
+      !recording.summaries.some((each) => each.text.includes(words)),
+      words,
+    );
     assert.ok(!answered.rows.includes(line), `${line} is still in the request`);
     const id = Number(summary?.slice(1));
-    assert.ok(recording.summaries.find((each) => each.id === id)?.covers.includes(line));
+    assert.ok(
+      recording.summaries.find((each) => each.id === id)?.covers.includes(line),
+    );
   }
 });
 
 test("both old parts of the comparison leave the port out", () => {
-  for (const old of Object.values(recording.twice)) assert.ok(!old.includes(founds[0]!.words));
+  for (const old of Object.values(recording.twice))
+    assert.ok(!old.includes(founds[0]!.words));
 });
 
 test("each message is in the request or behind one summary", () => {

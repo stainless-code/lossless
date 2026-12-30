@@ -10,18 +10,21 @@ import { basename, dirname, join } from "node:path";
 
 const app = join(import.meta.dirname, "..");
 const examples = join(app, "../examples");
-const MARK = /(\{\/\* example: ([\w./-]+) \*\/\}\n)[\s\S]*?(\{\/\* end \*\/\})/gu;
+const MARK =
+  /(\{\/\* example: ([\w./-]+) \*\/\}\n)[\s\S]*?(\{\/\* end \*\/\})/gu;
 
 const languageOf = (file: string): string => file.split(".").at(-1) ?? "text";
 
 /** A folder has its files in the order in which a reader needs them. */
 function filesOf(path: string): string[] {
   const folder = join(examples, path);
-  const { files } = JSON.parse(readFileSync(join(folder, "example.json"), "utf8")) as {
-    files: string[];
-  };
+  const { files } = JSON.parse(
+    readFileSync(join(folder, "example.json"), "utf8"),
+  ) as { files: string[] };
   const there = readdirSync(folder).filter((name) => name !== "example.json");
-  const forgotten = there.filter((name) => !files.includes(name) && !name.startsWith("main."));
+  const forgotten = there.filter(
+    (name) => !files.includes(name) && !name.startsWith("main."),
+  );
   if (forgotten.length > 0) {
     throw new Error(`apps/examples/${path}: not in example.json: ${forgotten}`);
   }
@@ -36,7 +39,8 @@ const fence = (path: string, file: string): string => {
 /** Only the part of a file that a reader needs, without its imports, or all of it. */
 function partOf(path: string): string {
   const source = readFileSync(join(examples, path), "utf8");
-  const [, code] = /\/\/ #region code\n([\s\S]*?)\n\/\/ #endregion/u.exec(source) ?? [];
+  const [, code] =
+    /\/\/ #region code\n([\s\S]*?)\n\/\/ #endregion/u.exec(source) ?? [];
   if (!code) return fence(dirname(path), basename(path));
   return `\`\`\`${languageOf(path)}\n${code}\n\`\`\``;
 }
@@ -51,7 +55,8 @@ const codeOf = (path: string): string =>
 export const withExamples = (page: string): string =>
   page.replaceAll(
     MARK,
-    (_, open: string, path: string, close: string) => `${open}\n${codeOf(path)}\n\n${close}`,
+    (_, open: string, path: string, close: string) =>
+      `${open}\n${codeOf(path)}\n\n${close}`,
   );
 
 if (import.meta.main) {

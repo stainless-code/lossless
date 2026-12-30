@@ -107,7 +107,8 @@ export interface JsonLdNode {
 
 const trimSlash = (value: string): string => value.replace(/\/$/u, "");
 
-const absolute = (base: string | null, path: string): string => (base ? `${base}${path}` : path);
+const absolute = (base: string | null, path: string): string =>
+  base ? `${base}${path}` : path;
 
 export const toIso = (value: DateInput | undefined): string | undefined => {
   if (!value) {
@@ -117,7 +118,9 @@ export const toIso = (value: DateInput | undefined): string | undefined => {
   return Number.isNaN(date.getTime()) ? undefined : date.toISOString();
 };
 
-const definedStrings = (source: Record<string, string | undefined>): JsonLdNode => {
+const definedStrings = (
+  source: Record<string, string | undefined>,
+): JsonLdNode => {
   const node: JsonLdNode = {};
   for (const [key, value] of Object.entries(source)) {
     if (value) {
@@ -161,7 +164,9 @@ const organizationNode = (
       }),
     };
   }
-  const address = organization.address ? definedStrings({ ...organization.address }) : {};
+  const address = organization.address
+    ? definedStrings({ ...organization.address })
+    : {};
   if (Object.keys(address).length > 0) {
     node.address = { "@type": "PostalAddress", ...address };
   }
@@ -310,7 +315,9 @@ export const buildStructuredData = (input: StructuredDataInput): JsonLdNode => {
     graph.push(
       organizationNode(organization, {
         absolutize: (path) =>
-          path.startsWith("/") ? absolute(base, withBasePath(deployBase, path)) : path,
+          path.startsWith("/")
+            ? absolute(base, withBasePath(deployBase, path))
+            : path,
         id: organizationId,
         rootUrl,
         siteName: input.siteName,

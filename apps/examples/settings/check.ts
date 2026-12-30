@@ -6,7 +6,10 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { effectiveThresholds, mergeZone } from "../../../packages/core/dist/index.mjs";
+import {
+  effectiveThresholds,
+  mergeZone,
+} from "../../../packages/core/dist/index.mjs";
 import type { ThresholdConfig } from "../../../packages/core/dist/index.mjs";
 import { readOptions } from "../../../packages/opencode/src/plugin.ts";
 import { parseLcmConfig } from "../../../packages/pi/src/ui/config-io.ts";
@@ -21,15 +24,24 @@ for (const file of readdirSync(join(import.meta.dirname, "pi"))) {
   assert.deepEqual(config, raw, file);
 }
 for (const file of readdirSync(join(import.meta.dirname, "opencode"))) {
-  const { plugins } = read(`opencode/${file}`) as { plugins: { options: object }[] };
-  const options: Record<string, unknown> = { ...readOptions(plugins[0]!.options) };
+  const { plugins } = read(`opencode/${file}`) as {
+    plugins: { options: object }[];
+  };
+  const options: Record<string, unknown> = {
+    ...readOptions(plugins[0]!.options),
+  };
   for (const [key, value] of Object.entries(plugins[0]!.options)) {
     assert.deepEqual(options[key], value, `${file}: ${key}`);
   }
 }
 
-const count = (tokens: number): string => Math.round(tokens).toLocaleString("en-US");
-const line = (name: string, config: ThresholdConfig, window: number): string => {
+const count = (tokens: number): string =>
+  Math.round(tokens).toLocaleString("en-US");
+const line = (
+  name: string,
+  config: ThresholdConfig,
+  window: number,
+): string => {
   const { recut, swap } = effectiveThresholds(config, window);
   return [
     name.padEnd(22),
@@ -38,9 +50,15 @@ const line = (name: string, config: ThresholdConfig, window: number): string => 
     count(recut * window).padStart(9),
   ].join("  ");
 };
-const [atNumber, earlier, perModel] = ["at-a-number", "earlier", "per-model"].map(
+const [atNumber, earlier, perModel] = [
+  "at-a-number",
+  "earlier",
+  "per-model",
+].map(
   (name) =>
-    read(`pi/${name}.json`) as ThresholdConfig & { zones?: Record<string, ThresholdConfig> },
+    read(`pi/${name}.json`) as ThresholdConfig & {
+      zones?: Record<string, ThresholdConfig>;
+    },
 );
 console.log(
   [
