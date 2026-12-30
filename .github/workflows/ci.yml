@@ -72,6 +72,27 @@ jobs:
       - name: Run tests with coverage gate
         run: bun run test:coverage
 
+  oldest:
+    name: 🧓 Test on the oldest Node
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      # The one that `engines` names. `node:sqlite` changes from version to version.
+      - name: Setup
+        uses: ./.github/actions/setup
+        with:
+          node-version: 22.19.0
+
+      - name: Build the publish artifact
+        run: bun run pack
+
+      - name: Run the tests
+        run: node --version && bun run test
+
   build:
     name: 🧰 Pack (dist + validation)
     runs-on: ubuntu-latest
@@ -246,7 +267,7 @@ jobs:
 
   ci-complete:
     name: CI complete
-    needs: [format, lint, typecheck, test, build, mac, docs, audit]
+    needs: [format, lint, typecheck, test, oldest, build, mac, docs, audit]
     if: always()
     runs-on: ubuntu-latest
     steps:
@@ -256,6 +277,7 @@ jobs:
             needs.lint.result != 'success' ||
             needs.typecheck.result != 'success' ||
             needs.test.result != 'success' ||
+            needs.oldest.result != 'success' ||
             needs.build.result != 'success' ||
             needs.mac.result != 'success' ||
             needs.docs.result != 'success' ||
