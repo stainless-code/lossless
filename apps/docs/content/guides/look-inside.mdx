@@ -42,7 +42,7 @@ Type `/lcm status`:
 {/* example: output/pi/status.txt */}
 
 ```txt
-LCM: 40 messages, 19 summaries, 592 KB
+LCM: 40 messages, 19 summaries, 616 KB
 projection: pinned at cut 24 (applied at 79%)
 context: 28% of 128.0k
 thresholds: swap 70% / recut 85%
@@ -51,7 +51,7 @@ window: 128.0k (Pi's belief, uncorrected)
 
 {/* end */}
 
-- **`LCM`**: 40 messages are kept, and 19 summaries have been written for them, in a file of 592 KB.
+- **`LCM`**: 40 messages are kept, and 19 summaries have been written for them, in a file of 616 KB.
 - **`projection`**: the first 24 messages are replaced. That happened when the context was 79% full. While it says `none`, nothing has been replaced yet.
 - **`context`**: it is 28% full now.
 - **`thresholds`**: the old part is replaced at 70%, and cut again at 85%. `(clamped)` behind it means that your numbers didn't fit the context, so Lossless moved them.
@@ -88,7 +88,7 @@ Type `/lcm dump`:
 
 ```txt
 LCM sidecar dump: 327fbcafc916e187.db
-store: 327fbcafc916e187.db, generation 2, 40 messages, 19 summaries, 592 KB
+store: 327fbcafc916e187.db, generation 2, 40 messages, 19 summaries, 616 KB
 history:
 3 top-level summaries cover messages cd3d4eb4 .. cb4aec88:
 #17 leaf depth 0, 4 tokens, source 10, 3310c60f .. 3310c60f
@@ -117,7 +117,7 @@ Type `/lossless-dump`:
 
 ```txt
 LCM sidecar dump: ses_teashop
-store: ses_teashop.sqlite, generation 2, 32 messages, 12 summaries, 736 KB
+store: ses_teashop.sqlite, generation 2, 32 messages, 12 summaries, 760 KB
 history:
 4 top-level summaries cover messages ses_teashop:prompt:msg_cd3d4eb485fd .. ses_teashop:text:msg_cb4aec889ac8:0:
 #11 leaf depth 0, 11 tokens, source 38, ses_teashop:compaction:327fbcafc916 .. ses_teashop:text:msg_3310c60fd7f1:0
@@ -208,7 +208,7 @@ summary nodes: 12 stored (11 leaf, 1 condensed), 0 replaced, 0 skipped-existing;
 …
 recall: lcm_grep 1 (hit 1)
 …
-last decision: reapply at 0.488 occupancy (62506 tokens)
+last decision: reapply at 0.489 occupancy (62538 tokens)
 ```
 
 {/* end */}

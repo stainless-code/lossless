@@ -6,8 +6,8 @@ which port did we choose for staging
 "old shop"
   [327fbcaf] (user) Staging runs on port 48213, the old shop still has 5432.
 staging OR refund
-  [327fbcaf] (user) Staging runs on port 48213, the old shop still has 5432.
   [cd3d4eb4] (user) Never refund an order twice. Ask support first.
+  [327fbcaf] (user) Staging runs on port 48213, the old shop still has 5432.
 refund*
   [cd3d4eb4] (user) Never refund an order twice. Ask support first.
 // #endregion
