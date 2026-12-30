@@ -1,0 +1,3 @@
+// #region code
+LCM: no store for this session yet: nothing has been ingested, and an ephemeral session never writes one.
+// #endregion

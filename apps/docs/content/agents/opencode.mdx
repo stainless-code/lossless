@@ -3,8 +3,106 @@ title: Lossless in OpenCode
 seo:
   title: "OpenCode compaction: keep and search the whole session"
 description: Install the Lossless plugin in OpenCode v2, see that it works, and ask your agent for something that has already left its context.
+search:
+  boost: 3
+  keywords: ["opencode plugin", "opencode-lossless", "opencode v2", "compaction", "/compact", "context window", "lost context", "memory", "long session", "opencode.json"]
+related:
+  - /guides/find-something
+  - /guides/look-inside
+  - /settings/when-to-replace
+  - /concepts/what-is-kept
 ---
 
-{/* stub */}
+`opencode-lossless` is a plugin for OpenCode v2. It keeps every message of your session in a file on your computer. When the session gets too long, the old part becomes a few short summaries, and your agent can still look up the exact words.
 
-This page isn't written yet.
+Everything on this page ran in OpenCode 2.7.0 with `opencode-lossless` 0.1.5.
+
+## Install it
+
+```sh
+opencode plugin add opencode-lossless
+```
+
+This writes the plugin into `~/.config/opencode/opencode.json`:
+
+```json title="opencode.json"
+{
+  "plugins": ["opencode-lossless"]
+}
+```
+
+There is nothing to set. If OpenCode runs in the background, type `opencode reload`.
+
+Install it early, if you can. What a session said before is only kept as far as it is still in OpenCode's context.
+
+## See that it works
+
+Write something to your agent, wait for the answer, and type `/lossless-status`:
+
+{/* example: output/opencode/status.txt */}
+
+```txt
+LCM sidecar status:
+ses_teashop: 28 messages, 12 summaries (~/.local/share/opencode/lossless/ses_teashop.sqlite)
+```
+
+{/* end */}
+
+That is one line for each open session: how many messages are kept, how many summaries were written, and the file.
+
+OpenCode gives a plugin no way to show you a text. So this answer goes to the model as a message, and **each command costs a request**.
+
+## Ask for something it forgot
+
+Write it as you would to a colleague, and say that it was earlier:
+
+```text
+Look it up in our session: which port did we give staging, and why?
+```
+
+Your agent then searches with a tool called `lcm_grep`, and gets your own message back, word for word. If it answers without looking, name the tool: "Use `lcm_grep`." And give it words that were in the message, two or three rather than a whole sentence. [The agent forgot something](/guides/find-something) has more of this.
+
+## What happens at 70 percent
+
+Up to there, OpenCode works as it always does, and Lossless only writes along.
+
+Then it writes summaries in the background, while you go on. When they are ready, the next request has them in place of the old part. About 20,000 tokens at the end stay as they are. The model gets a number for each summary, and a note that it can look things up.
+
+Lossless compares with the size that OpenCode knows for your model. If OpenCode knows none, it takes 128,000 tokens, and you can [set the right number](/settings/when-to-replace#when-the-size-is-unknown).
+
+### And OpenCode's own compaction?
+
+It still works. When it comes first, OpenCode takes the summaries of Lossless instead of writing its own. If there are none, it does it the way it always did.
+
+You can also have the summaries written now, and not at 70 percent, with `/lossless-pass`.
+
+## What you can change
+
+You can leave all of this alone. The settings are options of the plugin, in `opencode.json`:
+
+{/* example: settings/opencode/earlier.json */}
+
+```json title="earlier.json"
+{
+  "plugins": [
+    {
+      "package": "opencode-lossless",
+      "options": { "swapAtRatio": 0.5, "recutAtRatio": 0.7 }
+    }
+  ]
+}
+```
+
+{/* end */}
+
+- [When the old part is replaced](/settings/when-to-replace): earlier, later, or different for each model.
+- [Which model writes the summaries](/settings/summary-model): a cheaper one than that of your session.
+- [Only search, replace nothing](/settings/search-only): OpenCode goes on as before, and you get the search.
+
+## Take it out again
+
+```sh
+opencode plugin remove opencode-lossless
+```
+
+Your sessions stay as they are, and OpenCode writes its own summaries again. The files of Lossless stay in `~/.local/share/opencode/lossless` until you delete this folder. On Windows, it is in `%LOCALAPPDATA%\opencode\lossless`.

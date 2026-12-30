@@ -1,12 +1,120 @@
 ---
 title: Which model writes the summaries
 seo:
-  title: "Use a cheaper model for compaction"
+  title: Use a cheaper model for compaction
 sidebar:
   label: Summary model
 description: Let a small model write the summaries, name a second one for when it fails, and skip the model for tools that only make noise.
+search:
+  boost: 2
+  keywords: ["summarizer", "cheap model", "haiku", "mini", "fallback", "mechanicalTools", "auto", "summarizerTokensPerCall"]
+related:
+  - /start/cost
+  - /guides/repair-summaries
+  - /guides/large-files
+  - /settings/when-to-replace
 ---
 
-{/* stub */}
+To begin with, the model of your session writes the summaries. It works everywhere, and it is often more than a summary needs. A small model is cheaper and faster.
 
-This page isn't written yet.
+<Frameworks />
+
+## Name a small one
+
+A model is named by its provider and its own name, as your agent lists it. With two or more, they are tried in this order:
+
+<View title="Pi">
+
+{/* example: settings/pi/summary-model.json */}
+
+```json title="summary-model.json"
+{
+  "summarizer": ["anthropic/claude-haiku-5-5", "openai/gpt-5-mini"]
+}
+```
+
+{/* end */}
+
+This goes into `~/.pi/agent/lcm.json`. The provider has to be set up in Pi. To see what will be asked, type `/lcm doctor` and look for the line `summarizer`.
+
+</View>
+
+<View title="OpenCode">
+
+{/* example: settings/opencode/summary-model.json */}
+
+```json title="summary-model.json"
+{
+  "plugins": [
+    {
+      "package": "opencode-lossless",
+      "options": { "summarizer": ["anthropic/claude-haiku-5-5", "openai/gpt-5-mini"] }
+    }
+  ]
+}
+```
+
+{/* end */}
+
+This goes into `opencode.json`. The provider has to be set up in OpenCode. If a model isn't in OpenCode's list, the server's output says so.
+
+</View>
+
+## When it fails
+
+A model can be away, refuse, or stop in the middle. Then this happens, in this order:
+
+1. The next model on your list is asked. The one that failed goes to the end for the rest of this pass.
+2. The model of your session is asked, also when it isn't on your list.
+3. The text is cut by a rule, and marked. Nothing is lost by that: the messages are still there, and [the summary can be written again](/guides/repair-summaries).
+
+`auto` means the model of your session. It never picks a cheap one for you.
+
+## Leave some tools out
+
+Some tools print a lot that nobody has to read again. Name them, and no model gets their output for a summary:
+
+<View title="Pi">
+
+{/* example: settings/pi/noisy-tools.json */}
+
+```json title="noisy-tools.json"
+{
+  "mechanicalTools": ["ls", "grep"]
+}
+```
+
+{/* end */}
+
+</View>
+
+<View title="OpenCode">
+
+{/* example: settings/opencode/noisy-tools.json */}
+
+```json title="noisy-tools.json"
+{
+  "plugins": [
+    {
+      "package": "opencode-lossless",
+      "options": { "mechanicalTools": ["bash", "glob"] }
+    }
+  ]
+}
+```
+
+{/* end */}
+
+</View>
+
+Their output is kept, and can be searched like everything else. [Large files and noisy tools](/guides/large-files) shows what the summary has in their place.
+
+## Limits
+
+| Setting | To begin with | What it limits |
+| --- | --- | --- |
+| `summaryTokens` | 1,500 | How long the summaries together should be |
+| `summarizerTokensPerCall` | 60,000 | What one request may read. A longer one isn't sent |
+| `summarizerTokensPerPass` | 250,000 | All requests of one pass together |
+
+They are there for a model that answers and never stops. A normal session doesn't reach them.

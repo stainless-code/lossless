@@ -1,0 +1,11 @@
+// #region code
+setting                 context   replaced      again
+none                      128,000     89,600    108,800
+none                      200,000    140,000    170,000
+none                    1,000,000    700,000    850,000
+earlier                   200,000    100,000    140,000
+smartZone: 110000         200,000    110,000    129,800
+smartZone: 110000       1,000,000    110,000    129,800
+smartZone: 110000         128,000    110,000    121,600
+zones, claude-opus-5-6  1,000,000    200,000    236,000
+// #endregion

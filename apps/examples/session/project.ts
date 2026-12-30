@@ -3,6 +3,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
 import { largeFile, later, turns } from "./conversation.ts";
+import { STEP_READS, stepPath } from "./model.ts";
 
 /** About 7,900 tokens. From 32,000 characters on, Lossless describes a file instead. */
 const FILE_CHARS = 31_600;
@@ -40,6 +41,20 @@ function logOf(lines: number): string {
       ? `${time(n)} ERROR row ${n}: tea "Ceylon 7" has no price, import stopped`
       : `${time(n)} INFO row ${n}: ${things[n % things.length]!.toLowerCase()} imported`,
   ).join("\n");
+}
+
+/** The files of a session of many steps, about 2,000 tokens each. */
+export function writeSteps(folder: string, steps: number): void {
+  mkdirSync(join(folder, "src/steps"), { recursive: true });
+  for (let step = 0; step < steps; step++) {
+    for (let read = 0; read < STEP_READS; read++) {
+      const path = stepPath(step, read);
+      writeFileSync(
+        join(folder, path),
+        sourceOf(path, 100 + step * STEP_READS + read).slice(0, 8000),
+      );
+    }
+  }
 }
 
 export function writeProject(folder: string): void {

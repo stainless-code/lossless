@@ -9,19 +9,21 @@
  * and this must never touch the sessions of whoever starts it.
  */
 import { execFileSync } from "node:child_process";
-import { createHash } from "node:crypto";
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 
 import { LcmStore } from "../../packages/core/dist/index.mjs";
 import type { Moment, Recording, Row, Summary } from "../docs/pages/_home/recording.ts";
+import { recordCost } from "./cost.ts";
 import { largeFile, later, nextDay, question, questions, turns } from "./session/conversation.ts";
 import { textOf, tokensOf } from "./session/model.ts";
 import type { Message, Request } from "./session/model.ts";
 import { startOpenCode } from "./session/opencode.ts";
 import { makeHome, startPi } from "./session/pi.ts";
 import type { Home } from "./session/pi.ts";
+import { makeStable, only } from "./session/text.ts";
+import { masked, recordInOpenCode, recordInPi, recordSearches } from "./situations.ts";
 
 if (process.versions.bun) throw new Error("Run this with Node, Bun ignores HOME");
 
@@ -33,48 +35,9 @@ const files = new Map<string, string>();
 const versionOf = (path: string): string =>
   JSON.parse(readFileSync(join(here, "../../packages", path, "package.json"), "utf8")).version;
 
-/** Ids, times and folders are others each time. These stand in for them. */
-function makeStable({ home }: Home): (text: string) => string {
-  const seen = new Map<string, string>();
-  const same = (length: number) => (found: string) => {
-    const known = seen.get(found);
-    if (known) return known;
-    const next = createHash("sha256").update(`id ${seen.size}`).digest("hex").slice(0, length);
-    seen.set(found, next);
-    return next;
-  };
-  const session = same(16);
-  const entry = same(8);
-  const message = same(12);
-  return (text) =>
-    text
-      .replaceAll(`/private${home}`, "~")
-      .replaceAll(home, "~")
-      .replaceAll(/\b[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\b/gu, message)
-      .replaceAll(/\b[0-9a-f]{16}\b/gu, session)
-      .replaceAll(/\b(?=[0-9a-f]*\d)[0-9a-f]{8}\b/gu, entry)
-      .replaceAll(/\bmsg_\w{26}/gu, (id) => `msg_${message(id)}`)
-      .replaceAll(/\d{4}-\d\d-\d\d([ T])\d\d:\d\d(:\d\d\.\d+Z)?/gu, "2026-12-30$114:05$2")
-      .replaceAll(/\bnode v[\d.]+, \w+\/\w+/gu, "node …, …")
-      .replaceAll(/\b\d+ ?ms\b/gu, "40 ms");
-}
-
 /** A part of a page. scripts/examples.ts takes what stands between the two marks. */
 function output(path: string, text: string): void {
   files.set(join(here, "output", path), `// #region code\n${text.trimEnd()}\n// #endregion\n`);
-}
-
-/** Only the lines that a page explains, with a mark where some are left out. */
-function only(text: string, wanted: readonly RegExp[]): string {
-  const shown: string[] = [];
-  for (const line of text.trimEnd().split("\n")) {
-    if (wanted.some((pattern) => pattern.test(line))) shown.push(line);
-    else if (shown.at(-1) !== "…") shown.push("…");
-  }
-  for (const pattern of wanted) {
-    if (!shown.some((line) => pattern.test(line))) throw new Error(`no line for ${pattern}`);
-  }
-  return shown.join("\n");
 }
 
 /** What the guide says about the checks, in both agents. */
@@ -333,12 +296,11 @@ async function recordOpenCode(program: string): Promise<void> {
 }
 
 const hook = join(here, "session/this-checkout.mjs");
-output(
-  "engine/small-loop.txt",
-  execFileSync(process.execPath, ["--import", hook, join(here, "engine/small-loop.ts")], {
-    encoding: "utf8",
-  }),
-);
+const run = (path: string): string =>
+  execFileSync(process.execPath, ["--import", hook, join(here, path)], { encoding: "utf8" });
+output("engine/small-loop.txt", run("engine/small-loop.ts"));
+output("masked.txt", masked());
+output("settings/lines.txt", run("settings/check.ts"));
 
 const versions = {
   pi: versionOf("pi/node_modules/@earendil-works/pi-coding-agent"),
@@ -351,6 +313,10 @@ const [session, alone, lossless, file] = await Promise.all([
   recordOldPart(true),
   recordLargeFile(),
   program ? recordOpenCode(program) : undefined,
+  recordInPi(output),
+  recordCost().then((table) => output("cost.txt", table)),
+  recordSearches(output),
+  program ? recordInOpenCode(program, output) : undefined,
 ]);
 const recording: Recording = {
   versions,

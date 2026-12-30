@@ -1,0 +1,160 @@
+/** The situations of the guides, each played in the real program in a home of its own. */
+import { readdirSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+
+import { grepView, LcmStore, redactSecrets } from "../../packages/core/dist/index.mjs";
+import { turns } from "./session/conversation.ts";
+import { textOf } from "./session/model.ts";
+import { startOpenCode } from "./session/opencode.ts";
+import { makeHome, startPi } from "./session/pi.ts";
+import { makeStable } from "./session/text.ts";
+
+type Output = (path: string, text: string) => void;
+
+export async function recordInPi(output: Output): Promise<void> {
+  await Promise.all([recordCare(output), recordFailure(output)]);
+}
+
+/** Back up, take along, clean up. */
+async function recordCare(output: Output): Promise<void> {
+  const place = makeHome();
+  const stable = makeStable(place);
+  const say = async (command: string, name: string): Promise<void> => {
+    output(`pi/${name}.txt`, stable(await pi.run(command)));
+  };
+  let pi = await startPi(place, { lossless: true });
+  try {
+    await say("/lcm status", "no-store");
+    for (const { user } of turns.slice(0, 2)) await pi.say(user);
+    await say("/lcm backup", "backup");
+    await say("/lcm export tea-shop.jsonl", "export");
+    await say("/lcm migrate", "migrate");
+    await say("/lcm heal", "heal-nothing");
+    await say("/lcm gc", "gc-nothing");
+    await pi.stop();
+
+    // On another computer: a session that hasn't said anything.
+    pi = await startPi(place, { lossless: true });
+    await say("/lcm import tea-shop.jsonl", "import");
+    await pi.say(turns[2]!.user);
+    await pi.stop();
+
+    // One of the two session files goes, and its store is left over.
+    const sessions = join(place.home, ".pi/agent/sessions");
+    const [oldest] = readdirSync(sessions, { recursive: true, encoding: "utf8" })
+      .filter((file) => file.endsWith(".jsonl"))
+      .sort();
+    rmSync(join(sessions, oldest!));
+    pi = await startPi(place, { lossless: true });
+    await pi.say(turns[3]!.user);
+    await say("/lcm gc", "gc");
+    await say("/lcm gc --apply", "gc-apply");
+  } finally {
+    await pi.stop();
+    place.remove();
+  }
+}
+
+/** The model writes no summaries for a while, and then it does. */
+async function recordFailure(output: Output): Promise<void> {
+  const place = makeHome();
+  const stable = makeStable(place);
+  const pi = await startPi(place, { lossless: true });
+  try {
+    pi.model.mood.failsAtSummaries = true;
+    for (const { user } of turns) await pi.say(user);
+    pi.model.mood.failsAtSummaries = false;
+    const memory = pi.model.requests
+      .filter(({ kind }) => kind === "session")
+      .flatMap(({ messages }) => messages.map(textOf))
+      .findLast((text) => text.startsWith("[LCM session memory"));
+    const [, cut] =
+      /(\[lcm:summary #\d+[^\n]*\n\[lcm:truncated\][\s\S]{0,260})/u.exec(memory ?? "") ?? [];
+    if (!cut) throw new Error("Pi: no summary was cut");
+    output("pi/cut-off.txt", `${stable(cut)}…`);
+    output("pi/heal.txt", stable(await pi.run("/lcm heal")));
+    output("pi/heal-apply.txt", stable(await pi.run("/lcm heal --apply")));
+  } finally {
+    await pi.stop();
+    place.remove();
+  }
+}
+
+/** What finds something and what doesn't. The search is the one behind `lcm_grep`. */
+export async function recordSearches(output: Output): Promise<void> {
+  const place = makeHome();
+  const pi = await startPi(place, { lossless: true });
+  try {
+    for (const { user } of turns.slice(0, 3)) await pi.say(user);
+  } finally {
+    await pi.stop();
+  }
+  const folder = join(place.home, ".pi/agent/lcm");
+  const name = readdirSync(folder).find((file) => file.endsWith(".db"))!;
+  const store = new LcmStore(join(folder, name), { queryOnly: true });
+  const stable = makeStable(place);
+  const lines = [
+    "staging port",
+    "which port did we choose for staging",
+    '"old shop"',
+    "staging OR refund",
+    "refund*",
+  ].map((query) => {
+    const { text } = grepView(store, redactSecrets, { query, role: "user" });
+    const [found = "", ...hits] = stable(text).split("\n");
+    return [`${query}`, ...(hits.length > 0 ? hits : [found])].join("\n  ");
+  });
+  output("pi/searches.txt", lines.join("\n"));
+  store.close();
+  place.remove();
+}
+
+/** One invented key of each kind, put together from pieces: none was ever valid. */
+export const secrets: readonly (readonly [kind: string, text: string])[] = [
+  ["OpenAI, Anthropic, OpenRouter", `sk-ant-${"a1b2c3d4".repeat(3)}`],
+  ["GitHub", `ghp_${"A1b2C3d4".repeat(4)}`],
+  ["GitLab", `glpat-${"Abc12".repeat(4)}`],
+  ["AWS access key", `AKIA${"ABC1".repeat(4)}`],
+  ["Slack", `xoxb-${"1234".repeat(3)}-${"abc".repeat(4)}`],
+  ["Google", `AIza${"Ab1-".repeat(9)}`],
+  ["Stripe", `sk_live_${"Abc12".repeat(5)}`],
+  ["npm", `npm_${"a1B2c3D4".repeat(4)}`],
+  ["Bearer token", `Authorization: Bearer ${"abc123DEF".repeat(3)}`],
+  ["Basic login", "Authorization: Basic YWRtaW46U3VwM3JTZWNyZXQ5OQ=="],
+  ["JSON web token", `eyJhbGciOiJI.${"eyJzdWIiOi".repeat(2)}.${"SflKxwRJSM".repeat(2)}`],
+  ["Password in an address", "postgres://shop:Sup3rSecret99@db.example/tea"],
+  ["Variable in an .env file", "DATABASE_PASSWORD=correcthorsebattery"],
+  ["Password in a sentence", "the password is Tr0ub4dor3"],
+  ["Password in a setting, without a digit", "password: correcthorsebattery"],
+  ["Card number", "4242 4242 4242 4242"],
+];
+
+export async function recordInOpenCode(program: string, output: Output): Promise<void> {
+  const place = makeHome();
+  const stable = makeStable(place);
+  const opencode = await startOpenCode(place, program);
+  try {
+    for (const { user } of turns.slice(0, 2)) await opencode.say(user);
+    for (const [command, text, name] of [
+      ["lossless-backup", "", "backup"],
+      ["lossless-export", "tea-shop.jsonl", "export"],
+      ["lossless-gc", "", "gc-nothing"],
+      ["lossless-heal", "", "heal-nothing"],
+      ["lossless-migrate", "", "migrate"],
+      ["lossless-pass", "", "pass"],
+    ] as const) {
+      output(`opencode/${name}.txt`, stable(await opencode.run(command, text)));
+    }
+  } finally {
+    await opencode.stop();
+    place.remove();
+  }
+}
+
+/** Which kinds are masked, as a page can show them. */
+export const masked = (): string =>
+  secrets
+    .map(([kind, text]) => `${redactSecrets(text) === text ? "not masked" : "masked    "}  ${kind}`)
+    .join("\n");
+
+if (import.meta.main) writeFileSync(1, `${masked()}\n`);

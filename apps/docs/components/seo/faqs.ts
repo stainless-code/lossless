@@ -4,5 +4,66 @@ export interface Faq {
   answer: string;
 }
 
-/** The questions of the help page. They come with that page. */
-export const FAQS: readonly Faq[] = [];
+/** The questions of the help page: there, for agents, and as FAQ data for search engines. */
+export const FAQS: readonly Faq[] = [
+  {
+    question: "Why has nothing been replaced yet?",
+    answer:
+      "The context isn’t full enough. Up to 70% of it, Lossless only writes along, and `/lcm status` says `projection: none`. It says so for one more request after that, because the summaries have to be written first. If you want it earlier, [move the line](/settings/when-to-replace).",
+  },
+  {
+    question: "What does “no store for this session yet” mean?",
+    answer:
+      "Nothing has been said in this session, so there is nothing to keep. Write something and wait for the answer. If the message stays, Pi was started without a session file, for example with `--no-session`.",
+  },
+  {
+    question: "Why does the search find nothing?",
+    answer:
+      "All words have to be in the same message, so a whole question rarely finds something. Two or three words that were really used do. Ask your agent to “search for `staging port`”. [The agent forgot something](/guides/find-something) has more ways.",
+  },
+  {
+    question: "The agent answers from memory and doesn’t look. What can I do?",
+    answer:
+      "Tell it to look: “Use `lcm_grep`, the exact words matter.” The model knows that it has the tool, but it decides by itself when to use it. If you need that often, write the sentence into the instructions of your project.",
+  },
+  {
+    question: "What does “(clamped)” mean?",
+    answer:
+      "Your numbers don’t fit the context of this model. The old part is replaced at 90% at the latest, and again at 95% at the latest. If you asked for more, Lossless took these. [When the old part is replaced](/settings/when-to-replace) shows what your numbers come to.",
+  },
+  {
+    question: "Pi says “lcm.json ignored …” when it starts. What now?",
+    answer:
+      "A key in your settings is misspelled, or has a value that it can’t have. The message names it. Everything else in the file counts, and a copy of your file is beside it, with `.corrupt` at the end. [Settings in Pi](/reference/pi-settings) has every key with its range.",
+  },
+  {
+    question: "Why does a command in OpenCode answer through the model?",
+    answer:
+      "OpenCode gives a plugin no way to show you a text. So the answer goes to the model as a message, and the model repeats it. That costs one request for each command.",
+  },
+  {
+    question: "Does it work in the first version of OpenCode?",
+    answer:
+      "No. It needs OpenCode v2, whose plugins can change what goes to the model. `opencode --version` says which one you have.",
+  },
+  {
+    question: "Does Lossless change my session?",
+    answer:
+      "No. It keeps its own copy in a file of its own. Pi’s session file and OpenCode’s data stay as they are. Take Lossless out again, and your agent goes on as if it had never been there.",
+  },
+  {
+    question: "Does anything leave my computer?",
+    answer:
+      "Lossless sends nothing anywhere by itself. The summaries are written by the model that you use anyway, or by the one that you name, so they get parts of your session. Known kinds of keys are masked before that. [Where it is kept](/settings/where-it-is-kept) has the details.",
+  },
+  {
+    question: "Can I delete the files of Lossless?",
+    answer:
+      "In Pi, yes: it reads the session again when you open it, and only the summaries have to be written anew. In OpenCode, no: there, these files are the only place that Lossless can read from. What a session said before the install isn’t in them either way.",
+  },
+  {
+    question: "What does `aged-unstored` in `metrics.jsonl` mean?",
+    answer:
+      "In OpenCode, a part of the session isn’t in the store yet, so it can’t be replaced. This happens when Lossless was installed in the middle of a session. It adds what is missing before the next request.",
+  },
+];

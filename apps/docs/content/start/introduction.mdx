@@ -1,10 +1,88 @@
 ---
 title: What Lossless is
 seo:
-  title: "What is Lossless? Memory for long agent sessions"
+  title: What is Lossless? Memory for long agent sessions
 description: Lossless keeps every message of a coding session. When the session gets too long, the model sees summaries and can look up the exact words.
+search:
+  boost: 3
+  keywords: ["what is lossless", "context window", "compaction", "memory", "coding agent", "LCM", "lossless context management", "session history"]
+related:
+  - /agents/pi
+  - /agents/opencode
+  - /start/cost
+  - /concepts/what-is-kept
 ---
 
-{/* stub */}
+A model can only read so much at once. That is its **context**, and a day of work with a coding agent fills it. Then the agent makes room: it writes a summary of the old part and goes on with that. What the summary leaves out, the model doesn't have.
 
-This page isn't written yet.
+Lossless keeps the old part. The model still gets summaries, because it has to. But each one has a number, every message stays in a file on your computer, and the model has a search that leads to the exact words.
+
+It works in [Pi](/agents/pi), in [OpenCode v2](/agents/opencode), and in [an agent that you build yourself](/engine/first-loop).
+
+## What that looks like
+
+In a session about a tea shop, somebody wrote this in the morning:
+
+> Staging runs on port 48213, the old shop still has 5432.
+
+By noon, the context was full. This is what the model got from then on:
+
+{/* example: output/pi/memory.txt */}
+
+```txt
+[LCM session memory: earlier conversation is compacted into the summaries below. Originals are recoverable verbatim: lcm_expand_query(query, prompt) reads them from the store, lcm_grep(query) finds them.
+
+[lcm:summary #18 depth 1 span cd3d4eb4..19c79ca7]
+Goal: the new payment service.
+An order is paid in one call, in src/checkout/pay.ts.
+The new payment service needs two calls: reserve, then take.
+The tests go to staging.
+The tests use the staging database, through src/db/pool.ts.
+src/db/health.ts checks the connection before each test.
+
+[lcm:summary #19 depth 1 span b09b50f3..d8fb3b5f]
+A rule for refunds.
+Refunds are made in src/refunds/refund.ts.
+Decision: no order is refunded twice. Support is asked first.
+A test is off by one.
+The checkout test was wrong by one cent.
+Fixed: src/money/round.ts cut off half a cent.
+
+[lcm:summary #17 depth 0 span 3310c60f..3310c60f]
+It rounds now.
+```
+
+{/* end */}
+
+The port isn't there. Then somebody asked for it, the model searched for `staging port`, and this came back:
+
+{/* example: output/pi/search.txt */}
+
+```txt
+Found 1 match(es):
+[86b7cece] (user) #5 Staging runs on port 48213, the old shop still has 5432.
+```
+
+{/* end */}
+
+That is the message itself, word for word. The session was made up for this page, and Pi and Lossless are real.
+
+## Four choices, and you can leave them alone
+
+| Choice | To begin with | Change it |
+| --- | --- | --- |
+| Your agent | One command to install | [What each one gets](/agents) |
+| When it makes room | When the context is 70% full | [When the old part is replaced](/settings/when-to-replace) |
+| Who writes the summaries | The model of your session | [Which model writes the summaries](/settings/summary-model) |
+| Where it is kept | Beside the files of your agent | [Where it is kept](/settings/where-it-is-kept) |
+
+## What it doesn't do
+
+- **It doesn't make the context larger.** The model reads as much as before, and gets the rest when it asks.
+- **It doesn't promise a smaller bill.** Summaries are requests to a model. In one long session that was measured, they cost a little more than they saved. [What it costs](/start/cost) has the numbers.
+- **It doesn't remember for you between sessions.** A new session starts empty. The model can [search earlier ones](/guides/earlier-sessions), when you ask for it.
+- **It doesn't keep everything in OpenCode.** All text is there, but pictures and thinking aren't. [What is kept, and what isn't](/concepts/what-is-kept) is the whole list.
+
+## Where the name LCM comes from
+
+Commands and tools have `lcm` in their names, as in `/lcm status` and `lcm_grep`. It stands for lossless context management, the title of [a paper from 2026](https://papers.voltropy.com/LCM) that describes the idea. Lossless was written from it, and [some things are done differently](/concepts/principles).
