@@ -169,18 +169,6 @@ Their programs are tested. Copy from there before you write it yourself. Each ad
 
 <!-- pages -->
 
-- [When the old part is replaced](https://stainless-code.com/lossless/settings/when-to-replace.md): At 70 percent of the window, at a fixed number of tokens, or different for each model. How to choose, and what the second line at 85 does.
-- [Which model writes the summaries](https://stainless-code.com/lossless/settings/summary-model.md): Let a small model write the summaries, name a second one for when it fails, and skip the model for tools that only make noise.
-- [Where it is kept](https://stainless-code.com/lossless/settings/where-it-is-kept.md): One SQLite file per session, on your computer, readable by you only. What is in the files, what leaves your computer, and how to move the folder.
-- [Only search, replace nothing](https://stainless-code.com/lossless/settings/search-only.md): Keep every message and let the model search it, while your agent goes on compacting the way it always did. One setting.
-- [The agent forgot something](https://stainless-code.com/lossless/guides/find-something.md): The plan, a port or an error message is gone from the context. What you type, how the model finds it, and how to get the exact words.
-- [Find something from an earlier session](https://stainless-code.com/lossless/guides/earlier-sessions.md): Ask for a decision from last week. The model searches earlier sessions and reads one message, and nothing comes in by itself.
-- [Large files and noisy tools](https://stainless-code.com/lossless/guides/large-files.md): A log of 60,000 characters fills the context and the summary. What Lossless does with it by itself, and which tools you can tell it to skip.
-- [See what it does](https://stainless-code.com/lossless/guides/look-inside.md): See what the model gets at this moment, how full the context is, what the summaries say and what they cost. In Pi and in OpenCode.
-- [A summary was cut off](https://stainless-code.com/lossless/guides/repair-summaries.md): When the model for summaries fails, Lossless cuts the text by rule and marks it. How to find these places and write them again.
-- [A key ended up in the session](https://stainless-code.com/lossless/guides/secrets.md): The store keeps the key as it was. What is masked on the way to a model, what isn't, and how to remove a session for good.
-- [Take a session along](https://stainless-code.com/lossless/guides/another-computer.md): Copy a session's memory, write it out as text, and read it in on another computer, before you have typed the first message there.
-- [Clean up old sessions](https://stainless-code.com/lossless/guides/clean-up.md): See which files belong to sessions that are gone, delete them with an export first, and know what no search will find afterwards.
 - [Lossless in your own agent](https://stainless-code.com/lossless/engine/first-loop.md): Store messages, write summaries, send less and read the original back. A whole program in one file that runs without a key.
 - [Connect your model](https://stainless-code.com/lossless/engine/your-model.md): Three functions connect the engine to your model. What each must return, what counts as failed, and why a cut answer is never stored.
 - [Decide what to send](https://stainless-code.com/lossless/engine/when-to-replace.md): The engine tells you before each request whether to send everything, the summaries, or to start a new pass. With a loop you can copy.

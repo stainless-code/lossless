@@ -64,19 +64,24 @@ Where this implementation departs from the paper, and what it does not claim:
 
 ## Open work
 
+**Being made: old tool output makes room without a model**
+([#57](https://github.com/stainless-code/lossless/issues/57)). Messages and answers
+are still summarized by one. It becomes the default only if
+[a test with a real model](https://github.com/stainless-code/lossless/issues/56) shows
+that an agent finds its way as well as with summaries. Item 3 is the wider question
+behind both.
+
 1. **The long-context evaluation is the evidence generator, and it measures
    retrieval, not summary quality.** Its summarizer is mechanical by design, so
    a paraphrase-based needle (rather than a key-value line) is a different
    generator. This is the first item to build, because it is the only source of
    measured evidence for the rest of this list.
-2. **Cross-session recall, phase 2: a per-session digest index.** Gated on a
-   measurement that asks for it. A search walks at most 300 stores under a
-   1.5-second deadline and stops at 40 hits, so one call already covers a fixed
-   slice of the archive, and what an index would buy is reach beyond those caps.
-   What defers the index is unchanged: a second copy of summary text needs
-   invalidation rules. This is the largest gap a peer review
-   found and no audited peer closes it, so it is a 0.2.0 headline rather than
-   0.1.0 material, and its benefit is unmeasurable until item 1 exists.
+2. **Search more than the 20 newest sessions**
+   ([#55](https://github.com/stainless-code/lossless/issues/55)). It needs no
+   index. Measured on an idle Mac mini with stores of 600 messages and 3.1 MB each:
+   100 sessions take 0.1 to 0.3 seconds, 300 take 0.3 to 0.5. So only the number goes
+   up, and the deadline of 1.5 seconds stays what bounds a search. A search with
+   nothing in the disk cache is still to be measured.
 3. **C2: deterministic briefs against LLM summaries.** No published peer
    benchmark establishes that runtime-written deterministic briefs match LLM DAG
    summaries (the one that exists has 1 to 4 runs per condition, author-built and
@@ -134,6 +139,15 @@ Where this implementation departs from the paper, and what it does not claim:
     model. Open are a comparison in which the harness alone compacts too, how good the
     summaries are, and macOS and Windows. [The comparison](../apps/docs/content/compare.mdx)
     covers Pi and OpenCode on one audited page.
+    **Claude Code and Codex**, read on 30 December 2026. The hooks of
+    [Codex](https://learn.chatgpt.com/docs/hooks) can add context and stop a
+    compaction, and can't replace older messages or give the summary. The
+    [hooks of Claude Code](https://code.claude.com/docs/en/hooks) can't either, but
+    its mods can: the event `session.compact` in
+    [their types](https://github.com/anthropics/claude-code/blob/main/mods/types/claude-code.d.ts)
+    takes messages of a plugin as its answer, and `$.session.compact()` starts one
+    between turns. Before each request (`turn.step`), the messages stay the engine's.
+    So an adapter could work at compactions. Nobody has tried it.
 11. **The gallery asset.** A `video` (mp4, hover-autoplay) or
     `image` field per the Pi packages documentation: a long session, context
     filling, the swap notification, then `lcm_expand_query` recovering verbatim

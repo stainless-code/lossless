@@ -16,12 +16,10 @@ npm install lossless-core
 
 <!-- page: reference/imports#what-they-need -->
 
-|          | Needs          | Tested with |
-| -------- | -------------- | ----------- |
-| Node     | 22.19 or later | 26          |
-| Bun      | 1.4 or later   | 1.5.0       |
-| Pi       |                | 1.12.0      |
-| OpenCode | Version 2      | 2.7.0       |
+|      | Needs          | Tested with |
+| ---- | -------------- | ----------- |
+| Node | 22.19 or later | 26          |
+| Bun  | 1.4 or later   | 1.5.0       |
 
 Lossless uses the SQLite that Node and Bun bring along, and that is why older versions don't work. Nothing has to be compiled.
 

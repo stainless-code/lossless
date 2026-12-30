@@ -144,7 +144,6 @@ It still works, with `/compact` and by itself when the context is nearly full. P
 - **It doesn't make the context larger.** The model reads as much as before, and gets the rest when it asks.
 - **It doesn't promise a smaller bill.** Summaries are requests to a model. In a long chat that was measured, they saved a little. In a session with many tools, they cost more than they saved. [What it costs](https://stainless-code.com/lossless/start/cost) has the numbers.
 - **It doesn't remember for you between sessions.** A new session starts empty. The model can [search earlier ones](https://stainless-code.com/lossless/guides/earlier-sessions), when you ask for it.
-- **It doesn't keep everything in OpenCode.** All text is there, but pictures and thinking aren't. [What is kept, and what isn't](https://stainless-code.com/lossless/concepts/what-is-kept) is the whole list.
 
 <!-- end -->
 
