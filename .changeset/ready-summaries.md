@@ -10,7 +10,7 @@ A session picks up its stored summaries sooner after a restart, because they no 
 
 A summarizer that keeps failing is no longer asked again on every turn. After three passes without a replacement, the next one waits ten minutes.
 
-A summary no longer spans a message that another summary already holds. That could happen when a very large part was summarized at once, and it hid the other summary.
+A summary no longer spans a message that another summary already holds. That could happen when a very large part was summarized at once, and it hid the other summary. `/lcm doctor` and `/lossless-diagnose` name such summaries in a store from before, and `--repair` drops them so that the next pass writes them again.
 
 After Pi's own compaction, a message Pi kept is no longer sent next to a summary that already covers it.
 

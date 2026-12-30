@@ -4,6 +4,7 @@ import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import {
   type ExtensionAPI,
   type ExtensionContext,
+  type ProjectedSessionEntry,
   type SessionEntry,
   sessionEntryToContextMessages,
 } from "@earendil-works/pi-coding-agent";
@@ -252,10 +253,36 @@ function toolCallPath(block: unknown): { id: string; path: string } | undefined 
   return path === undefined ? undefined : { id: b.id, path };
 }
 
+type EntryMessages = Pick<ProjectedSessionEntry, "sourceEntry" | "messages">;
+
 function collectMessageEntries(entries: readonly SessionEntry[]): AlignedEntry[] {
+  return alignEntries(
+    entries.map((sourceEntry) => ({
+      sourceEntry,
+      messages: sessionEntryToContextMessages(sourceEntry),
+    })),
+  );
+}
+
+/** The entries behind the messages of a `context` event, one per message. Pi lists
+ * entries that have none there: a message a retry took out again, a compaction
+ * that a newer one replaced, and every system message. A cut counted over those
+ * lands on the wrong message. */
+function collectSentEntries(sessionManager: ExtensionContext["sessionManager"]): AlignedEntry[] {
+  // Pi 0.x has no projection, and no edits that would need one.
+  const aligned =
+    "buildSessionProjection" in sessionManager
+      ? alignEntries(sessionManager.buildSessionProjection().entries)
+      : collectMessageEntries(
+          (sessionManager as { buildContextEntries(): SessionEntry[] }).buildContextEntries(),
+        );
+  return aligned.filter((entry) => entry.role !== "system");
+}
+
+function alignEntries(entries: readonly EntryMessages[]): AlignedEntry[] {
   const paths = new Map<string, string>();
-  for (const e of entries) {
-    for (const m of sessionEntryToContextMessages(e)) {
+  for (const { messages } of entries) {
+    for (const m of messages) {
       if (m.role !== "assistant" || !Array.isArray(m.content)) continue;
       for (const block of m.content) {
         const call = toolCallPath(block);
@@ -264,8 +291,8 @@ function collectMessageEntries(entries: readonly SessionEntry[]): AlignedEntry[]
     }
   }
   const out: AlignedEntry[] = [];
-  for (const e of entries) {
-    for (const m of sessionEntryToContextMessages(e)) {
+  for (const { sourceEntry: e, messages } of entries) {
+    for (const m of messages) {
       const payload = messagePayloadOf(m);
       const hint = m.role === "toolResult" ? paths.get(m.toolCallId) : undefined;
       out.push({
@@ -562,7 +589,7 @@ export default function (pi: ExtensionAPI) {
     const result = applyContextPolicy(
       {
         rawMessages: event.messages,
-        getCtxEntries: () => collectMessageEntries(ctx.sessionManager.buildContextEntries()),
+        getCtxEntries: () => collectSentEntries(ctx.sessionManager),
         occupancy,
         tokens,
         tokensEstimated: stale ? true : undefined,

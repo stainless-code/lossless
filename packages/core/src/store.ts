@@ -108,6 +108,8 @@ export interface IntegritySnapshot {
   }>;
   duplicateSpans: Array<{ first: string; last: string; kind: string; count: number }>;
   orphanChildParents: number[];
+  /** Leaves whose span holds a message that only another leaf covers. */
+  enclosingLeaves: number[];
   deadRuns: Array<{ session: string | null; rows: number[] }>;
   untrackedPending: number[];
   foreignKeyViolations: number;
@@ -1526,6 +1528,7 @@ export class LcmStore {
       orphanChildParents: (this.stmts.orphanChildParents.all() as Array<{ id: number }>).map((r) =>
         num(r.id),
       ),
+      enclosingLeaves: this.enclosingLeaves(),
       deadRuns: (
         this.stmts.openRuns.all() as Array<{
           token: string;
@@ -1571,6 +1574,39 @@ export class LcmStore {
       )
       .run();
     return Number(result.changes);
+  }
+
+  /** The frontier shows the enclosing leaf and hides the one inside, so the
+   * message in between is in no summary the model gets. */
+  private enclosingLeaves(): number[] {
+    const rows = this.db
+      .prepare(
+        `SELECT p.child_id AS message, p.summary_id AS leaf
+           FROM provenance p JOIN summaries s ON s.id = p.summary_id
+          WHERE p.child_type = 'message' AND s.status = 'committed'
+          ORDER BY p.child_id`,
+      )
+      .all() as Array<{ message: number; leaf: number }>;
+    const left = new Map<number, number>();
+    for (const { leaf } of rows) left.set(leaf, (left.get(leaf) ?? 0) + 1);
+    const open = new Set<number>();
+    const enclosing = new Set<number>();
+    for (const { leaf } of rows) {
+      for (const other of open) if (other !== leaf) enclosing.add(other);
+      const rest = left.get(leaf)! - 1;
+      left.set(leaf, rest);
+      if (rest > 0) open.add(leaf);
+      else open.delete(leaf);
+    }
+    return [...enclosing].sort((a, b) => a - b);
+  }
+
+  /** Drop the enclosing leaves, so that the next pass summarizes their messages
+   * again. Their parents go with `deleteOrphanChildren`. */
+  deleteEnclosingLeaves(): number {
+    const leaves = this.enclosingLeaves();
+    for (const id of leaves) this.stmts.deleteSummary.run(id);
+    return leaves.length;
   }
 
   deleteOrphanChildren(): number {

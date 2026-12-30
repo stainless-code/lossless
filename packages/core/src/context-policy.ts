@@ -255,6 +255,10 @@ export function applyContextPolicy(
   // the re-cut line takes any run, because the next request may not fit.
   if (readyCut < cut) {
     if (readyCut <= from) return kick();
+    // The cut is counted over entries. Where the host sends other messages than
+    // it lists entries for, it would land on the wrong one.
+    const tail = ctxEntries.slice(ready.count);
+    if (tail.some((entry, i) => entry.role !== rawMessages[readyCut + i]?.role)) return kick();
     const replaced = contextChars(rawMessages.slice(from, readyCut));
     const waiting = contextChars(rawMessages.slice(from, cut));
     if (replaced * 2 < waiting && (pinned || input.occupancy < recut)) return kick();

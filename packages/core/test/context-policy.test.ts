@@ -1056,6 +1056,14 @@ test("ready run: a gap ends it, and a later summary is not used past the gap", (
   assert.equal(shortRun([["e1", "e7"]]).outcome, "kick", "the first entry is covered by nothing");
 });
 
+test("ready run: no short cut where the entries and the messages do not line up", () => {
+  const listed = entries(10);
+  // The host sends nothing for this entry, so every message before it is off by one.
+  listed.splice(7, 0, { entryId: "e99", role: "assistant", text: "taken out again" });
+  const result = shortRun([["e0", "e5"]], { getCtxEntries: () => listed });
+  assert.equal(result.outcome, "kick");
+});
+
 test("ready run: over the summary budget, a pass condenses it", () => {
   const result = shortRun([["e0", "e5"]], { summaryTokens: 5 });
   assert.equal(asOutcome(result, "kick").reason, "summary-missing");
