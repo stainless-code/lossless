@@ -76,7 +76,7 @@ Your agent then searches with a tool called `lcm_grep`, and gets your own messag
 
 Up to there, Lossless replaces nothing. But it writes some summaries earlier, and those are requests to a model.
 
-OpenCode prepares a summary before the context is full. With a context of 128,000 tokens, that is a bit under half, and with a larger one it is later. Lossless writes its summaries at that moment, and OpenCode leaves out its own request. They are kept for the 70 percent, so most of them come early and not on top.
+OpenCode prepares a summary before the context is full. With a context of 128,000 tokens, that is a bit under half, and with a larger one it is later. Lossless writes its summaries at that moment, and OpenCode leaves out its own request. They are kept, and used at 70 percent.
 
 They can still cost more than the one request of OpenCode: they are several small ones, and those can't use the cache of your provider. To pay less, [name a smaller model](https://stainless-code.com/lossless/settings/summary-model).
 

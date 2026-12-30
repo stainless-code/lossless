@@ -49,7 +49,9 @@ Before that, known kinds of keys are masked.
 
 <View title="Pi">
 
-Lossless goes where Pi goes. If you start Pi with `--agent-dir`, or set `PI_CODING_AGENT_DIR`, the sessions, the log and `lcm.json` are in that folder. A file that is only in `~/.pi/agent` stays in use there.
+Lossless goes where Pi goes. If you start Pi with `--agent-dir`, or set `PI_CODING_AGENT_DIR`, new sessions are in that folder.
+
+For `lcm.json` and the log, it depends: if they are in `~/.pi/agent` already and not in the other folder, Lossless goes on using them there. So the two folders share their settings and their log. To give the other one settings of its own, put an `lcm.json` into it. `{}` is enough.
 
 </View>
 

@@ -37,7 +37,7 @@ sources:
 
 <!-- page: reference/pi-commands#top -->
 
-All of them are parts of one command, `/lcm`. The answer appears in Pi and doesn't go to the model.
+All of them are parts of one command, `/lcm`. The answer appears in Pi and doesn't go to the model. Where an output begins a path with `~/`, the program prints the whole path.
 
 | Command         | What it does                                  | Writes                    | Asks a model   |
 | --------------- | --------------------------------------------- | ------------------------- | -------------- |
@@ -62,7 +62,7 @@ All of them are parts of one command, `/lcm`. The answer appears in Pi and doesn
 
 <!-- page: reference/pi-settings -->
 
-The settings are in `~/.pi/agent/lcm.json`, or in the folder that you [gave Pi instead](https://stainless-code.com/lossless/settings/where-it-is-kept/pi.md). The file doesn't have to be there, and you only write what should be different:
+The settings are in `~/.pi/agent/lcm.json`. If you gave Pi another folder, a file `lcm.json` in there [goes before it](https://stainless-code.com/lossless/settings/where-it-is-kept/pi.md). The file doesn't have to be there, and you only write what should be different:
 
 `lcm.json`:
 
