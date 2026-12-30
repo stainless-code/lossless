@@ -97,6 +97,10 @@ function estimateUsage(prompt: string, text: string): Usage {
   };
 }
 
+/** How the host names its three limits: for the first sign of an answer, for the next
+ * part of it, and for all of it. A connection that fails reads differently. */
+const HOST_GAVE_UP = /^timed out waiting for (response|the response)\b/i;
+
 async function complete(
   ctx: OpencodeContext,
   ref: CoreModelRef<ModelRef>,
@@ -123,10 +127,12 @@ async function complete(
       usage: estimateUsage(request.prompt, answer.text),
     };
   } catch (error) {
+    const reason = error instanceof Error ? error.message : String(error);
     return {
       outcome: "failed",
-      reason: error instanceof Error ? error.message : String(error),
+      reason,
       capped: false,
+      ...(HOST_GAVE_UP.test(reason) ? { unanswered: true } : {}),
       stop: "error",
       usage: undefined,
     };

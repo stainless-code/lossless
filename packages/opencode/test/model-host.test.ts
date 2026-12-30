@@ -112,6 +112,21 @@ describe("opencodeModelHost", () => {
     });
   });
 
+  it.each([
+    ["Timed out waiting for response headers", true],
+    ["Timed out waiting for response data", true],
+    ["Timed out waiting for the response to complete", true],
+    ["Connection timed out", undefined],
+    ["429 Too Many Requests", undefined],
+    ["connect ECONNREFUSED 127.0.0.1:1", undefined],
+  ])("tells a wait in vain from a refusal: %s", async (message, unanswered) => {
+    const generate = { text: () => Promise.reject(new Error(message)) };
+    const host = opencodeModelHost(ctxWith({ generate }), CURRENT);
+    const answer = await host.complete(host.session()!, { prompt: "x", maxTokens: 10 });
+    expect(answer).toMatchObject({ outcome: "failed", reason: message });
+    expect(answer.outcome === "failed" && answer.unanswered).toBe(unanswered);
+  });
+
   it("fails clearly when the context has no generate.text", async () => {
     const host = opencodeModelHost(ctxWith({}), CURRENT);
     const answer = await host.complete(host.session()!, { prompt: "summarize", maxTokens: 64 });

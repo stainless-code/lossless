@@ -323,6 +323,21 @@ export function makeLlm<Model>(
   };
 
   const order = [...models];
+  /** Models that answered in this pass, and those that let the host wait in vain. */
+  const answered = new Set<string>();
+  const unanswered = new Set<string>();
+  /** How often a model gave no answer to a text. */
+  const misses = new Map<string, number>();
+  /** Such a wait takes minutes, so a model that answered nothing else is not asked again.
+   * Only a call that runs alone can tell: a model that takes one request at a time lets
+   * the others wait, and still answers the first. */
+  const isSilent = (model: ModelRef<Model>): boolean =>
+    unanswered.has(model.key) && !answered.has(model.key);
+  const askAlone = (category: SummarizerFailureCategory): null => {
+    if (!serial) emit({ event: "lcm", kind: "summarizer-serialized", stage, session, category });
+    serial = true;
+    return null;
+  };
   /** One walk down the chain, or null when a model failed in company and is
    * worth asking again alone. */
   const walk = async (
@@ -345,11 +360,13 @@ export function makeLlm<Model>(
       return refuse(remembered.category, true);
     }
     const attempts: SummarizerAttempt[] = [];
-    let failure: SummarizerFailureCategory = "unknown";
+    let failure: SummarizerFailureCategory = "no-answer";
     // A slice on purpose: a failure reorders `order` mid-walk, and this call
     // still visits each entry of the state it started with.
     for (const model of order.slice()) {
       const key = model.key;
+      const asked = `${key}|${userText}`;
+      if ((!slot.overlapped && isSilent(model)) || (misses.get(asked) ?? 0) > 1) continue;
       let answer: string | null = null;
       for (let attempt = 0; attempt < 2; attempt++) {
         try {
@@ -373,11 +390,21 @@ export function makeLlm<Model>(
           if (result.outcome === "failed") {
             attempts.push({ model: key, outcome: "threw", error: result.reason });
             failure = result.capped ? "length" : classifyFailure(result.reason);
+            if (result.unanswered === true) {
+              failure = "no-answer";
+              unanswered.add(key);
+              misses.set(asked, (misses.get(asked) ?? 0) + 1);
+              if (slot.overlapped) return askAlone(failure);
+              if (answered.has(key) && misses.get(asked) === 1) continue;
+              break;
+            }
           } else if (result.text.trim().length > 0) {
             attempts.push({ model: key, outcome: "ok" });
+            answered.add(key);
             answer = result.text;
           } else {
             attempts.push({ model: key, outcome: "empty" });
+            answered.add(key);
             failure = "empty";
           }
         } catch (error) {
@@ -393,17 +420,18 @@ export function makeLlm<Model>(
       }
       // Before the next model is tried: a limit this pass brought on itself must
       // not move its summaries to a fallback the user pays more for.
-      if (slot.overlapped && OVERLAP_SUSPECT.has(failure)) {
-        if (!serial)
-          emit({ event: "lcm", kind: "summarizer-serialized", stage, session, category: failure });
-        serial = true;
-        return null;
-      }
+      if (slot.overlapped && OVERLAP_SUSPECT.has(failure)) return askAlone(failure);
       demote(order, model);
+    }
+    if (attempts.length === 0 && !order.every(isSilent)) {
+      throw new SummarizerFailure(
+        "lcm: the summarizer gave no answer to this part twice",
+        "capped",
+      );
     }
     reportFallback(attempts, null, session, emit);
     consecutive++;
-    if (consecutive >= SUMMARIZER_FAILURE_CAP) {
+    if (consecutive >= SUMMARIZER_FAILURE_CAP || order.every(isSilent)) {
       stopped = true;
       stoppedBy = failure;
       cappedSpans.set(failureKey, { at: Date.now(), category: failure });
@@ -420,7 +448,7 @@ export function makeLlm<Model>(
       a.outcome === "threw" ? [`${a.model}: ${a.error}`] : [],
     );
     throw new SummarizerFailure(
-      `lcm: every summarizer model failed (${failures.join("; ")})`,
+      `lcm: every summarizer model failed (${failures.join("; ") || "no answer"})`,
       failure,
     );
   };

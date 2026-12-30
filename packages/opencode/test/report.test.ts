@@ -208,6 +208,19 @@ describe("lossless report", () => {
     );
   });
 
+  it("names a summarizer that never answered, and only that", () => {
+    const report = (category: string, source = "pass") =>
+      formatMetricsReport(
+        [{ ts: 1, session: SESSION, kind: "summarizer-capped", category, source }],
+        SESSION,
+      );
+    expect(report("no-answer")).toContain("no answer: in 1 pass(es), the summarizer sent nothing");
+    expect(report("no-answer")).toContain("headerTimeout");
+    // The refusal of the same part within a minute is not another wait.
+    expect(report("no-answer", "span-memory")).not.toContain("no answer:");
+    expect(report("timeout")).not.toContain("no answer:");
+  });
+
   it("says so when the session has no rows", () => {
     expect(formatMetricsReport(ROWS, "ses_absent")).toContain("no rows recorded for this session");
     expect(formatMetricsReport([], SESSION)).toContain("no rows recorded for this session");
