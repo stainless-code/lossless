@@ -119,11 +119,15 @@ export function storeFate(store: DbFootprint, now: number): StoreFate {
   } catch (error) {
     throw new UnreadablePlace(folder, error);
   }
-  if (session.folder === undefined) {
+  const identity = folderIdentity(folder);
+  if (session.folder === undefined || identity === undefined) {
     return { kind: "kept", why: `another disk could be at ${folder}, nothing tells them apart` };
   }
-  if (session.folder !== folderIdentity(folder)) {
-    return { kind: "kept", why: `${folder} is not the folder it was, a disk may be missing` };
+  if (session.folder !== identity) {
+    return {
+      kind: "kept",
+      why: `${folder} is not known to be the folder it was: a disk may be missing, or the system does not say when a folder was made`,
+    };
   }
   if (age < RECENT_USE_MS) return { kind: "kept", why: "used in the last 24 hours" };
   return {

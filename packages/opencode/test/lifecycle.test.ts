@@ -22,6 +22,7 @@ import {
   importCommand,
   migrateCommand,
   type LifecycleDeps,
+  type SessionState,
 } from "../src/lifecycle.ts";
 import { Sidecars } from "../src/sidecars.ts";
 
@@ -91,9 +92,16 @@ function harness(overrides: Partial<LifecycleDeps> = {}): Harness {
     heal: async () => {
       throw new Error("heal is not scripted in this harness");
     },
+    sessionState: () => Promise.resolve("gone"),
     ...overrides,
   };
   return { dir, sidecars, deps, texts, records };
+}
+
+/** The export that gc wrote for one session. */
+function gcExport(dir: string, sessionID: string): string {
+  const name = readdirSync(dir).find((file) => file.endsWith(`-${sessionID}.jsonl`));
+  return readFileSync(join(dir, name ?? "no export"), "utf8");
 }
 
 async function run(
@@ -250,10 +258,90 @@ describe("lifecycle commands", () => {
       expect(applied).toContain("removed 1 of 1");
       expect(existsSync(oldPath)).toBe(false);
       expect(existsSync(h.sidecars.pathFor(SESSION))).toBe(true);
-      const exported = applied.split("exported to ")[1]?.replace(/\.$/u, "");
-      expect(exported).toBeDefined();
-      expect(readFileSync(exported!, "utf8")).toContain("the old session");
+      expect(gcExport(h.dir, "ses_old")).toContain("the old session");
       expect(h.records.some((row) => row.kind === "gc" && row.action === "deleted")).toBe(true);
+    } finally {
+      h.sidecars.close();
+    }
+  });
+
+  it("gc keeps the sidecar of a session that exists, or that the host cannot tell about", async () => {
+    const states: Record<string, SessionState> = { ses_idle: "exists", ses_odd: "unknown" };
+    const h = harness({ sessionState: (id) => Promise.resolve(states[id] ?? "gone") });
+    try {
+      seed(h.sidecars, SESSION, "the current session");
+      for (const id of ["ses_idle", "ses_odd", "ses_gone"]) {
+        seedDetached(h.sidecars, id, `the session ${id}`);
+        ageAll(h.sidecars, id, new Date(0));
+      }
+      const kept = [
+        "  ses_idle: OpenCode still has this session",
+        "  ses_odd: OpenCode could not say whether it still has this session",
+      ];
+      const dry = await run(gcCommand, h, "/lossless-gc");
+      expect(dry).toContain("1 sidecar(s) removable:\n  ses_gone: ");
+      for (const line of kept) expect(dry.split("\n")).toContain(line);
+      expect(await run(gcCommand, h, "/lossless-gc --apply")).toContain("removed 1 of 1");
+      const nothing = await run(gcCommand, h, "/lossless-gc --apply");
+      expect(nothing).toContain("nothing eligible");
+      for (const line of kept) expect(nothing.split("\n")).toContain(line);
+
+      const named = await run(gcCommand, h, "/lossless-gc --session ses_idle --apply");
+      expect(named).toContain("nothing was deleted. Session ses_idle: OpenCode still has this");
+      expect(existsSync(h.sidecars.pathFor("ses_idle"))).toBe(true);
+      const forced = await run(gcCommand, h, "/lossless-gc --session ses_idle --force --apply");
+      expect(forced).toContain("removed 1 of 1");
+      expect(existsSync(h.sidecars.pathFor("ses_odd"))).toBe(true);
+    } finally {
+      h.sidecars.close();
+    }
+  });
+
+  it("gc asks again before it deletes, because a session can come back", async () => {
+    let asked = 0;
+    const h = harness({ sessionState: () => Promise.resolve(asked++ === 0 ? "gone" : "exists") });
+    try {
+      seed(h.sidecars, SESSION, "the current session");
+      seedDetached(h.sidecars, "ses_back", "back again");
+      ageAll(h.sidecars, "ses_back", new Date(0));
+      expect(await run(gcCommand, h, "/lossless-gc --apply")).toContain("removed 0 of 1");
+      expect(existsSync(h.sidecars.pathFor("ses_back"))).toBe(true);
+    } finally {
+      h.sidecars.close();
+    }
+  });
+
+  it("gc exports each sidecar to a file that import takes", async () => {
+    const h = harness();
+    try {
+      seed(h.sidecars, SESSION, "the current session");
+      const texts = { ses_a: "the zebra plan", ses_b: "the giraffe plan" };
+      for (const [id, text] of Object.entries(texts)) {
+        seedDetached(h.sidecars, id, text);
+        const store = new LcmStore(h.sidecars.pathFor(id));
+        const [message] = store.allMessages();
+        store.insertSummary({
+          kind: "leaf",
+          text: `about ${text}`,
+          tokens: 3,
+          depth: 0,
+          firstEntryId: message!.entryId,
+          lastEntryId: message!.entryId,
+          messageIds: [message!.id],
+        });
+        store.close();
+        ageAll(h.sidecars, id, new Date(0));
+      }
+      expect(await run(gcCommand, h, "/lossless-gc --apply")).toContain("removed 2 of 2");
+      for (const [id, text] of Object.entries(texts)) {
+        const file = readdirSync(h.dir).find((name) => name.endsWith(`-${id}.jsonl`))!;
+        expect(statSync(join(h.dir, file)).mode & 0o777).toBe(0o600);
+        const target = `ses_restored_${id}`;
+        await run(importCommand, h, `/lossless-import ${join(h.dir, file)}`, target);
+        const restored = h.sidecars.for(target);
+        expect(restored.allMessages().map((m) => m.text)).toEqual([text]);
+        expect(restored.allSummaries().map((s) => s.text)).toEqual([`about ${text}`]);
+      }
     } finally {
       h.sidecars.close();
     }
@@ -325,9 +413,7 @@ describe("lifecycle commands", () => {
       expect(applied).toContain("removed 1 of 1");
       expect(existsSync(h.sidecars.pathFor("ses_gc_a"))).toBe(false);
       expect(existsSync(h.sidecars.pathFor("ses_gc_b"))).toBe(true);
-      const exported = applied.split("exported to ")[1]?.split(" ")[0]?.replace(/\.$/u, "");
-      expect(exported).toBeDefined();
-      expect(readFileSync(exported!, "utf8")).toContain("the alpha transcript");
+      expect(gcExport(h.dir, "ses_gc_a")).toContain("the alpha transcript");
     } finally {
       h.sidecars.close();
     }
@@ -380,9 +466,7 @@ describe("lifecycle commands", () => {
       expect(applied).toContain("ses_gc_fresh");
       expect(existsSync(h.sidecars.pathFor("ses_gc_fresh"))).toBe(false);
       expect(existsSync(h.sidecars.pathFor("ses_gc_other"))).toBe(true);
-      const exported = applied.split("exported to ")[1]?.split(" ")[0]?.replace(/\.$/u, "");
-      expect(exported).toBeDefined();
-      expect(readFileSync(exported!, "utf8")).toContain("the fresh force transcript");
+      expect(gcExport(h.dir, "ses_gc_fresh")).toContain("the fresh force transcript");
       expect(
         h.records.some(
           (row) => row.kind === "gc" && row.action === "deleted" && row.session === "ses_gc_fresh",

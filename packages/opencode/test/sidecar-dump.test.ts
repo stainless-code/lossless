@@ -368,6 +368,7 @@ describe("sidecar dump", () => {
     const texts: string[] = [];
     const deps: LifecycleDeps = {
       sidecars,
+      sessionState: () => Promise.resolve("exists"),
       options: {
         assembly: true,
         swapAtRatio: 0.7,
@@ -416,6 +417,7 @@ describe("sidecar dump", () => {
     const texts: string[] = [];
     const deps: LifecycleDeps = {
       sidecars,
+      sessionState: () => Promise.resolve("exists"),
       options: {
         assembly: true,
         swapAtRatio: 0.7,
@@ -484,6 +486,7 @@ describe("sidecar dump", () => {
     const texts: string[] = [];
     const deps: LifecycleDeps = {
       sidecars,
+      sessionState: () => Promise.resolve("exists"),
       options: {
         assembly: true,
         swapAtRatio: 0.7,

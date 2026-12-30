@@ -1,5 +1,4 @@
 import {
-  appendFileSync,
   chmodSync,
   existsSync,
   readFileSync,
@@ -39,7 +38,7 @@ import {
 import type { CommandDefinition, ModelRef } from "./host.ts";
 import { readMetricRows } from "./metrics.ts";
 import { dumpSidecar } from "./sidecar-dump.ts";
-import type { SidecarRef, Sidecars } from "./sidecars.ts";
+import type { Sidecars } from "./sidecars.ts";
 import { summarizerConfig, type SummarizerOptions } from "./summarizer.ts";
 
 export interface LifecycleOptions extends SummarizerOptions {
@@ -63,6 +62,8 @@ export interface HealRunRequest {
   readonly maxNodes?: number;
 }
 
+export type SessionState = "exists" | "gone" | "unknown";
+
 export interface LifecycleDeps {
   readonly sidecars: Sidecars;
   readonly options: LifecycleOptions;
@@ -71,6 +72,8 @@ export interface LifecycleDeps {
   readonly prompt: (sessionID: string, text: string) => Promise<unknown>;
   readonly record: (row: Record<string, unknown>) => void;
   readonly heal: (request: HealRunRequest) => Promise<HealOutcome>;
+  /** Whether the host still has a session. */
+  readonly sessionState: (sessionID: string) => Promise<SessionState>;
   readonly model?: (sessionID: string) => Promise<ModelRef | undefined>;
   readonly window?: (model: ModelRef) => Promise<number>;
 }
@@ -502,8 +505,7 @@ function gcSkippedLine(ids: readonly string[]): string {
 export function gcCommand(deps: LifecycleDeps): CommandDefinition {
   return {
     name: "lossless-gc",
-    description:
-      "List old sidecars, or with --apply export and delete them. It never touches this session.",
+    description: "List old sidecars whose session is gone, or with --apply export and delete them.",
     execute: async (input) => {
       const args = argsOf(input.prompt.text);
       const apply = args.includes("--apply");
@@ -557,194 +559,94 @@ export function gcCommand(deps: LifecycleDeps): CommandDefinition {
         );
         return;
       }
-      const now = Date.now();
-      const ageMsOf = (mtimeMs: number): number => Math.max(0, now - mtimeMs);
-      const cutoff = now - days * 86_400_000;
-      const entries: Array<{ ref: SidecarRef; stat: Stats; mtimeMs: number }> = [];
-      for (const ref of selected) {
+      const ageMsOf = (mtimeMs: number): number => Math.max(0, Date.now() - mtimeMs);
+      const isRecent = (mtimeMs: number): boolean => !force && ageMsOf(mtimeMs) < GC_GRACE_MS;
+      const skip = (session: string, reason: string): void =>
+        deps.record({ kind: "gc", action: "skipped", session, reason });
+      const entries = selected.flatMap((ref) => {
         const found = maxSidecarMtime(ref.path);
-        if (found !== undefined) entries.push({ ref, ...found });
-      }
-      if (sessionId !== undefined) {
-        if (entries.length === 0) {
-          await deps.prompt(
-            input.sessionID,
-            `LCM gc: nothing eligible for session ${sessionId} (sidecar unreadable).`,
-          );
-          return;
-        }
-        const target = entries[0]!;
-        if (!force && ageMsOf(target.mtimeMs) < GC_GRACE_MS) {
-          deps.record({
-            kind: "gc",
-            action: "skipped",
-            session: target.ref.id,
-            reason: "recency-grace",
-          });
-          const minutes = Math.floor(ageMsOf(target.mtimeMs) / 60_000);
-          await deps.prompt(
-            input.sessionID,
-            `LCM gc: session ${sessionId} was active ${minutes} minute(s) ago. It may be live in another process. Re-run with --session ${sessionId} --force to delete it anyway.`,
-          );
-          return;
-        }
-        const candidates = entries;
-        const lines = candidates.map(({ ref, stat, mtimeMs }) => {
-          const ageDays = Math.max(0, (Date.now() - mtimeMs) / 86_400_000);
-          return `  ${ref.id}: ${(stat.size / 1024).toFixed(0)} KB, ${ageDays.toFixed(1)} day(s) old`;
-        });
-        const young = gcYoungWarning(
-          candidates
-            .filter(({ mtimeMs }) => ageMsOf(mtimeMs) < GC_YOUNG_MS)
-            .map(({ ref }) => ref.id),
-        );
-        if (!apply) {
-          await deps.prompt(
-            input.sessionID,
-            `LCM gc dry-run: ${candidates.length} sidecar(s) removable:\n${lines.join("\n")}${young === undefined ? "" : `\n${young}`}\nRun \`/lossless-gc --apply\` to export then delete them. Backups are never touched.`,
-          );
-          return;
-        }
-        const fresh = maxSidecarMtime(target.ref.path);
-        if (
-          fresh !== undefined &&
-          !force &&
-          Math.max(0, Date.now() - fresh.mtimeMs) < GC_GRACE_MS
-        ) {
-          deps.record({
-            kind: "gc",
-            action: "skipped",
-            session: target.ref.id,
-            reason: "recency-grace",
-          });
-          const minutes = Math.floor(Math.max(0, Date.now() - fresh.mtimeMs) / 60_000);
-          await deps.prompt(
-            input.sessionID,
-            `LCM gc: session ${sessionId} was active ${minutes} minute(s) ago. It may be live in another process. Re-run with --session ${sessionId} --force to delete it anyway.`,
-          );
-          return;
-        }
-        const exportTarget = join(deps.sidecars.dir, `lossless-export-gc-${STAMP()}.jsonl`);
-        let removed = 0;
-        let exported = 0;
-        let failed = 0;
-        for (const { ref } of candidates) {
-          let sizeBytes = target.stat.size;
-          try {
-            const fresh = maxSidecarMtime(ref.path);
-            if (fresh === undefined) throw new Error("sidecar unreadable before delete");
-            sizeBytes = fresh.stat.size;
-            if (!force && Math.max(0, Date.now() - fresh.mtimeMs) < GC_GRACE_MS) {
-              deps.record({
-                kind: "gc",
-                action: "skipped",
-                session: ref.id,
-                reason: "recency-grace",
-              });
-              const minutes = Math.floor(Math.max(0, Date.now() - fresh.mtimeMs) / 60_000);
-              await deps.prompt(
-                input.sessionID,
-                `LCM gc: session ${sessionId} was active ${minutes} minute(s) ago. It may be live in another process. Re-run with --session ${sessionId} --force to delete it anyway.`,
-              );
-              return;
-            }
-            const store = new LcmStore(ref.path, { queryOnly: true });
-            let rows = "";
-            try {
-              rows = exportTranscript(store).toJSONL();
-            } finally {
-              store.close();
-            }
-            if (rows.length > 0) {
-              appendFileSync(exportTarget, `${rows}\n`, { encoding: "utf8", mode: 0o600 });
-              exported++;
-            }
-            deps.sidecars.drop(ref.id);
-            removed++;
-            deps.record({
-              kind: "gc",
-              action: "deleted",
-              session: ref.id,
-              sizeBytes,
-              exportedTo: exportTarget,
-            });
-          } catch (error) {
-            failed++;
-            deps.record({
-              kind: "gc",
-              action: "failed",
-              session: ref.id,
-              error: errorText(error),
-            });
-          }
-        }
-        if (exported > 0) chmodFile(exportTarget);
+        return found === undefined ? [] : [{ ref, ...found }];
+      });
+      if (sessionId !== undefined && entries.length === 0) {
         await deps.prompt(
           input.sessionID,
-          `LCM gc: removed ${removed} of ${candidates.length} sidecar(s). ${exported} transcript(s) exported to ${exportTarget}${failed === 0 ? "" : `. ${failed} skipped. Migrate or inspect first`}.${young === undefined ? "" : ` ${young}`}`,
+          `LCM gc: nothing eligible for session ${sessionId} (sidecar unreadable).`,
         );
         return;
       }
-      const candidates = entries.filter(
-        ({ mtimeMs }) => mtimeMs <= cutoff && ageMsOf(mtimeMs) >= GC_GRACE_MS,
-      );
-      const skipped = entries.filter(({ mtimeMs }) => ageMsOf(mtimeMs) < GC_GRACE_MS);
-      const skippedIds = skipped.map(({ ref }) => ref.id);
-      for (const { ref } of skipped) {
-        deps.record({
-          kind: "gc",
-          action: "skipped",
-          session: ref.id,
-          reason: "recency-grace",
-        });
+
+      const recent: string[] = [];
+      const kept: string[] = [];
+      const candidates: typeof entries = [];
+      for (const entry of entries) {
+        const { ref, mtimeMs } = entry;
+        if (isRecent(mtimeMs)) {
+          skip(ref.id, "recency-grace");
+          recent.push(ref.id);
+          continue;
+        }
+        if (sessionId === undefined && ageMsOf(mtimeMs) < days * 86_400_000) continue;
+        const why = force ? undefined : keptBecause(await deps.sessionState(ref.id));
+        if (why === undefined) candidates.push(entry);
+        else {
+          skip(ref.id, why);
+          kept.push(`  ${ref.id}: ${why}`);
+        }
       }
+      if (sessionId !== undefined && candidates.length === 0) {
+        const minutes = Math.floor(ageMsOf(entries[0]!.mtimeMs) / 60_000);
+        await deps.prompt(
+          input.sessionID,
+          recent.length > 0
+            ? `LCM gc: session ${sessionId} was active ${minutes} minute(s) ago. It may be live in another process. Re-run with --session ${sessionId} --force to delete it anyway.`
+            : `LCM gc: nothing was deleted. Session ${sessionId}: ${kept[0]!.split(": ")[1]}. Re-run with --session ${sessionId} --force to delete its sidecar anyway.`,
+        );
+        return;
+      }
+
+      const keptLines =
+        kept.length === 0
+          ? ""
+          : `\nKept, because it is not known that the session is gone:\n${kept.join("\n")}`;
       if (candidates.length === 0) {
         await deps.prompt(
           input.sessionID,
-          `LCM gc: nothing eligible. ${refs.length} other sidecar(s), none older than ${days} day(s).${skippedIds.length === 0 ? "" : ` ${gcSkippedLine(skippedIds)}`}`,
+          `LCM gc: nothing eligible. ${refs.length} other sidecar(s), none older than ${days} day(s) whose session is gone.${recent.length === 0 ? "" : ` ${gcSkippedLine(recent)}`}${keptLines}`,
         );
         return;
       }
-      const lines = candidates.map(({ ref, stat, mtimeMs }) => {
-        const ageDays = Math.max(0, (Date.now() - mtimeMs) / 86_400_000);
-        return `  ${ref.id}: ${(stat.size / 1024).toFixed(0)} KB, ${ageDays.toFixed(1)} day(s) old`;
-      });
       const young = gcYoungWarning(
         candidates.filter(({ mtimeMs }) => ageMsOf(mtimeMs) < GC_YOUNG_MS).map(({ ref }) => ref.id),
       );
       if (!apply) {
+        const lines = candidates.map(
+          ({ ref, stat, mtimeMs }) =>
+            `  ${ref.id}: ${(stat.size / 1024).toFixed(0)} KB, ${(ageMsOf(mtimeMs) / 86_400_000).toFixed(1)} day(s) old`,
+        );
         await deps.prompt(
           input.sessionID,
-          `LCM gc dry-run: ${candidates.length} sidecar(s) removable:\n${lines.join("\n")}${young === undefined ? "" : `\n${young}`}${skipped.length === 0 ? "" : `\n${gcSkippedLine(skippedIds)}`}\nRun \`/lossless-gc --apply\` to export then delete them. Backups are never touched.`,
+          `LCM gc dry-run: ${candidates.length} sidecar(s) removable:\n${lines.join("\n")}${young === undefined ? "" : `\n${young}`}${recent.length === 0 ? "" : `\n${gcSkippedLine(recent)}`}${keptLines}\nRun \`/lossless-gc --apply\` to export then delete them. Backups are never touched.`,
         );
         return;
       }
-      const exportTarget = join(deps.sidecars.dir, `lossless-export-gc-${STAMP()}.jsonl`);
+
+      // One file for each, because `/lossless-import` reads one session from a file.
+      const exportBase = join(deps.sidecars.dir, `lossless-export-gc-${STAMP()}`);
       let removed = 0;
-      let exported = 0;
       let failed = 0;
-      const restatSkipped: string[] = [];
       for (const { ref } of candidates) {
         try {
+          // A session can come back while the others are exported.
           const fresh = maxSidecarMtime(ref.path);
-          if (fresh === undefined) {
-            failed++;
-            deps.record({
-              kind: "gc",
-              action: "failed",
-              session: ref.id,
-              error: "sidecar unreadable before delete; skipped",
-            });
+          if (fresh === undefined) throw new Error("sidecar unreadable before delete");
+          if (isRecent(fresh.mtimeMs)) {
+            skip(ref.id, "recency-grace");
+            recent.push(ref.id);
             continue;
           }
-          if (Math.max(0, Date.now() - fresh.mtimeMs) < GC_GRACE_MS) {
-            restatSkipped.push(ref.id);
-            deps.record({
-              kind: "gc",
-              action: "skipped",
-              session: ref.id,
-              reason: "recency-grace",
-            });
+          const why = force ? undefined : keptBecause(await deps.sessionState(ref.id));
+          if (why !== undefined) {
+            skip(ref.id, why);
             continue;
           }
           const store = new LcmStore(ref.path, { queryOnly: true });
@@ -754,10 +656,8 @@ export function gcCommand(deps: LifecycleDeps): CommandDefinition {
           } finally {
             store.close();
           }
-          if (rows.length > 0) {
-            appendFileSync(exportTarget, `${rows}\n`, { encoding: "utf8", mode: 0o600 });
-            exported++;
-          }
+          const exportedTo = `${exportBase}-${ref.id}.jsonl`;
+          writeFileSync(exportedTo, `${rows}\n`, { encoding: "utf8", mode: 0o600, flag: "wx" });
           deps.sidecars.drop(ref.id);
           removed++;
           deps.record({
@@ -765,7 +665,7 @@ export function gcCommand(deps: LifecycleDeps): CommandDefinition {
             action: "deleted",
             session: ref.id,
             sizeBytes: fresh.stat.size,
-            exportedTo: exportTarget,
+            exportedTo,
           });
         } catch (error) {
           failed++;
@@ -777,14 +677,23 @@ export function gcCommand(deps: LifecycleDeps): CommandDefinition {
           });
         }
       }
-      if (exported > 0) chmodFile(exportTarget);
-      const allSkipped = [...skippedIds, ...restatSkipped];
+      const exported =
+        removed === 0
+          ? ""
+          : ` Each one is exported to ${exportBase}-<session>.jsonl. \`/lossless-import <file>\` in a new session brings back its messages and summaries, but not the longer texts behind the summaries, their file lists or the marks on undone messages.`;
       await deps.prompt(
         input.sessionID,
-        `LCM gc: removed ${removed} of ${candidates.length} sidecar(s). ${exported} transcript(s) exported to ${exportTarget}${failed === 0 ? "" : `. ${failed} skipped. Migrate or inspect first`}.${young === undefined ? "" : ` ${young}`}${allSkipped.length === 0 ? "" : ` ${gcSkippedLine(allSkipped)}`}`,
+        `LCM gc: removed ${removed} of ${candidates.length} sidecar(s).${exported}${failed === 0 ? "" : ` ${failed} failed. Migrate or inspect them first.`}${young === undefined ? "" : ` ${young}`}${recent.length === 0 ? "" : ` ${gcSkippedLine(recent)}`}`,
       );
     },
   };
+}
+
+function keptBecause(state: SessionState): string | undefined {
+  if (state === "gone") return undefined;
+  return state === "exists"
+    ? "OpenCode still has this session"
+    : "OpenCode could not say whether it still has this session";
 }
 
 export function healCommand(deps: LifecycleDeps): CommandDefinition {
