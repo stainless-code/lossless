@@ -58,7 +58,9 @@ from them). Every summary in context carries an engine-written
 summary that covers it.
 
 `lcm_grep` takes one of two things. `query` is a full-text search over the
-token index: words, quoted phrases, `AND`/`OR`, prefixes. `pattern` is a
+token index: words, quoted phrases, `AND`/`OR`, prefixes. After the
+last match of the index, the words are looked up in the text itself, for up to one
+second. That finds a part of a name, and words in languages written without spaces. `pattern` is a
 regular expression over the full text of every message, which is what a pointer,
 a call, or a span needs, because an index cannot hold punctuation. A pattern is
 case-insensitive unless `case_sensitive` is set. Both paths page: hits come 20
@@ -406,9 +408,10 @@ refused rather than quietly printing the block.
   `/lcm doctor` reports the thresholds, the zone, and the summarizer chain that
   are in effect, which answers what the log recorded after the fact.
 - **Verbatim storage**: message text is stored whole, whatever its size.
-  `lcm_grep` with `query` matches the first 100,000 characters of a message,
-  because that is what the token index holds; with `pattern` it reads every
-  character, up to 200,000 per message and one second per call. A hit reports
+  `lcm_grep` with `query` first matches the first 100,000 characters of a message,
+  because that is what the token index holds, and then reads the whole text for up
+  to one second; with `pattern` it reads every character, up to 200,000 per message
+  and one second per call. A hit reports
   the matching text with whitespace collapsed and the line clipped at 400
   characters, and names the entry id that `lcm_expand_query` reads in full;
   `/lcm export` writes every character. The bounds stay separate and each is

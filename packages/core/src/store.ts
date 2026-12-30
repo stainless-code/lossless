@@ -1623,9 +1623,40 @@ export class LcmStore {
     }
   }
 
-  messagePage(afterRowId: number, limit: number, opts?: RecallFilter): ScannedRow[] {
+  /** The row of every match, so that another way of searching can leave them out. */
+  grepIds(pattern: string, opts?: RecallFilter): Set<number> {
+    const extra = recallPredicates(opts ?? {});
+    const rows = this.db
+      .prepare(`SELECT m.id ${MATCHING_ROWS}${extra.sql}`)
+      .all(pattern, ...extra.args) as Array<{ id: number }>;
+    return new Set(rows.map((row) => Number(row.id)));
+  }
+
+  /** The date to go on from when a search read the rows backwards down to one of them:
+   * the latest of those it did not reach, since the dates need not follow the rows.
+   * Undefined when nothing is left, or when that date takes in all rows again. */
+  dateOfUnread(lastRowId: number, opts?: RecallFilter): number | undefined {
+    const { sql, args } = recallPredicates(opts ?? {});
+    const row = this.db
+      .prepare(
+        `SELECT max(CASE WHEN m.rowid < ? THEN m.timestamp END) AS unread,
+                max(CASE WHEN m.rowid >= ? THEN m.timestamp END) AS done
+           FROM messages m WHERE 1${sql}`,
+      )
+      .get(lastRowId, lastRowId, ...args) as { unread: number | null; done: number | null };
+    const { unread, done } = row;
+    return unread !== null && done !== null && done > unread ? Number(unread) : undefined;
+  }
+
+  /** The rows behind one row, or in front of it and backwards. */
+  messagePage(
+    fromRowId: number,
+    limit: number,
+    opts?: RecallFilter,
+    direction: "forward" | "back" = "forward",
+  ): ScannedRow[] {
     if (opts?.role !== undefined && !isLcmRole(opts.role)) return [];
-    const { sql, args } = messagePageSql(afterRowId, limit, opts ?? {}, this.whole);
+    const { sql, args } = messagePageSql(fromRowId, limit, opts ?? {}, direction, this.whole);
     const rows = this.db.prepare(sql).all(...args) as Array<{
       id: number;
       entry_id: string;
@@ -2220,15 +2251,17 @@ function grepCountSql(
 }
 
 function messagePageSql(
-  afterRowId: number,
+  fromRowId: number,
   limit: number,
   filter: RecallFilter,
+  direction: "forward" | "back",
   whole: WholeText,
 ): { sql: string; args: Array<string | number> } {
   const extra = recallPredicates(filter);
+  const [side, order] = direction === "back" ? ["<", "DESC"] : [">", "ASC"];
   return {
-    sql: `SELECT m.id, m.entry_id, m.role, ${whole("m.text")}, m.removed_at FROM messages m WHERE m.rowid > ?${extra.sql} ORDER BY m.rowid ASC LIMIT ?`,
-    args: [afterRowId, ...extra.args, limit],
+    sql: `SELECT m.id, m.entry_id, m.role, ${whole("m.text")}, m.removed_at FROM messages m WHERE m.rowid ${side} ?${extra.sql} ORDER BY m.rowid ${order} LIMIT ?`,
+    args: [fromRowId, ...extra.args, limit],
   };
 }
 

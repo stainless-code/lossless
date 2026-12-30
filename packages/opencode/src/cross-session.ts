@@ -34,7 +34,7 @@ export interface PastSearchDeps {
   readonly now?: () => number;
 }
 
-export type PastSearchStop = "stores" | "hits" | "deadline";
+export type PastSearchStop = "stores" | "hits" | "deadline" | "text";
 
 export interface PastSearchResult {
   readonly text: string;
@@ -76,58 +76,79 @@ export function searchPastSessions(
   let skipped = 0;
   let stoppedBy: PastSearchStop | undefined = all.length > refs.length ? "stores" : undefined;
 
-  for (const ref of refs) {
-    if (hits >= hitLimit) {
-      stoppedBy = "hits";
-      break;
-    }
-    if (now() > deadline) {
-      stoppedBy = "deadline";
-      break;
-    }
-    let store: LcmStore | undefined;
-    try {
-      store = new LcmStore(ref.path, { queryOnly: true });
-    } catch {
-      skipped++;
-      continue;
-    }
-    try {
-      const view = grepView(store, deps.redact, {
-        query,
-        limit: Math.min(CROSS_SESSION_PER_STORE_HITS, hitLimit - hits),
-        ...(opts.role === undefined ? {} : { role: opts.role }),
-        ...(opts.dateStart === undefined ? {} : { dateStart: opts.dateStart }),
-        ...(opts.dateEnd === undefined ? {} : { dateEnd: opts.dateEnd }),
-        ...(opts.toolName === undefined ? {} : { toolName: opts.toolName }),
-        expandTool: "lcm_expand",
-      });
-      if (!view.ok) {
-        // A query this store rejects was rejected by every store; report the
-        // view's own message rather than a fake "no matches".
-        return finish(view.text, {
-          hits: 0,
-          scanned,
-          skipped,
-          sessions: 0,
-          started,
+  const perStore = new Map<string, number>();
+  /** Search each session in one of the two places. Answers with the reason when the
+   * query itself is refused. */
+  const scan = (look: "index" | "text"): string | undefined => {
+    for (const ref of refs) {
+      const taken = perStore.get(ref.id) ?? 0;
+      const room = Math.min(CROSS_SESSION_PER_STORE_HITS - taken, hitLimit - hits);
+      if (hits >= hitLimit) {
+        stoppedBy = "hits";
+        break;
+      }
+      if (now() > deadline) {
+        stoppedBy = look === "index" ? "deadline" : "text";
+        break;
+      }
+      if (room <= 0) continue;
+      let store: LcmStore | undefined;
+      try {
+        store = new LcmStore(ref.path, { queryOnly: true });
+      } catch {
+        if (look === "index") skipped++;
+        continue;
+      }
+      try {
+        const view = grepView(store, deps.redact, {
+          query,
+          limit: room,
+          ...(opts.role === undefined ? {} : { role: opts.role }),
+          ...(opts.dateStart === undefined ? {} : { dateStart: opts.dateStart }),
+          ...(opts.dateEnd === undefined ? {} : { dateEnd: opts.dateEnd }),
+          ...(opts.toolName === undefined ? {} : { toolName: opts.toolName }),
           now,
-          stoppedBy,
+          look,
+          textDeadlineAt: deadline,
+          expandTool: "lcm_expand",
         });
+        if (!view.ok) {
+          // A query this store rejects was rejected by every store; report the
+          // view's own message rather than a fake "no matches".
+          return view.text;
+        }
+        if (look === "index") scanned++;
+        const found = view.text.split("\n").filter((line) => line.startsWith("["));
+        if (found.length > 0 && look === "text" && firstInText === undefined) {
+          firstInText = lines.length;
+        }
+        for (const line of found) lines.push(`[lcm:session ${ref.id}] ${line}`);
+        hits += found.length;
+        perStore.set(ref.id, taken + found.length);
+        if (found.length > 0) sessions.add(ref.id);
+        if (view.details.late === true) {
+          stoppedBy = "text";
+          break;
+        }
+      } catch {
+        if (look === "index") skipped++;
+      } finally {
+        store.close();
       }
-      scanned++;
-      for (const line of view.text.split("\n")) {
-        if (!line.startsWith("[")) continue;
-        if (hits >= hitLimit) break;
-        lines.push(`[lcm:session ${ref.id}] ${line}`);
-        hits++;
-        sessions.add(ref.id);
-      }
-    } catch {
-      skipped++;
-    } finally {
-      store.close();
     }
+    return undefined;
+  };
+  let firstInText: number | undefined;
+  // Read through a function, because the compiler does not see what `scan` sets.
+  const isLate = (): boolean => stoppedBy === "deadline";
+  const refused = scan("index");
+  if (refused !== undefined) {
+    return finish(refused, { hits: 0, scanned, skipped, sessions: 0, started, now, stoppedBy });
+  }
+  // The text is much to read, so what the index has comes first, of every session.
+  if (hits < hitLimit && !isLate()) scan("text");
+  if (firstInText !== undefined) {
+    lines.splice(firstInText, 0, "In the text itself, also inside longer words:");
   }
 
   if (hits >= hitLimit && stoppedBy === undefined) stoppedBy = "hits";
@@ -188,6 +209,8 @@ export function stopNote(stoppedBy: PastSearchStop | undefined): string | undefi
       return `Stopped at the ${CROSS_SESSION_HITS_LIMIT}-hit cap; narrow the query or read one session.`;
     case "deadline":
       return `Stopped at the ${CROSS_SESSION_DEADLINE_MS} ms deadline; narrow the query.`;
+    case "text":
+      return `Stopped at the ${CROSS_SESSION_DEADLINE_MS} ms deadline before the text of every session was read, so there can be more inside longer words.`;
     default:
       return undefined;
   }
