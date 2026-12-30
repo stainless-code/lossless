@@ -304,6 +304,22 @@ export class StaleStoreError extends Error {
   }
 }
 
+export interface SessionFileRecord {
+  path: string;
+  /** The folder's identity on its disk when the store was last opened. */
+  folder: string | undefined;
+}
+
+/** Tells a folder from another one at the same path, such as the empty mount
+ * point of a disk that is not mounted. */
+export function folderIdentity(path: string): string | undefined {
+  try {
+    return String(statSync(path, { bigint: true }).ino);
+  } catch {
+    return undefined;
+  }
+}
+
 /** The `runs` table on its own, because a run record is transient: when the shape
  * a store holds is not this one, the migration replaces the table rather than
  * trying to read rows the statements cannot name. */
@@ -377,6 +393,10 @@ CREATE TABLE IF NOT EXISTS model_state (
   context_window  INTEGER,
   window_source   TEXT,
   updated_at      INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS session_file (
+  path   TEXT PRIMARY KEY NOT NULL,
+  folder TEXT
 );
 CREATE VIRTUAL TABLE IF NOT EXISTS messages_fts USING fts5(
   text, entry_id UNINDEXED, content='messages', content_rowid='id'
@@ -1024,6 +1044,31 @@ export class LcmStore {
       dropped += n;
       if (n === 0) return dropped;
     }
+  }
+
+  /** Name the session file this store belongs to. The store's own name is a hash
+   * of it, which nothing can turn back into the path. */
+  recordSessionFile(path: string): void {
+    this.db
+      .prepare(
+        `INSERT INTO session_file (path, folder) VALUES (?, ?)
+           ON CONFLICT(path) DO UPDATE SET folder = excluded.folder`,
+      )
+      .run(path, folderIdentity(dirname(path)) ?? null);
+  }
+
+  /** The session file this store names, or undefined for a store that no version
+   * with this record has opened. */
+  sessionFile(): SessionFileRecord | undefined {
+    if (!tableColumns(this.db, "session_file").has("path")) return undefined;
+    const rows = this.db.prepare("SELECT path, folder FROM session_file").all() as Array<{
+      path: string;
+      folder: string | null;
+    }>;
+    const [row] = rows;
+    return row && rows.length === 1
+      ? { path: row.path, folder: row.folder ?? undefined }
+      : undefined;
   }
 
   hasEntry(entryId: string): boolean {

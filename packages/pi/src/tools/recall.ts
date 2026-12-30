@@ -1,5 +1,3 @@
-import { join } from "node:path";
-
 import type { AgentToolUpdateCallback, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import type { LcmStore } from "lossless-core";
 import type { Reader, Usage } from "lossless-core";
@@ -12,6 +10,8 @@ import {
   searchSessions,
   SESSION_HITS_LIMIT,
   sessionsForScope,
+  storePathOf,
+  type StoreFolders,
 } from "lossless-core";
 import {
   DEFAULT_RETRIEVAL_TOKENS,
@@ -146,7 +146,7 @@ export interface ToolResultShape {
 
 export interface SessionRoots {
   sessionsRoot: string;
-  storesDir: string;
+  storesDir: StoreFolders;
   cwd: string;
   excludeHash?: string;
 }
@@ -476,7 +476,7 @@ function openPastSession(
   const opened = openSessionStore({
     hash,
     sessionFile: "",
-    storePath: join(roots.storesDir, `${hash}.db`),
+    storePath: storePathOf(roots.storesDir, hash),
     cwd: roots.cwd,
     sessionId: "",
     when: 0,

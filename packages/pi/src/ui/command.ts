@@ -5,6 +5,7 @@ import {
   readFileSync,
   readdirSync,
   renameSync,
+  rmSync,
   unlinkSync,
   writeFileSync,
 } from "node:fs";
@@ -12,7 +13,7 @@ import { homedir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { lcmHomePath } from "lossless-core";
+import { lcmHomePath, lcmStoreDirs } from "lossless-core";
 import { LcmStore, SCHEMA_VERSION } from "lossless-core";
 import { exportTranscript } from "lossless-core";
 import { importTranscript, parseExport } from "lossless-core";
@@ -21,9 +22,11 @@ import { checkIntegrity, repairIntegrity } from "lossless-core";
 import { appendMetric } from "lossless-core";
 import {
   listDbFootprints,
-  retentionCandidates,
-  hashSessionPath,
-  SCRATCH_MAX_AGE_MS,
+  dbFootprint,
+  retentionPlan,
+  storeFate,
+  UnreadablePlace,
+  type RetentionPlan,
 } from "lossless-core";
 import { effectiveThresholds, mergeZone, type CommitState } from "lossless-core";
 import { describeSummarizerChain, resolveModels } from "lossless-core";
@@ -383,42 +386,33 @@ export function registerLcmCommand(
       if (sub === "gc") {
         const flags = (args ?? "").split(/\s+/).slice(1);
         const apply = flags.includes("--apply");
-        const sessionPathHashes = new Set<string>();
-        const sessionsRoot = lcmHomePath("sessions");
-        const walk = (d: string) => {
-          let entries: Array<{ name: string; isDirectory(): boolean }>;
-          try {
-            entries = readdirSync(d, { withFileTypes: true });
-          } catch {
-            return;
-          }
-          for (const e of entries) {
-            const p = join(d, e.name);
-            if (e.isDirectory()) walk(p);
-            else if (e.name.endsWith(".jsonl")) sessionPathHashes.add(hashSessionPath(p));
-          }
-        };
-        walk(sessionsRoot);
-        const candidates = retentionCandidates({
-          dir: lcmHomePath("lcm"),
-          liveDbPath: db,
-          sessionPathHashes,
-          now: Date.now(),
-          scratchMaxAgeMs: SCRATCH_MAX_AGE_MS,
-        });
+        const dirs = lcmStoreDirs();
+        let plan: RetentionPlan;
+        try {
+          plan = retentionPlan({ dirs, liveDbPath: db, now: Date.now() });
+        } catch (error) {
+          if (!(error instanceof UnreadablePlace)) throw error;
+          ctx.ui.notify(
+            `LCM gc stopped, nothing was deleted: ${error.message}. The sessions in there can still exist.`,
+            "warning",
+          );
+          return;
+        }
+        const candidates = plan.removable;
+        const kept =
+          plan.kept.size === 0
+            ? ""
+            : `\nKept, because it is not certain that the session is gone:\n${[...plan.kept].map(([why, count]) => `  ${count} ${count === 1 ? "store" : "stores"}: ${why}`).join("\n")}`;
         if (candidates.length === 0) {
-          ctx.ui.notify("LCM gc: nothing eligible (all session files still exist).", "info");
+          ctx.ui.notify(`LCM gc: nothing to remove.${kept}`, "info");
           return;
         }
         const summary = candidates
-          .map(
-            (c) =>
-              `  ${c.path.split("/").pop()}: ${(c.sizeBytes / 1024).toFixed(0)} KB (${c.reason})`,
-          )
+          .map((c) => `  ${c.name}: ${(c.sizeBytes / 1024).toFixed(0)} KB, ${c.why}`)
           .join("\n");
         if (!apply) {
           ctx.ui.notify(
-            `LCM gc dry-run: ${candidates.length} removable DB(s):\n${summary}\nRun \`/lcm gc --apply\` to export-then-delete (backups are never touched).`,
+            `LCM gc dry-run: ${candidates.length} removable DB(s):\n${summary}${kept}\nRun \`/lcm gc --apply\` to export-then-delete (backups are never touched).`,
             "info",
           );
           return;
@@ -434,6 +428,9 @@ export function registerLcmCommand(
         let exportStarted = false;
         for (const c of candidates) {
           try {
+            // A session can come back while the others are exported.
+            const now = dbFootprint(c.path);
+            if (!now || storeFate(now, Date.now()).kind !== "removable") continue;
             const candidateStore = new LcmStore(c.path);
             const part = exportTranscript(candidateStore).toJSONL();
             candidateStore.close();
@@ -445,10 +442,7 @@ export function registerLcmCommand(
               appendFileSync(exportTarget, `${part}\n`, "utf8");
             }
             unlinkSync(c.path);
-            try {
-              unlinkSync(`${c.path}-wal`);
-              unlinkSync(`${c.path}-shm`);
-            } catch {}
+            for (const rest of ["-wal", "-shm"]) rmSync(`${c.path}${rest}`, { force: true });
             removed++;
             appendMetric({
               event: "lcm",
@@ -481,12 +475,11 @@ export function registerLcmCommand(
 
       if (sub === "migrate") {
         const apply = (args ?? "").split(/\s+/).slice(1).includes("--apply");
-        const storeDir = lcmHomePath("lcm");
         const stale: Array<{ path: string; name: string; generation: number; sizeBytes: number }> =
           [];
         let current = 0;
         let broken = 0;
-        for (const fp of listDbFootprints(storeDir)) {
+        for (const fp of lcmStoreDirs().flatMap(listDbFootprints)) {
           if (fp.name.startsWith("scratch-")) continue;
           const generation = storeGeneration(fp.path);
           if (generation === undefined) broken++;
@@ -734,16 +727,11 @@ export function registerLcmCommand(
             configPath: lcmConfigPath(),
           }),
         ];
-        const dir = lcmHomePath("lcm");
-        const footprints = listDbFootprints(dir);
+        const footprints = lcmStoreDirs().flatMap(listDbFootprints);
         const totalBytes = footprints.reduce((n, f) => n + f.sizeBytes, 0);
-        const backupCount = (() => {
-          try {
-            return readdirSync(dir).filter((f) => f.includes(".backup-")).length;
-          } catch {
-            return 0;
-          }
-        })();
+        const backupCount = lcmStoreDirs()
+          .flatMap((dir) => (existsSync(dir) ? readdirSync(dir) : []))
+          .filter((name) => name.includes(".backup-")).length;
         lines.push(
           `store footprint: ${footprints.length} session DBs, ${(totalBytes / 1024 / 1024).toFixed(1)} MB total, ${backupCount} backup file(s) (never auto-deleted)`,
         );

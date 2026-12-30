@@ -8,7 +8,7 @@ import {
   type SessionEntry,
   sessionEntryToContextMessages,
 } from "@earendil-works/pi-coding-agent";
-import { lcmHomePath } from "lossless-core";
+import { lcmFilePath, lcmHomePath, lcmStoreDirs } from "lossless-core";
 import { LcmStore, normalizeRole } from "lossless-core";
 import {
   ingestEntries,
@@ -92,6 +92,7 @@ interface LearnedModel {
 
 let store: LcmStore | undefined;
 let sessionPath = "";
+let sessionFilePath: string | undefined;
 let config: LcmConfig = {};
 let commitState: CommitState | null = null;
 let clampNotified = false;
@@ -123,7 +124,7 @@ function sessionRoots(): SessionRoots | undefined {
   if (sessionPath === "") return undefined;
   return {
     sessionsRoot: lcmHomePath("sessions"),
-    storesDir: lcmHomePath("lcm"),
+    storesDir: lcmStoreDirs(),
     // Pi starts an extension in the session's working directory, and the header
     // of every session file records the same path, which is what the filter
     // compares against.
@@ -135,15 +136,18 @@ function sessionRoots(): SessionRoots | undefined {
 function lcmDataPath(sessionFile: string | undefined): string {
   if (sessionFile) {
     const h = createHash("sha256").update(sessionFile).digest("hex").slice(0, 16);
-    return lcmHomePath("lcm", `${h}.db`);
+    return lcmFilePath("lcm", `${h}.db`);
   }
   const h = createHash("sha256").update(`ephemeral:${process.cwd()}`).digest("hex").slice(0, 16);
-  return lcmHomePath("lcm", `scratch-${h}.db`);
+  return lcmFilePath("lcm", `scratch-${h}.db`);
 }
 
 function openStore(): LcmStore | undefined {
   if (sessionPath === "") return undefined;
-  store ??= new LcmStore(sessionPath);
+  if (!store) {
+    store = new LcmStore(sessionPath);
+    if (sessionFilePath !== undefined) store.recordSessionFile(sessionFilePath);
+  }
   return store;
 }
 
@@ -411,6 +415,7 @@ export default function (pi: ExtensionAPI) {
     resetSummarizerState();
     const sessionFile = ctx.sessionManager.getSessionFile() ?? undefined;
     sessionPath = lcmDataPath(sessionFile);
+    sessionFilePath = sessionFile;
     sessionTag = sessionPath.split("/").pop() ?? "";
     requestModelKey = piModelKey(ctx);
     lastEstimateSample = null;

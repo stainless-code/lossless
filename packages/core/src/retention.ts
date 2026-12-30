@@ -1,8 +1,13 @@
 import { createHash } from "node:crypto";
 import { readdirSync, statSync } from "node:fs";
-import { basename, join } from "node:path";
+import { basename, dirname, join } from "node:path";
+
+import { folderIdentity, LcmStore, type SessionFileRecord } from "./store.ts";
 
 export const SCRATCH_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
+/** A store used this recently is left alone. Pi writes a session's file only with
+ * its first answer, so the store of an open session can be there before it. */
+export const RECENT_USE_MS = 24 * 60 * 60 * 1000;
 
 export interface DbFootprint {
   path: string;
@@ -11,11 +16,30 @@ export interface DbFootprint {
   modifiedAt: number;
 }
 
-export interface GcCandidate {
-  path: string;
-  sizeBytes: number;
-  modifiedAt: number;
+export interface GcCandidate extends DbFootprint {
   reason: "session-gone" | "scratch-expired";
+  /** Why it can go, for the user. */
+  why: string;
+}
+
+/** `in-use` needs no word. A `kept` store is one nobody can be sure about. */
+export type StoreFate =
+  | { kind: "removable"; reason: GcCandidate["reason"]; why: string }
+  | { kind: "in-use" }
+  | { kind: "kept"; why: string };
+
+export interface RetentionPlan {
+  removable: GcCandidate[];
+  /** Why stores were kept in doubt, with how many each reason holds. */
+  kept: Map<string, number>;
+}
+
+/** A place that could not be read, which says nothing about what is in it. */
+export class UnreadablePlace extends Error {
+  constructor(path: string, error: unknown) {
+    super(`cannot read ${path} (${codeOf(error) ?? String(error)})`);
+    this.name = "UnreadablePlace";
+  }
 }
 
 export function hashSessionPath(sessionFilePath: string): string {
@@ -33,45 +57,102 @@ export function listDbFootprints(dir: string): DbFootprint[] {
   for (const name of entries) {
     if (!name.endsWith(".db")) continue;
     const path = join(dir, name);
-    try {
-      const st = statSync(path);
-      if (!st.isFile()) continue;
-      out.push({ path, name, sizeBytes: st.size, modifiedAt: st.mtimeMs });
-    } catch {}
+    const footprint = dbFootprint(path);
+    if (footprint) out.push(footprint);
   }
   return out.sort((a, b) => a.name.localeCompare(b.name));
 }
 
-export function retentionCandidates(opts: {
-  dir: string;
-  liveDbPath: string | undefined;
-  sessionPathHashes: ReadonlySet<string>;
-  now: number;
-  scratchMaxAgeMs: number;
-}): GcCandidate[] {
-  const candidates: GcCandidate[] = [];
-  for (const fp of listDbFootprints(opts.dir)) {
-    if (opts.liveDbPath && fp.path === opts.liveDbPath) continue;
-    if (fp.name.startsWith("scratch-")) {
-      if (opts.now - fp.modifiedAt > opts.scratchMaxAgeMs) {
-        candidates.push({
-          path: fp.path,
-          sizeBytes: fp.sizeBytes,
-          modifiedAt: fp.modifiedAt,
-          reason: "scratch-expired",
-        });
-      }
-      continue;
-    }
-    const hash = basename(fp.name, ".db");
-    if (!opts.sessionPathHashes.has(hash)) {
-      candidates.push({
-        path: fp.path,
-        sizeBytes: fp.sizeBytes,
-        modifiedAt: fp.modifiedAt,
-        reason: "session-gone",
-      });
-    }
+export function dbFootprint(path: string): DbFootprint | undefined {
+  try {
+    const { size, mtimeMs } = statSync(path);
+    if (!statSync(path).isFile()) return undefined;
+    // What a session writes stays in the log beside the store for a while.
+    const log = statSync(`${path}-wal`, { throwIfNoEntry: false })?.mtimeMs ?? 0;
+    return {
+      path,
+      name: basename(path),
+      sizeBytes: size,
+      modifiedAt: Math.max(mtimeMs, log),
+    };
+  } catch {
+    return undefined;
   }
-  return candidates;
+}
+
+/** Which stores can go. Only a store whose session is known to be gone can, and
+ * a place that cannot be read ends the search with `UnreadablePlace`. */
+export function retentionPlan(opts: {
+  dirs: readonly string[];
+  liveDbPath: string | undefined;
+  now: number;
+}): RetentionPlan {
+  const plan: RetentionPlan = { removable: [], kept: new Map() };
+  for (const footprint of opts.dirs.flatMap(listDbFootprints)) {
+    if (footprint.path === opts.liveDbPath) continue;
+    const fate = storeFate(footprint, opts.now);
+    if (fate.kind === "removable") plan.removable.push({ ...footprint, ...fate });
+    if (fate.kind === "kept") plan.kept.set(fate.why, (plan.kept.get(fate.why) ?? 0) + 1);
+  }
+  return plan;
+}
+
+export function storeFate(store: DbFootprint, now: number): StoreFate {
+  const age = now - store.modifiedAt;
+  if (store.name.startsWith("scratch-")) {
+    if (age <= SCRATCH_MAX_AGE_MS) return { kind: "in-use" };
+    const why = `a session without a file, not used for ${Math.floor(age / 86_400_000)} days`;
+    return { kind: "removable", reason: "scratch-expired", why };
+  }
+  const session = recordedSession(store.path);
+  if (session === undefined) {
+    return { kind: "kept", why: "does not name its session, because an older version wrote it" };
+  }
+  if (hashSessionPath(session.path) !== basename(store.name, ".db")) {
+    return { kind: "kept", why: "names the session of another store" };
+  }
+  if (entryExists(session.path)) return { kind: "in-use" };
+  const folder = dirname(session.path);
+  if (!entryExists(folder)) return { kind: "kept", why: `the folder ${folder} is missing` };
+  try {
+    if (readdirSync(folder).includes(basename(session.path))) return { kind: "in-use" };
+  } catch (error) {
+    throw new UnreadablePlace(folder, error);
+  }
+  if (session.folder === undefined || session.folder !== folderIdentity(folder)) {
+    return { kind: "kept", why: `${folder} is not the folder it was, a disk may be missing` };
+  }
+  if (age < RECENT_USE_MS) return { kind: "kept", why: "used in the last 24 hours" };
+  return {
+    kind: "removable",
+    reason: "session-gone",
+    why: `its session file is gone: ${session.path}`,
+  };
+}
+
+function recordedSession(path: string): SessionFileRecord | undefined {
+  let store: LcmStore | undefined;
+  try {
+    store = new LcmStore(path, { queryOnly: true });
+    return store.sessionFile();
+  } catch {
+    return undefined;
+  } finally {
+    store?.close();
+  }
+}
+
+/** False only when the place itself says that there is no such entry. */
+function entryExists(path: string): boolean {
+  try {
+    statSync(path);
+    return true;
+  } catch (error) {
+    if (codeOf(error) === "ENOENT" || codeOf(error) === "ENOTDIR") return false;
+    throw new UnreadablePlace(path, error);
+  }
+}
+
+function codeOf(error: unknown): string | undefined {
+  return (error as NodeJS.ErrnoException | undefined)?.code;
 }

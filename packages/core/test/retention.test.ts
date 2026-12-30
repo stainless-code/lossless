@@ -1,101 +1,195 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, mkdirSync, writeFileSync, utimesSync } from "node:fs";
+import {
+  chmodSync,
+  mkdirSync,
+  mkdtempSync,
+  renameSync,
+  rmSync,
+  symlinkSync,
+  utimesSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
-import { basename, join } from "node:path";
+import { basename, dirname, join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 
 import { test } from "vite-plus/test";
 
 import {
-  retentionCandidates,
-  listDbFootprints,
   hashSessionPath,
+  listDbFootprints,
+  RECENT_USE_MS,
+  retentionPlan,
   SCRATCH_MAX_AGE_MS,
+  UnreadablePlace,
 } from "../src/retention.ts";
+import { LcmStore } from "../src/store.ts";
 
 const NOW = 1_800_000_000_000;
 
-function seedDir(name: string): string {
-  const dir = join(mkdtempSync(join(tmpdir(), "lcm-retention-")), name);
-  mkdirSync(dir, { recursive: true });
-  return dir;
+interface Place {
+  root: string;
+  stores: string;
+  /** A session file in `folder`, and the store that an open session writes for it. */
+  session: (folder: string, name: string) => { file: string; store: string };
+  plan: (liveDbPath?: string) => { removable: string[]; kept: Array<[string, number]> };
 }
 
-test("retention: session-gone DBs are candidates, live-mapped DBs are not", () => {
-  const dir = seedDir("a");
-  writeFileSync(join(dir, "aaaaaaaaaaaaaaaa.db"), "x");
-  writeFileSync(join(dir, "bbbbbbbbbbbbbbbb.db"), "xx");
-  writeFileSync(join(dir, "cccccccccccccccc.db"), "xxx");
-  const liveHash = hashSessionPath("/home/user/project/session.jsonl");
-  writeFileSync(join(dir, `${liveHash}.db`), "y");
-  const cands = retentionCandidates({
-    dir,
-    liveDbPath: undefined,
-    sessionPathHashes: new Set([liveHash]),
-    now: NOW,
-    scratchMaxAgeMs: SCRATCH_MAX_AGE_MS,
-  });
-  const names = cands.map((c) => basename(c.path)).sort();
-  assert.deepEqual(names, ["aaaaaaaaaaaaaaaa.db", "bbbbbbbbbbbbbbbb.db", "cccccccccccccccc.db"]);
-  assert.equal(
-    cands.every((c) => c.reason === "session-gone"),
-    true,
-  );
-  assert.ok(!names.includes(`${liveHash}.db`));
+function age(path: string, ms: number): void {
+  const at = new Date(NOW - ms);
+  utimesSync(path, at, at);
+}
+
+function place(): Place {
+  const root = mkdtempSync(join(tmpdir(), "lcm-retention-"));
+  const stores = join(root, "lcm");
+  mkdirSync(stores);
+  return {
+    root,
+    stores,
+    session: (folder, name) => {
+      const file = join(root, folder, name);
+      mkdirSync(dirname(file), { recursive: true });
+      writeFileSync(file, "{}\n");
+      const path = join(stores, `${hashSessionPath(file)}.db`);
+      const store = new LcmStore(path);
+      store.recordSessionFile(file);
+      store.close();
+      age(path, 2 * RECENT_USE_MS);
+      return { file, store: basename(path) };
+    },
+    plan: (liveDbPath) => {
+      const { removable, kept } = retentionPlan({ dirs: [stores], liveDbPath, now: NOW });
+      return { removable: removable.map((c) => c.name), kept: [...kept] };
+    },
+  };
+}
+
+test("retention: a store goes only when its session file is gone from a folder that is there", () => {
+  const { root, session, plan, stores } = place();
+  const alive = session("sessions/a", "alive.jsonl");
+  const elsewhere = session("work/of/mine", "elsewhere.jsonl");
+  const gone = session("sessions/a", "gone.jsonl");
+  assert.deepEqual(plan(), { removable: [], kept: [] });
+  rmSync(gone.file);
+  assert.deepEqual(plan(), { removable: [gone.store], kept: [] });
+  const [candidate] = retentionPlan({ dirs: [stores], liveDbPath: undefined, now: NOW }).removable;
+  assert.equal(candidate?.why, `its session file is gone: ${gone.file}`);
+  assert.deepEqual(plan(join(stores, gone.store)), { removable: [], kept: [] }, "the live one");
+  assert.ok(alive.store !== elsewhere.store);
+  rmSync(root, { recursive: true });
 });
 
-test("retention: scratch DBs expire only after the age limit", () => {
-  const dir = seedDir("b");
-  const fresh = join(dir, "scratch-abc.db");
-  const old = join(dir, "scratch-def.db");
-  writeFileSync(fresh, "x");
-  writeFileSync(old, "x");
-  utimesSync(fresh, new Date(NOW - 1000), new Date(NOW - 1000));
-  utimesSync(
-    old,
-    new Date(NOW - SCRATCH_MAX_AGE_MS - 60_000),
-    new Date(NOW - SCRATCH_MAX_AGE_MS - 60_000),
-  );
-  const cands = retentionCandidates({
-    dir,
-    liveDbPath: undefined,
-    sessionPathHashes: new Set(),
-    now: NOW,
-    scratchMaxAgeMs: SCRATCH_MAX_AGE_MS,
-  });
-  assert.deepEqual(
-    cands.map((c) => c.path.split("/").pop()),
-    ["scratch-def.db"],
-  );
-  assert.equal(cands[0]!.reason, "scratch-expired");
+test("retention: a folder that is missing or another one keeps its stores", () => {
+  const { root, session, plan } = place();
+  session("disk", "one.jsonl");
+  session("disk", "two.jsonl");
+  const disk = join(root, "disk");
+  renameSync(disk, join(root, "away"));
+  assert.deepEqual(plan(), { removable: [], kept: [[`the folder ${disk} is missing`, 2]] });
+  // The mount point of a disk that is not there: an empty folder of the same name.
+  mkdirSync(disk);
+  const why = `${disk} is not the folder it was, a disk may be missing`;
+  assert.deepEqual(plan(), { removable: [], kept: [[why, 2]] });
+  rmSync(disk, { recursive: true });
+  renameSync(join(root, "away"), disk);
+  assert.deepEqual(plan(), { removable: [], kept: [] });
+  // A link to nowhere is still an entry: what it points to can come back.
+  rmSync(join(disk, "one.jsonl"));
+  symlinkSync(join(root, "not-mounted", "one.jsonl"), join(disk, "one.jsonl"));
+  assert.deepEqual(plan(), { removable: [], kept: [] });
+  rmSync(root, { recursive: true });
 });
 
-test("retention: the live session's DB is never a candidate", () => {
-  const dir = seedDir("c");
-  const livePath = join(dir, "aaaaaaaaaaaaaaaa.db");
-  writeFileSync(livePath, "x");
-  writeFileSync(join(dir, "bbbbbbbbbbbbbbbb.db"), "xx");
-  const cands = retentionCandidates({
-    dir,
-    liveDbPath: livePath,
-    sessionPathHashes: new Set(),
-    now: NOW,
-    scratchMaxAgeMs: SCRATCH_MAX_AGE_MS,
+test.skipIf(process.getuid?.() === 0)(
+  "retention: a folder that cannot be read stops it all",
+  () => {
+    const { root, session, plan } = place();
+    const gone = session("readable", "gone.jsonl");
+    const hidden = session("locked/project", "hidden.jsonl");
+    rmSync(gone.file);
+    assert.deepEqual(plan().removable, [gone.store]);
+    const stops = (folder: string, mode: number) => {
+      chmodSync(folder, mode);
+      try {
+        assert.throws(
+          () => plan(),
+          (error) =>
+            error instanceof UnreadablePlace &&
+            /cannot read .*locked.* \(EACCES\)/.test(error.message),
+        );
+      } finally {
+        chmodSync(folder, 0o700);
+      }
+    };
+    stops(join(root, "locked"), 0);
+    stops(join(root, "locked", "project"), 0);
+    // A folder that answers for a name, but does not list what it holds.
+    rmSync(hidden.file);
+    stops(join(root, "locked", "project"), 0o300);
+    rmSync(root, { recursive: true });
+  },
+);
+
+test("retention: a store that does not name its session is kept", () => {
+  const { root, stores, session, plan } = place();
+  const old = join(stores, "aaaaaaaaaaaaaaaa.db");
+  new LcmStore(old).close();
+  const before = join(stores, "bbbbbbbbbbbbbbbb.db");
+  new LcmStore(before).close();
+  const raw = new DatabaseSync(before);
+  raw.exec("DROP TABLE session_file; PRAGMA user_version = 1");
+  raw.close();
+  writeFileSync(join(stores, "cccccccccccccccc.db"), "not a database");
+  const copied = session("sessions", "copied.jsonl");
+  renameSync(join(stores, copied.store), join(stores, "dddddddddddddddd.db"));
+  rmSync(copied.file);
+  for (const name of ["aaaaaaaaaaaaaaaa", "bbbbbbbbbbbbbbbb", "cccccccccccccccc"]) {
+    age(join(stores, `${name}.db`), 9 * RECENT_USE_MS);
+  }
+  assert.deepEqual(plan(), {
+    removable: [],
+    kept: [
+      ["does not name its session, because an older version wrote it", 3],
+      ["names the session of another store", 1],
+    ],
   });
-  assert.deepEqual(
-    cands.map((c) => [basename(c.path), c.reason]),
-    [["bbbbbbbbbbbbbbbb.db", "session-gone"]],
-  );
+  rmSync(root, { recursive: true });
+});
+
+test("retention: a store used in the last day is kept, also when only its log is new", () => {
+  const { root, stores, session, plan } = place();
+  const { file, store } = session("sessions", "not-written-yet.jsonl");
+  rmSync(file);
+  age(join(stores, store), RECENT_USE_MS / 2);
+  const kept = { removable: [], kept: [["used in the last 24 hours", 1]] };
+  assert.deepEqual(plan(), kept);
+  age(join(stores, store), 2 * RECENT_USE_MS);
+  assert.deepEqual(plan().removable, [store]);
+  const open = new LcmStore(join(stores, store));
+  open.insertMessage({ entryId: "e1", role: "user", text: "x", tokens: 1, timestamp: 0 });
+  age(join(stores, store), 2 * RECENT_USE_MS);
+  age(join(stores, `${store}-wal`), 1_000);
+  assert.deepEqual(plan(), kept);
+  open.close();
+  rmSync(root, { recursive: true });
+});
+
+test("retention: scratch stores expire only after the age limit", () => {
+  const { root, stores, plan } = place();
+  for (const [name, ms] of [
+    ["scratch-abc.db", 1_000],
+    ["scratch-def.db", SCRATCH_MAX_AGE_MS + 60_000],
+  ] as const) {
+    writeFileSync(join(stores, name), "x");
+    age(join(stores, name), ms);
+  }
+  assert.deepEqual(plan(), { removable: ["scratch-def.db"], kept: [] });
+  rmSync(root, { recursive: true });
+});
+
+test("retention: an absent directory lists nothing", () => {
   const absent = join(tmpdir(), "lcm-does-not-exist-xyz");
-  assert.deepEqual(
-    retentionCandidates({
-      dir: absent,
-      liveDbPath: undefined,
-      sessionPathHashes: new Set(),
-      now: NOW,
-      scratchMaxAgeMs: SCRATCH_MAX_AGE_MS,
-    }),
-    [],
-  );
   assert.deepEqual(listDbFootprints(absent), []);
 });
 

@@ -1,12 +1,14 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import {
+  chmodSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
   readdirSync,
   statSync,
+  utimesSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -73,6 +75,19 @@ function makeStoreWithMessage(path: string, entryId: string, text: string): LcmS
   const s = new LcmStore(path);
   s.insertMessage({ entryId, role: "user", text, tokens: 10, timestamp: Date.now() });
   return s;
+}
+
+/** The store of a session that was deleted a while ago. */
+function goneSession(env: Env, name: string, text: string): string {
+  mkdirSync(env.sessionsDir, { recursive: true });
+  const file = join(env.sessionsDir, name);
+  const path = join(env.lcmDir, `${hashPath(file)}.db`);
+  const store = makeStoreWithMessage(path, name, text);
+  store.recordSessionFile(file);
+  store.close();
+  const lastUse = new Date(Date.now() - 3 * 86_400_000);
+  utimesSync(path, lastUse, lastUse);
+  return path;
 }
 
 function seedTruncatedSummary(store: LcmStore, entryId: string, text: string): void {
@@ -248,14 +263,20 @@ test("command: migrate dry-runs the stale stores, and --apply upgrades them", as
 test("command: gc dry-run lists candidates without deleting", async () => {
   const { env, handler, notifications } = bootstrap();
   try {
-    const gonePath = join(env.sessionsDir, "sess-gone.jsonl");
-    const goneDb = join(env.lcmDir, `${hashPath(gonePath)}.db`);
-    const gone = makeStoreWithMessage(goneDb, "g1", "orphan history line");
-    gone.close();
+    const goneDb = goneSession(env, "sess-gone.jsonl", "orphan history line");
+    makeStoreWithMessage(join(env.lcmDir, "1111-old.db"), "o1", "from an older version").close();
 
     await handler("gc");
 
-    assert.ok(notifications.some((n) => n.includes("1 removable DB(s)")));
+    const said = notifications.join("\n");
+    assert.match(said, /1 removable DB\(s\)/);
+    assert.ok(
+      said.includes(`KB, its session file is gone: ${join(env.sessionsDir, "sess-gone.jsonl")}`),
+    );
+    assert.match(
+      said,
+      /^ {2}1 store: does not name its session, because an older version wrote it$/m,
+    );
     assert.ok(existsSync(goneDb), "dry run leaves the candidate in place");
   } finally {
     env.restore();
@@ -265,12 +286,8 @@ test("command: gc dry-run lists candidates without deleting", async () => {
 test("command: gc --apply exports transcripts before deleting", async () => {
   const { env, liveStore, handler, notifications } = bootstrap();
   try {
-    const goneDb = join(env.lcmDir, "1111-gone.db");
-    const goneStore = makeStoreWithMessage(goneDb, "g1", "ordinary history entry one");
-    goneStore.close();
-    const goneDb2 = join(env.lcmDir, "2222-gone.db");
-    const goneStore2 = makeStoreWithMessage(goneDb2, "g2", "ordinary history entry two");
-    goneStore2.close();
+    const goneDb = goneSession(env, "g1.jsonl", "ordinary history entry one");
+    const goneDb2 = goneSession(env, "g2.jsonl", "ordinary history entry two");
     const earlierExport = join(env.lcmDir, "lcm-export-gc-2026-01-01T00-00-00-000Z.jsonl");
     writeFileSync(earlierExport, "earlier run\n", "utf8");
 
@@ -307,14 +324,39 @@ test("command: gc --apply exports transcripts before deleting", async () => {
   }
 });
 
+test.skipIf(process.getuid?.() === 0)(
+  "command: gc --apply deletes nothing while a sessions folder cannot be read",
+  async () => {
+    const { env, liveStore, handler, notifications } = bootstrap();
+    try {
+      const goneDb = goneSession(env, "g1.jsonl", "a line");
+      chmodSync(env.sessionsDir, 0);
+      try {
+        await handler("gc --apply");
+      } finally {
+        chmodSync(env.sessionsDir, 0o700);
+      }
+      assert.match(notifications.join("\n"), /^LCM gc stopped, nothing was deleted: cannot read /);
+      assert.ok(existsSync(goneDb));
+      assert.deepEqual(
+        readdirSync(env.lcmDir).filter((f) => f.startsWith("lcm-export-gc-")),
+        [],
+      );
+      liveStore.close();
+    } finally {
+      env.restore();
+    }
+  },
+);
+
 test("command: gc --apply keeps prior candidates' transcripts when a later store fails to open", async () => {
   const { env, liveStore, handler, notifications } = bootstrap();
   try {
-    const goneDb = join(env.lcmDir, "1111-gone.db");
-    const goneStore = makeStoreWithMessage(goneDb, "g1", "survivor transcript line");
-    goneStore.close();
-    const garbageDb = join(env.lcmDir, "zzz-garbage.db");
+    const goneDb = goneSession(env, "g1.jsonl", "survivor transcript line");
+    const garbageDb = join(env.lcmDir, "scratch-garbage.db");
     writeFileSync(garbageDb, Buffer.from("this is not a sqlite database file at all"));
+    const lastUse = new Date(Date.now() - 40 * 86_400_000);
+    utimesSync(garbageDb, lastUse, lastUse);
 
     await handler("gc --apply");
 

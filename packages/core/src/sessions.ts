@@ -1,4 +1,12 @@
-import { closeSync, openSync, readdirSync, readSync, statSync, type Dirent } from "node:fs";
+import {
+  closeSync,
+  type Dirent,
+  existsSync,
+  openSync,
+  readdirSync,
+  readSync,
+  statSync,
+} from "node:fs";
 import { join } from "node:path";
 
 import { Type, type Static } from "typebox";
@@ -75,8 +83,17 @@ export function readSessionHeader(
   }
 }
 
-export function sessionStorePath(storesDir: string, sessionFile: string): string {
-  return join(storesDir, `${hashSessionPath(sessionFile)}.db`);
+/** One folder with stores, or several in the order they are looked at. */
+export type StoreFolders = string | readonly string[];
+
+export function sessionStorePath(folders: StoreFolders, sessionFile: string): string {
+  return storePathOf(folders, hashSessionPath(sessionFile));
+}
+
+/** The first folder that holds this store, or the first folder when none does. */
+export function storePathOf(folders: StoreFolders, hash: string): string {
+  const paths = [folders].flat().map((folder) => join(folder, `${hash}.db`));
+  return paths.find((path) => existsSync(path)) ?? paths[0] ?? `${hash}.db`;
 }
 
 function timestampOf(iso: string, fallback: number): number {
@@ -86,7 +103,7 @@ function timestampOf(iso: string, fallback: number): number {
 
 export function listSessions(opts: {
   sessionsRoot: string;
-  storesDir: string;
+  storesDir: StoreFolders;
   cwd?: string;
   limit?: number;
   /** How deep to walk. Pi nests one directory per project cwd, so 4 is slack. */
@@ -327,7 +344,7 @@ function skippedNote(skipped: Record<SessionSkip, number>): string {
 export function sessionsForScope(opts: {
   scope: "sessions" | "all_sessions";
   sessionsRoot: string;
-  storesDir: string;
+  storesDir: StoreFolders;
   cwd: string;
   excludeHash?: string;
   limit?: number;

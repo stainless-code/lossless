@@ -99,6 +99,14 @@ build's queries and is counted as `older-generation` rather than upgraded in
 place: `/lcm migrate` upgrades those stores, and a store becomes searchable
 without it as soon as its own session next runs.
 
+`/lcm gc` removes a store only when its session is known to be gone: the store
+names the session file, the folder around that file can be read and is still the
+same one, the file is not in it, and nobody used the store in the last 24 hours. It
+says for each store why it can go, and how many it kept in doubt. A folder that
+cannot be read stops the command, and nothing is deleted. A store that no session
+has opened since version 0.1.6 names no session, so it is always kept. Delete its
+file by hand if you do not need it.
+
 A store `/lcm gc` deletes stops being reachable by later searches: it is not only
 that session's index, it is a past session the cross-session scope can no longer
 read. The transcript export gc writes before deleting keeps the bytes, and
@@ -107,6 +115,10 @@ nothing re-indexes it. That export goes beside the stores it protects, next to
 stored bytes, secrets included.
 
 ## Config (`~/.pi/agent/lcm.json`)
+
+With `--agent-dir` or `PI_CODING_AGENT_DIR`, stores, metrics and `lcm.json` live in
+that folder instead of `~/.pi/agent`. Versions up to 0.1.6 always used the default
+folder: a file that is only there stays in use.
 
 ```json
 {
