@@ -71,9 +71,9 @@ async function play(says: readonly string[], lossless: boolean): Promise<Cost> {
   }
 }
 
-/** Rounded, because a pass can end one request earlier or later. */
+/** Three digits are enough to compare, and more would look like a promise. */
 const round = (value: number): string =>
-  Number(value.toPrecision(2)).toLocaleString("en-US");
+  Number(value.toPrecision(3)).toLocaleString("en-US");
 
 async function compare(says: readonly string[]): Promise<string> {
   const [alone, lossless] = await Promise.all([

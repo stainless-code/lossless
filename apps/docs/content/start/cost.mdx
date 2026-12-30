@@ -27,13 +27,13 @@ Both ran in Pi 1.12.0, once alone and once with `pi-lossless` 0.1.7. The context
 
 | 100 requests | Pi alone | Lossless |
 | --- | ---: | ---: |
-| Tokens sent, all requests | 5,300,000 | 5,100,000 |
-| Of these, fresh ones | 170,000 | 170,000 |
-| Largest request | 110,000 | 90,000 |
+| Tokens sent, all requests | 5,240,000 | 5,090,000 |
+| Of these, fresh ones | 169,000 | 171,000 |
+| Largest request | 111,000 | 91,000 |
 | Requests for summaries | 2 | 22 |
-| Tokens read for summaries | 89,000 | 69,000 |
+| Tokens read for summaries | 89,500 | 70,000 |
 
-If text from the cache costs a tenth, the input cost about 5% **less** with Lossless.
+If text from the cache costs a tenth, the input cost about 4% **less** with Lossless.
 
 ### Work with many tools
 
@@ -41,11 +41,11 @@ If text from the cache costs a tenth, the input cost about 5% **less** with Loss
 
 | 150 requests | Pi alone | Lossless |
 | --- | ---: | ---: |
-| Tokens sent, all requests | 9,000,000 | 8,500,000 |
-| Of these, fresh ones | 290,000 | 320,000 |
+| Tokens sent, all requests | 8,940,000 | 8,460,000 |
+| Of these, fresh ones | 289,000 | 317,000 |
 | Largest request | 110,000 | 110,000 |
 | Requests for summaries | 4 | 58 |
-| Tokens read for summaries | 55,000 | 250,000 |
+| Tokens read for summaries | 54,900 | 246,000 |
 
 Counted in the same way, the input cost about 14% **more** with Lossless. It writes a summary for every few files, where Pi writes one for many.
 
@@ -55,6 +55,7 @@ Counted in the same way, the input cost about 14% **more** with Lossless. It wri
 - Both sessions are made up, and tokens are counted as four characters each.
 - A stand-in took the place of a paid model, with short summaries.
 - How often the agent looks something up isn't in it, because nobody asked.
+- The stand-in always answers in the same order. With a real model, it also matters when a summary is ready: in an earlier run, the work with many tools needed 62 requests for summaries instead of 58.
 
 What you get isn't a smaller bill. It is that nothing you wrote is out of reach.
 
