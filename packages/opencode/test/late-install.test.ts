@@ -149,7 +149,11 @@ function readStore<T>(dir: string, read: (store: LcmStore) => T): T {
 }
 
 /** What the model is sent stands for the whole session, once and in order. */
-function expectWhole(dir: string, host: FakeHost, sent: readonly unknown[]): void {
+function expectWhole(
+  dir: string,
+  asked: readonly SessionMessageInfo[],
+  sent: readonly unknown[],
+): void {
   const head = JSON.stringify(sent[0]);
   const shown = [...head.matchAll(/\[lcm:summary #(\d+) /g)].map((match) => Number(match[1]));
   const covered = readStore(dir, (store) =>
@@ -158,8 +162,6 @@ function expectWhole(dir: string, host: FakeHost, sent: readonly unknown[]): voi
     ),
   );
   const kept = new Set(sent.map((message) => (message as { id?: string }).id));
-  // The answer to this request is in the history by now.
-  const asked = host.history.slice(0, -1);
   const replaced = asked.filter((message) => !kept.has(message.id));
   expect(shown.length).toBeGreaterThan(0);
   expect(covered).toEqual(rowIds(replaced));
@@ -177,13 +179,72 @@ describe("a plugin installed in a running session", () => {
           if (first === 0 && JSON.stringify(sent[0]).includes("[LCM session memory")) first = turn;
         }
         if (before > 0) expect(first).toBe(before);
-        expectWhole(dir, host, sent);
+        // The answer to the last request is in the history by now.
+        expectWhole(dir, host.history.slice(0, -1), sent);
         const listed = new Set(rowIds(host.history));
         const stored = readStore(dir, (store) => store.allMessages().map((m) => m.entryId));
         expect(stored.filter((id) => listed.has(id)).slice(0, -1)).toEqual(
           rowIds(host.history).slice(0, -1),
         );
       } finally {
+        await cleanup();
+      }
+    });
+  }
+
+  for (const other of ["no other pass", "passes of another process, one after the other"]) {
+    it(`loses no result of parallel tools, with ${other}`, async () => {
+      const { dir, host, cleanup } = await install(0);
+      let release = (): void => {};
+      try {
+        host.sessionHooks.prompt?.({ sessionID: SESSION, messageID: "u", prompt: { text: "go" } });
+        host.history.push({ id: "u", type: "user", text: "go" });
+        let replaced = 0;
+        for (let step = 0; step < 60; step++) {
+          const id = `m${step}`;
+          const calls = [0, 1].map((call) => ({
+            type: "tool",
+            id: `c${step}_${call}`,
+            name: "read",
+            state: {
+              status: "completed",
+              input: {},
+              content: [{ type: "text", text: `r${call} ${BODY}` }],
+            },
+          }));
+          // The last one finishes first, so its row comes before its sibling's.
+          for (const call of [...calls].reverse()) {
+            host.toolHooks["execute.after"]?.({
+              tool: "read",
+              sessionID: SESSION,
+              messageID: id,
+              id: call.id,
+              input: {},
+              status: "completed",
+              result: { content: call.state.content },
+            });
+          }
+          host.history.push({ id, type: "assistant", content: calls });
+          if (other !== "no other pass" && step < 45 && step % 5 === 4) {
+            const store = new LcmStore(join(dir, `${SESSION}.sqlite`));
+            const { token } = store.openRun();
+            release = () => {
+              store.abandonRun(token);
+              store.close();
+              release = () => {};
+            };
+          }
+          for (let i = 0; i < 2; i++) {
+            const sent = await request(host);
+            if (!JSON.stringify(sent[0]).includes("[LCM session memory")) continue;
+            replaced++;
+            expectWhole(dir, host.history, sent);
+          }
+          if (step % 5 === 3) release();
+        }
+        expect(replaced).toBeGreaterThan(10);
+      } finally {
+        release();
         await cleanup();
       }
     });

@@ -338,7 +338,7 @@ export async function setupOpencodeLossless(
                 throw new Error("this session has no model to summarize with");
               }
               const store = sidecars.for(sessionID);
-              const rowsOf = followHistory(store, mapped, (row) =>
+              const { rowsOf } = followHistory(store, mapped, (row) =>
                 record({ ts: Date.now(), session: sessionID, ...row }),
               );
               return runLosslessPass(
