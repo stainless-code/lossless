@@ -22,6 +22,11 @@ export interface ImportResult {
   messagesSkipped: number;
   summariesInserted: number;
   summariesSkipped: number;
+  /** Messages of the file that are marked as undone. */
+  undone?: number;
+  /** The file does not say which messages were undone, and neither does the host for
+   * all of them. So some can look as if nobody had undone them. */
+  marksMissing?: true;
   /** Set when the import was refused, with the text naming the reason. The
    * counters say what landed before it was: a refusal ahead of the summary loop
    * writes nothing, and one inside it names the rows that did land. */
@@ -76,12 +81,15 @@ export function parseExport(text: string): ParsedExport {
     }
     const rowType = raw["rowType"];
     if (rowType === "message") {
-      const { entryId, role, text: body, tokens, timestamp, payload } = raw;
+      const { entryId, role, text: body, tokens, timestamp, payload, removedAt } = raw;
       if (!str(entryId) || !str(role) || !str(body) || !num(tokens) || !num(timestamp)) {
         return { error: `${where} is a message row missing a field` };
       }
       if (payload !== undefined && !str(payload)) {
         return { error: `${where} has a payload that is not a string` };
+      }
+      if (removedAt !== undefined && removedAt !== null && !num(removedAt)) {
+        return { error: `${where} has a time of an undo that is not a number` };
       }
       rows.push({
         v: EXPORT_VERSION,
@@ -92,6 +100,7 @@ export function parseExport(text: string): ParsedExport {
         tokens,
         timestamp,
         ...(payload === undefined ? {} : { payload }),
+        ...(removedAt === undefined ? {} : { removedAt }),
       });
       continue;
     }
@@ -297,7 +306,51 @@ function fileDescriptor(f: ExportFileRow): FileDescriptor {
   };
 }
 
-export function importTranscript(store: LcmStore, rows: readonly ExportRow[]): ImportResult {
+/** What the host knows about a message of the file. It is "undone" only when the host
+ * proves that, since hiding a message that nobody took back is the worse mistake. */
+export type HostSays = "live" | "undone" | "unknown";
+
+/** Mark what was undone. The host knows best, since its history can have gone on after
+ * the export. For what it does not know, such as the messages of another session, the
+ * file counts, but only for rows that are new here. */
+function markUndoneRows(
+  store: LcmStore,
+  messages: readonly ExportMessageRow[],
+  isNew: (entryId: string) => boolean,
+  hostSays: (entryId: string) => HostSays,
+): Pick<ImportResult, "undone" | "marksMissing"> {
+  const live: string[] = [];
+  const undone = new Map<number, string[]>();
+  let isMissing = false;
+  for (const { entryId, removedAt } of messages) {
+    const says = hostSays(entryId);
+    if (says === "live") live.push(entryId);
+    else if (says === "undone" || (typeof removedAt === "number" && isNew(entryId))) {
+      const at = removedAt ?? Date.now();
+      undone.set(at, [...(undone.get(at) ?? []), entryId]);
+    } else if (removedAt === undefined && isNew(entryId)) isMissing = true;
+  }
+  store.setRemoved(live, null);
+  for (const [at, entryIds] of undone) store.setRemoved(entryIds, at);
+  return {
+    undone: [...undone.values()].reduce((sum, ids) => sum + ids.length, 0),
+    ...(isMissing ? { marksMissing: true } : {}),
+  };
+}
+
+/** What the answer of an import says about undone messages, in every host. */
+export function undoneNote({ undone = 0, marksMissing }: ImportResult): string {
+  const count = undone === 1 ? "1 message is" : `${undone} messages are`;
+  if (marksMissing !== true) return undone === 0 ? "" : ` ${count} marked as undone.`;
+  const known = undone === 0 ? "" : ` ${count} marked as undone, because this session shows it.`;
+  return ` The file does not say which messages were undone, because an older version wrote it.${known} Others can come back as if they had not been undone.`;
+}
+
+export function importTranscript(
+  store: LcmStore,
+  rows: readonly ExportRow[],
+  hostSays: (entryId: string) => HostSays = () => "unknown",
+): ImportResult {
   // A pass's rows are pending and invisible to every reader, and an import writes
   // committed rows. A parent imported now could name a pending row as its child,
   // which a reap or an abandon would then leave dangling, so refuse instead. The
@@ -327,13 +380,19 @@ export function importTranscript(store: LcmStore, rows: readonly ExportRow[]): I
   // checked text. Same-process writers cannot interleave this synchronous
   // function in any case.
   const prepared = store.transaction<
-    ImportResult | { ingested: IngestStats; idByEntry: Map<string, number> }
+    | ImportResult
+    | {
+        ingested: IngestStats;
+        idByEntry: Map<string, number>;
+        marks: ReturnType<typeof markUndoneRows>;
+      }
   >(() => {
     const clashProblem = existingEntryProblem(store, rows);
     if (clashProblem) return REFUSED(clashProblem);
 
     const exported = new Set(messages.map((m) => m.entryId));
-    const foreign = store.allMessages().filter((m) => !exported.has(m.entryId));
+    const before = store.allMessages();
+    const foreign = before.filter((m) => !exported.has(m.entryId));
     if (foreign.length > 0) {
       return REFUSED(
         `this store already holds ${foreign.length} message(s) the file does not name; import into an empty store instead`,
@@ -350,6 +409,9 @@ export function importTranscript(store: LcmStore, rows: readonly ExportRow[]): I
         ...(m.payload === undefined ? {} : { payload: m.payload }),
       })),
     );
+    // In the same transaction, so that no reader ever sees them without their marks.
+    const held = new Set(before.map((m) => m.entryId));
+    const marks = markUndoneRows(store, messages, (id) => !held.has(id), hostSays);
     const idByEntry = new Map(store.allMessages().map((m) => [m.entryId, m.id]));
     for (const f of rows) {
       if (f.rowType !== "file") continue;
@@ -359,10 +421,10 @@ export function importTranscript(store: LcmStore, rows: readonly ExportRow[]): I
         if (messageId !== undefined) store.linkMessageFile(messageId, f.fileId);
       }
     }
-    return { ingested, idByEntry };
+    return { ingested, idByEntry, marks };
   });
   if (!("ingested" in prepared)) return prepared;
-  const { ingested, idByEntry } = prepared;
+  const { ingested, idByEntry, marks } = prepared;
   const idByOrdinal = new Map<number, number>();
   let summariesInserted = 0;
   let summariesSkipped = 0;
@@ -409,5 +471,6 @@ export function importTranscript(store: LcmStore, rows: readonly ExportRow[]): I
     messagesSkipped: ingested.skipped,
     summariesInserted,
     summariesSkipped,
+    ...marks,
   };
 }

@@ -158,6 +158,48 @@ describe("lifecycle commands", () => {
     }
   });
 
+  it("marks undone messages on import, from the file and from the history", async () => {
+    const ids = ["m1", "m2", "m3", "m4", "m5"].map((id, i) =>
+      i % 2 === 0 ? `ses_back:prompt:${id}` : `ses_back:text:${id}:0`,
+    );
+    // The host has the first turn and the last prompt. The turn between was undone.
+    const h = harness({
+      history: (sessionID) =>
+        sessionID === "ses_back"
+          ? Promise.resolve(["m1", "m2", "m5"].map((id) => ({ id, type: "user" })))
+          : Promise.reject(new Error("no such session")),
+    });
+    const undone = (sessionID: string) =>
+      h.sidecars
+        .for(sessionID)
+        .allMessages()
+        .flatMap((m) => (m.removedAt === undefined ? [] : [m.entryId]));
+    try {
+      const store = h.sidecars.for(SESSION);
+      for (const [i, entryId] of ids.entries()) {
+        store.insertMessage({ entryId, role: "user", text: entryId, tokens: 1, timestamp: i });
+      }
+      store.setRemoved([ids[2]!, ids[3]!], 5);
+      const answer = await run(exportCommand, h, "/lossless-export");
+      const file = /-> (.+) \(mode 0600\)/.exec(answer)![1]!;
+      expect(await run(importCommand, h, `/lossless-import ${file}`, "ses_new")).toMatch(
+        /5 messages inserted.* 2 messages are marked as undone\.$/,
+      );
+      expect(undone("ses_new")).toEqual([ids[2], ids[3]]);
+
+      const old = join(h.dir, "old.jsonl");
+      writeFileSync(old, readFileSync(file, "utf8").replaceAll(/,"removedAt":(?:null|\d+)/g, ""));
+      const known = await run(importCommand, h, `/lossless-import ${old}`, "ses_back");
+      expect(known).toMatch(/skipped\. 2 messages are marked as undone\.$/);
+      expect(undone("ses_back")).toEqual([ids[2], ids[3]]);
+      const unknown = await run(importCommand, h, `/lossless-import ${old}`, "ses_newer");
+      expect(unknown).toContain("The file does not say which messages were undone");
+      expect(undone("ses_newer")).toEqual([]);
+    } finally {
+      h.sidecars.close();
+    }
+  });
+
   it("diagnoses with a redacted bundle and the model window", async () => {
     const h = harness({
       model: () => Promise.resolve({ providerID: "test", id: "model" }),

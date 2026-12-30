@@ -23,6 +23,7 @@ import {
   effectiveThresholds,
   exportTranscript,
   importTranscript,
+  undoneNote,
   mergeZone,
   modelKey,
   parseExport,
@@ -36,11 +37,12 @@ import {
   writeWholeFile,
 } from "lossless-core";
 
-import type { CommandDefinition, ModelRef } from "./host.ts";
+import type { CommandDefinition, ModelRef, SessionMessageInfo } from "./host.ts";
 import { readMetricRows } from "./metrics.ts";
 import { dumpSidecar } from "./sidecar-dump.ts";
 import type { SidecarRef, Sidecars } from "./sidecars.ts";
 import { summarizerConfig, type SummarizerOptions } from "./summarizer.ts";
+import { hostSaysOf } from "./undone.ts";
 
 export interface LifecycleOptions extends SummarizerOptions {
   readonly assembly: boolean;
@@ -73,6 +75,8 @@ export interface LifecycleDeps {
   readonly version: () => string;
   readonly host: () => string;
   readonly prompt: (sessionID: string, text: string) => Promise<unknown>;
+  /** The messages the host has for a session, since its last compaction. */
+  readonly history?: (sessionID: string) => Promise<readonly SessionMessageInfo[]>;
   readonly record: (row: Record<string, unknown>) => void;
   readonly heal: (request: HealRunRequest) => Promise<HealOutcome>;
   /** Whether the host still has a session, or is known to have had it. */
@@ -241,14 +245,23 @@ export function importCommand(deps: LifecycleDeps): CommandDefinition {
           await deps.prompt(input.sessionID, `LCM import refused: ${parsed.error}.`);
           return;
         }
-        const result = importTranscript(deps.sidecars.for(input.sessionID), parsed.rows);
+        const entryIds = parsed.rows.flatMap((row) =>
+          row.rowType === "message" ? [row.entryId] : [],
+        );
+        // Without the history the file alone counts, and the answer says what it lacks.
+        const history = (await deps.history?.(input.sessionID).catch(() => undefined)) ?? [];
+        const result = importTranscript(
+          deps.sidecars.for(input.sessionID),
+          parsed.rows,
+          hostSaysOf(input.sessionID, history, entryIds),
+        );
         if (result.refused !== undefined) {
           await deps.prompt(input.sessionID, `LCM import refused: ${result.refused}.`);
           return;
         }
         await deps.prompt(
           input.sessionID,
-          `LCM import: ${result.messagesInserted} messages inserted, ${result.messagesSkipped} skipped; ${result.summariesInserted} summaries inserted, ${result.summariesSkipped} skipped.`,
+          `LCM import: ${result.messagesInserted} messages inserted, ${result.messagesSkipped} skipped; ${result.summariesInserted} summaries inserted, ${result.summariesSkipped} skipped.${undoneNote(result)}`,
         );
       } catch (error) {
         await deps.prompt(
@@ -712,7 +725,7 @@ export function gcCommand(deps: LifecycleDeps): CommandDefinition {
       const exported =
         removed === 0
           ? ""
-          : ` Each one is exported to ${exportBase}-<session>.jsonl. \`/lossless-import <file>\` in a new session brings back its messages and summaries, but not the longer texts behind the summaries, their file lists or the marks on undone messages.`;
+          : ` Each one is exported to ${exportBase}-<session>.jsonl. \`/lossless-import <file>\` in a new session brings back its messages and summaries, but not the longer texts behind the summaries or their file lists.`;
       await deps.prompt(
         input.sessionID,
         `LCM gc: removed ${removed} of ${candidates.length} sidecar(s).${exported}${young === undefined ? "" : ` ${young}`}${recent.length === 0 ? "" : ` ${gcSkippedLine(recent)}`}${failed.length === 0 ? "" : `\nNot deleted, because something went wrong:\n${failed.join("\n")}`}${keptLines()}`,

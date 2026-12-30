@@ -7,7 +7,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 
 import type { SessionMessageInfo } from "../src/host.ts";
 import { setupOpencodeLossless } from "../src/plugin.ts";
-import { markUndone, restoreListed } from "../src/undone.ts";
+import { hostSaysOf, markUndone, restoreListed } from "../src/undone.ts";
 import { fakeHost, tick } from "./support/opencode-fake.ts";
 
 const SESSION = "ses_undo";
@@ -121,6 +121,31 @@ describe("undone messages", () => {
     expect(existsSync(join(dir, "ses_no_store.sqlite"))).toBe(false);
     store.close();
     await cleanup();
+  });
+
+  describe("in a file that is imported", () => {
+    const entry = (kind: string, id: string) =>
+      `${SESSION}:${kind}:${id}${kind === "text" ? ":0" : ""}`;
+    const FILE = [
+      ...["m1", "m2", "m3", "m4", "m5", "m6"].map((id, i) => entry(i % 2 ? "text" : "prompt", id)),
+      entry("prompt", "m7"),
+      "ses_other:text:m2:0",
+      "p_leafs",
+    ];
+    it("are the answers that the history lacks from its first message on, with their prompts", () => {
+      const answer = hostSaysOf(SESSION, history("m5", "m6"), FILE);
+      expect(FILE.slice(0, 4).map(answer)).toEqual(Array(4).fill("unknown"));
+      expect(answer(entry("prompt", "m7"))).toBe("unknown");
+      const undone = hostSaysOf(SESSION, history("m1", "m2"), FILE);
+      expect(FILE.slice(2, 7).map(undone)).toEqual([...Array(4).fill("undone"), "unknown"]);
+    });
+
+    it("are unknown without a history, and in another session", () => {
+      expect(new Set(FILE.map(hostSaysOf(SESSION, [], FILE)))).toEqual(new Set(["unknown"]));
+      expect(new Set(FILE.map(hostSaysOf("ses_new", history("m1"), FILE)))).toEqual(
+        new Set(["unknown"]),
+      );
+    });
   });
 
   /** A host whose sidecar and history a test can drive. */

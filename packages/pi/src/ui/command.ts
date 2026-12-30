@@ -15,7 +15,7 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { errorText, lcmHomePath, lcmStoreDirs } from "lossless-core";
 import { LcmStore, SCHEMA_VERSION } from "lossless-core";
 import { exportTranscript, writeWholeFile } from "lossless-core";
-import { importTranscript, parseExport } from "lossless-core";
+import { importTranscript, parseExport, undoneNote } from "lossless-core";
 import { buildReport, collectMetricsEvents, depthStats } from "lossless-core";
 import { checkIntegrity, repairIntegrity } from "lossless-core";
 import { appendMetric } from "lossless-core";
@@ -245,14 +245,18 @@ export function registerLcmCommand(
           ctx.ui.notify(`LCM import refused: ${parsed.error}.`, "warning");
           return;
         }
-        const result = importTranscript(store, parsed.rows);
+        const known = new Set(ctx.sessionManager.getEntries().map((entry) => entry.id));
+        const active = new Set(ctx.sessionManager.getBranch().map((entry) => entry.id));
+        const result = importTranscript(store, parsed.rows, (entryId) =>
+          active.has(entryId) ? "live" : known.has(entryId) ? "undone" : "unknown",
+        );
         appendMetric({ event: "lcm", kind: "import", db, ...result });
         const counted = (count: number, one: string, many: string) =>
           `${count} ${count === 1 ? one : many}`;
         ctx.ui.notify(
           result.refused
             ? `LCM import refused: ${result.refused}.`
-            : `LCM import: ${counted(result.messagesInserted, "message", "messages")} and ${counted(result.summariesInserted, "summary", "summaries")} restored; ${counted(result.messagesSkipped + result.summariesSkipped, "row", "rows")} already present.`,
+            : `LCM import: ${counted(result.messagesInserted, "message", "messages")} and ${counted(result.summariesInserted, "summary", "summaries")} restored; ${counted(result.messagesSkipped + result.summariesSkipped, "row", "rows")} already present.${undoneNote(result)}`,
           result.refused ? "warning" : "info",
         );
         return;
@@ -493,7 +497,7 @@ export function registerLcmCommand(
         const exported =
           removed === 0
             ? ""
-            : `\nEach one is exported to ${exportBase}-<store>.jsonl. \`/lcm import <file>\` in a new session brings back its messages and summaries, but not the longer texts behind the summaries, their file lists, the marks on removed messages, the token ratio and the session it belonged to.`;
+            : `\nEach one is exported to ${exportBase}-<store>.jsonl. \`/lcm import <file>\` in a new session brings back its messages and summaries, but not the longer texts behind the summaries, their file lists, the token ratio and the session it belonged to.`;
         ctx.ui.notify(
           `LCM gc: removed ${removed} of ${candidates.length} DB(s).${exported}${stayed.length === 0 ? "" : `\nNot deleted:\n${stayed.join("\n")}`}`,
           stayed.length === 0 ? "info" : "warning",

@@ -7,7 +7,7 @@
  * history can also wait in the host's queue, and hiding one that nobody took back
  * is worse than finding one that somebody did. */
 
-import type { LcmStore } from "lossless-core";
+import type { HostSays, LcmStore } from "lossless-core";
 
 import type { SessionMessageInfo } from "./host.ts";
 
@@ -53,6 +53,44 @@ export function restoreListed(
   );
 }
 
+/** What the history proves about messages of this session that a file brings back.
+ *
+ * OpenCode takes messages out of a session only when an undo takes effect. So an answer
+ * that is missing was undone, and the prompts in front of it too. That holds from the
+ * first message the history names: what is older can be missing because of a
+ * compaction. A prompt without an answer can still wait in the queue. */
+export function hostSaysOf(
+  sessionID: string,
+  history: readonly SessionMessageInfo[],
+  entryIds: readonly string[],
+): (entryId: string) => HostSays {
+  const present = new Set(history.map((message) => message.id));
+  const first = history[0]?.id;
+  const says = new Map<string, HostSays>();
+  let prompts: string[] = [];
+  for (const entryId of entryIds) {
+    const { kind, message } = partsOf(sessionID, entryId);
+    if (message === undefined) continue;
+    if (present.has(message)) {
+      says.set(entryId, "live");
+      prompts = [];
+    } else if (first === undefined || message < first) continue;
+    else if (kind === "prompt") prompts.push(entryId);
+    else {
+      for (const id of [...prompts, entryId]) says.set(id, "undone");
+      prompts = [];
+    }
+  }
+  return (entryId) => says.get(entryId) ?? "unknown";
+}
+
+function partsOf(sessionID: string, entryId: string) {
+  const isOurs = entryId.startsWith(`${sessionID}:`);
+  const [kind, id] = isOurs ? entryId.slice(sessionID.length + 1).split(":") : [];
+  const message = kind === "prompt" || kind === "text" || kind === "tool" ? id : undefined;
+  return { kind, message };
+}
+
 interface Row {
   entryId: string;
   removed: boolean;
@@ -65,9 +103,7 @@ interface Row {
 function rowsOf(store: LcmStore, sessionID: string, history: readonly SessionMessageInfo[]): Row[] {
   const present = new Set(history.map((message) => message.id));
   return store.entryMarks().map((row) => {
-    const isOurs = row.entryId.startsWith(`${sessionID}:`);
-    const [kind, id] = isOurs ? row.entryId.slice(sessionID.length + 1).split(":") : [];
-    const message = kind === "prompt" || kind === "text" || kind === "tool" ? id : undefined;
+    const { kind, message } = partsOf(sessionID, row.entryId);
     return { ...row, kind, message, listed: message !== undefined && present.has(message) };
   });
 }

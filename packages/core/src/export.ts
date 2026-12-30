@@ -19,6 +19,9 @@ export interface ExportMessageRow {
   tokens: number;
   timestamp: number;
   payload?: string;
+  /** When it was undone, or null if it was not. Files of 0.3.0 and older do not say,
+   * and those versions read a file that does. */
+  removedAt?: number | null;
 }
 
 /** A summary row. Provenance makes a summary usable: a leaf names the messages
@@ -76,6 +79,7 @@ export function exportTranscript(store: LcmStore): {
       tokens: m.tokens,
       timestamp: m.timestamp,
       ...(m.payload === undefined ? {} : { payload: m.payload }),
+      removedAt: m.removedAt ?? null,
     })),
     ...summaries.map((s, ordinal) => ({
       v: EXPORT_VERSION,
