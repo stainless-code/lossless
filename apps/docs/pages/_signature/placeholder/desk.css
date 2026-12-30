@@ -571,7 +571,7 @@
 }
 
 /* A phone: the strip is narrow and only shows that everything is there. */
-@media (max-width: 68rem) {
+@media (max-width: 77rem) {
   .desk {
     width: min(100%, 40rem);
     height: auto;

@@ -94,7 +94,7 @@ const topics = ["the port", "the refund rule", "the failing test"];
     display: flex;
     flex-direction: column;
     justify-content: flex-end;
-    min-height: max(100svh, 47rem);
+    min-height: max(100svh, 49rem);
     margin-top: -4rem;
     overflow: clip;
   }
@@ -106,6 +106,16 @@ const topics = ["the port", "the refund rule", "the failing test"];
     perspective: 130rem;
     perspective-origin: 50% 30%;
     translate: -46% 0;
+    /* As large as the words below and the sides leave room for. */
+    scale: clamp(
+      0.74,
+      min(
+        tan(atan2(max(100svh, 49rem) - 25.25rem, 31rem)),
+        tan(atan2(100vw, 86rem))
+      ),
+      1.25
+    );
+    transform-origin: top;
   }
 
   .row {
@@ -113,7 +123,7 @@ const topics = ["the port", "the refund rule", "the failing test"];
     display: grid;
     grid-template-columns: minmax(0, 1fr) 23rem;
     align-items: end;
-    gap: 2rem 4rem;
+    gap: 2rem 2.5rem;
     padding: 0 var(--edge) 2.25rem;
     pointer-events: none;
   }
@@ -229,18 +239,11 @@ const topics = ["the port", "the refund rule", "the failing test"];
     line-height: 1.4;
   }
 
-  @media (min-width: 105rem) and (min-height: 58rem) {
-    .object {
-      top: 5.5rem;
-      scale: 1.2;
-      transform-origin: top;
-    }
-  }
-
   /* The headline, the object, what came back, and then the rest. */
-  @media (max-width: 68rem) {
+  @media (max-width: 77rem) {
     .stage {
       display: grid;
+      grid-template-columns: minmax(0, 1fr);
       gap: 1rem;
       min-height: 0;
       padding: 4.75rem var(--gutter) 2rem;
@@ -251,6 +254,7 @@ const topics = ["the port", "the refund rule", "the failing test"];
       order: 2;
       perspective: 60rem;
       translate: none;
+      scale: none;
     }
 
     .row,
