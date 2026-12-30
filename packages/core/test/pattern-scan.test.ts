@@ -370,6 +370,8 @@ test("pattern: letters of any language, and an emoji as one character", () => {
     assert.deepEqual(all("(?=.)(?<=like .*)"), ["4:2"]);
     // Escapes that only the older reading takes.
     assert.deepEqual(all("foo\\-bar\\_baz"), ["5:1"]);
+    // Without the flag an emoji stays two characters, as it always was.
+    assert.deepEqual(all("(?=[\\s\\S])|foo\\-bar")[4], "4:11");
     assert.deepEqual(all("p{L}"), ["1:1"]);
     assert.deepEqual(all("\\\\p{L}\\-|foo"), ["5:1"], "an escaped backslash in front");
   }
