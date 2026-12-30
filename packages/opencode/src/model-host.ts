@@ -56,6 +56,11 @@ export function opencodeModelHost(
         (candidate) => candidate.providerID === requested.provider && candidate.id === id,
       );
       if (info === undefined) return undefined;
+      // The host refuses a variant it does not know, on every call. It takes
+      // `default` for every model, without listing it.
+      const variants = info.variants?.map((variant) => variant.id);
+      const known = named === undefined || named === "default" || variants?.includes(named);
+      if (variants && !known) return undefined;
       const running = current.providerID === info.providerID && current.id === info.id;
       const variant = named ?? (running ? current.variant : undefined);
       const ref = refOf({

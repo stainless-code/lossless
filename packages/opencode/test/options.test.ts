@@ -22,6 +22,7 @@ async function chat(options: Record<string, unknown>, turns = 20) {
     providerID: "test",
     id,
     limit: { context: 10_000 },
+    variants: [{ id: "low" }],
   }));
   let ready = false;
   const host = fakeHost(
@@ -110,6 +111,20 @@ describe("summarizer option", () => {
   it("passes on the variant after #", async () => {
     const { asked } = await chat({ summarizer: ["test/small#low"] });
     expect(asked[0]).toEqual({ providerID: "test", id: "small", variant: "low" });
+  });
+
+  it("says once that a variant does not exist, and uses the session model", async () => {
+    const { asked } = await chat({ summarizer: "test/small#nope" });
+    expect(new Set(asked.map((model) => model?.id))).toEqual(new Set(["large"]));
+    expect(warnings).toEqual([
+      "LCM: summarizer model not found: test/small#nope; using test/large",
+    ]);
+  });
+
+  it("takes the default variant, which no model lists", async () => {
+    const { asked } = await chat({ summarizer: "test/small#default" });
+    expect(asked[0]).toEqual({ providerID: "test", id: "small", variant: "default" });
+    expect(warnings).toEqual([]);
   });
 
   it("asks the session model by default", async () => {

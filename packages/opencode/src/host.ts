@@ -251,6 +251,7 @@ export interface ModelInfo {
   readonly id: string;
   readonly limit: { readonly context: number; readonly output?: number };
   readonly cost?: unknown;
+  readonly variants?: ReadonlyArray<{ readonly id: string }>;
 }
 
 /** The host's own text-only generation call. It selects the model and caps the
