@@ -296,6 +296,7 @@ function alignEntries(entries: readonly EntryMessages[]): AlignedEntry[] {
   }
   const out: AlignedEntry[] = [];
   for (const { sourceEntry: e, messages } of entries) {
+    const written = Date.parse(e.timestamp);
     for (const m of messages) {
       const payload = messagePayloadOf(m);
       const hint = m.role === "toolResult" ? paths.get(m.toolCallId) : undefined;
@@ -305,6 +306,7 @@ function alignEntries(entries: readonly EntryMessages[]): AlignedEntry[] {
         text: contextMessageText(m),
         ...(payload === undefined ? {} : { payload }),
         ...(hint === undefined ? {} : { fileHint: { path: hint } }),
+        ...(Number.isFinite(written) ? { timestamp: written } : {}),
       });
     }
   }
@@ -358,7 +360,7 @@ function toIngestible(e: AlignedEntry): IngestibleEntry {
     entryId: e.entryId,
     role: normalizeRole(e.role),
     text: e.text,
-    timestamp: Date.now(),
+    timestamp: e.timestamp ?? Date.now(),
     ...(e.payload === undefined ? {} : { payload: e.payload }),
     ...(e.fileHint === undefined ? {} : { fileHint: e.fileHint }),
     piCompaction: e.role === "compactionSummary",
@@ -446,6 +448,11 @@ export default function (pi: ExtensionAPI) {
       const stats = ingestEntries(opened, ingestible, {
         externalize: externalizePolicy(),
       });
+      opened.setTimestamps(
+        collected.flatMap(({ entryId, timestamp }) =>
+          timestamp === undefined ? [] : [{ entryId, timestamp }],
+        ),
+      );
       recordIngestStats(stats);
       recordPiCompactions(stats.piCompactions, ctx.getContextUsage?.());
     }

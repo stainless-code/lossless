@@ -7,7 +7,7 @@ import {
   readSync,
   statSync,
 } from "node:fs";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 
 import { Type, type Static } from "typebox";
 import { Compile } from "typebox/compile";
@@ -20,13 +20,9 @@ import { LcmStore, StaleStoreError, type GrepHit } from "./store.ts";
  * transcript and still bounds the read. */
 const HEADER_CHARS = 8_192;
 
-/** Most recent past sessions one scan considers. A cap, not a promise: the
- * deadline below is what bounds the work. */
+/** How many past sessions one search looks at, the newest ones. A cap, not a
+ * promise: the deadline below is what bounds the work. */
 export const SESSION_SCAN_LIMIT = 20;
-
-/** Session headers one listing reads before it picks the newest `SESSION_SCAN_LIMIT`.
- * A header is one small read, so a few hundred sessions cost one syscall each. */
-export const SESSION_HEADER_CAP = 200;
 
 /** Wall-clock budget for one cross-session search. A scan that runs out returns
  * what it found and says it was truncated. */
@@ -101,7 +97,7 @@ function timestampOf(iso: string, fallback: number): number {
   return Number.isFinite(parsed) ? parsed : fallback;
 }
 
-export function listSessions(opts: {
+export interface SessionListOptions {
   sessionsRoot: string;
   storesDir: StoreFolders;
   cwd?: string;
@@ -109,15 +105,24 @@ export function listSessions(opts: {
   /** How deep to walk. Pi nests one directory per project cwd, so 4 is slack. */
   maxDepth?: number;
   excludeHash?: string;
-}): SessionRef[] {
+  /** When to stop reading, for a folder with very many sessions. */
+  deadlineAt?: number;
+  now?: () => number;
+}
+
+export function listSessions(opts: SessionListOptions): SessionRef[] {
+  return readSessions(opts).refs;
+}
+
+/** The newest sessions, and how many files the time was too short for. */
+function readSessions(opts: SessionListOptions): { refs: SessionRef[]; unread: number } {
   const limit = Math.max(1, opts.limit ?? SESSION_SCAN_LIMIT);
-  const cap = Math.max(limit, SESSION_HEADER_CAP);
-  // Two phases: a cap applied during the walk would keep the first sessions the
-  // directory happened to list rather than the newest, so every candidate up to
-  // the header cap is collected and then sorted by header time.
-  const out: SessionRef[] = [];
+  const now = opts.now ?? Date.now;
+  // Every session is read before the newest are picked: a limit on the walk would
+  // keep the first ones a directory happens to list. A header is one small read.
+  const files: string[] = [];
   const walk = (dir: string, depth: number): void => {
-    if (out.length >= cap || depth > (opts.maxDepth ?? 4)) return;
+    if (depth > (opts.maxDepth ?? 4)) return;
     let entries: Dirent[] = [];
     try {
       entries = readdirSync(dir, { withFileTypes: true });
@@ -125,41 +130,51 @@ export function listSessions(opts: {
       return;
     }
     for (const entry of entries) {
-      if (out.length >= cap) return;
       const path = join(dir, entry.name);
-      if (entry.isDirectory()) {
-        walk(path, depth + 1);
-        continue;
-      }
-      if (!entry.name.endsWith(".jsonl")) continue;
-      const header = readSessionHeader(path);
-      if (!header) continue;
-      if (opts.cwd !== undefined && header.cwd !== opts.cwd) continue;
-      const hash = hashSessionPath(path);
-      if (opts.excludeHash !== undefined && hash === opts.excludeHash) continue;
-      const storePath = sessionStorePath(opts.storesDir, path);
-      try {
-        if (!statSync(storePath).isFile()) continue;
-      } catch {
-        continue;
-      }
-      let mtime = 0;
-      try {
-        mtime = statSync(path).mtimeMs;
-      } catch {}
-      out.push({
-        hash,
-        sessionFile: path,
-        storePath,
-        cwd: header.cwd,
-        sessionId: header.id,
-        when: timestampOf(header.timestamp, mtime),
-      });
-      if (out.length >= cap) return;
+      if (entry.isDirectory()) walk(path, depth + 1);
+      else if (entry.name.endsWith(".jsonl")) files.push(path);
     }
   };
   walk(opts.sessionsRoot, 0);
-  return out.sort((a, b) => b.when - a.when).slice(0, limit);
+  // Pi begins a name with the time, so what a short time leaves out is old.
+  files.sort((a, b) => descending(basename(a), basename(b)));
+  const refs: SessionRef[] = [];
+  let unread = 0;
+  for (const [index, path] of files.entries()) {
+    if (opts.deadlineAt !== undefined && now() > opts.deadlineAt) {
+      unread = files.length - index;
+      break;
+    }
+    const header = readSessionHeader(path);
+    if (!header) continue;
+    if (opts.cwd !== undefined && header.cwd !== opts.cwd) continue;
+    const hash = hashSessionPath(path);
+    if (opts.excludeHash !== undefined && hash === opts.excludeHash) continue;
+    const storePath = sessionStorePath(opts.storesDir, path);
+    try {
+      if (!statSync(storePath).isFile()) continue;
+    } catch {
+      continue;
+    }
+    let mtime = 0;
+    try {
+      mtime = statSync(path).mtimeMs;
+    } catch {}
+    refs.push({
+      hash,
+      sessionFile: path,
+      storePath,
+      cwd: header.cwd,
+      sessionId: header.id,
+      when: timestampOf(header.timestamp, mtime),
+    });
+  }
+  refs.sort((a, b) => b.when - a.when || descending(a.sessionFile, b.sessionFile));
+  return { refs: refs.slice(0, limit), unread };
+}
+
+function descending(a: string, b: string): number {
+  return a < b ? 1 : a > b ? -1 : 0;
 }
 
 /** The generation a store file carries, read without migrating it. `undefined`
@@ -229,6 +244,8 @@ export function searchSessions(
     limit?: number;
     deadlineMs?: number;
     perSession?: number;
+    /** Sessions that are not in `refs`, because listing them took too long. */
+    unread?: number;
     now?: () => number;
     role?: "user" | "assistant" | "toolResult" | "custom";
     dateStart?: number;
@@ -248,7 +265,7 @@ export function searchSessions(
     "older-generation": 0,
   };
   let scanned = 0;
-  let truncated = false;
+  let truncated = (opts?.unread ?? 0) > 0;
   for (const ref of refs) {
     if (hits.length >= limit) {
       truncated = true;
@@ -348,13 +365,15 @@ export function sessionsForScope(opts: {
   cwd: string;
   excludeHash?: string;
   limit?: number;
-}): SessionRef[] {
-  return listSessions({
+  deadlineAt?: number;
+}): { refs: SessionRef[]; unread: number } {
+  return readSessions({
     sessionsRoot: opts.sessionsRoot,
     storesDir: opts.storesDir,
     ...(opts.scope === "sessions" ? { cwd: opts.cwd } : {}),
     ...(opts.excludeHash === undefined ? {} : { excludeHash: opts.excludeHash }),
     ...(opts.limit === undefined ? {} : { limit: opts.limit }),
+    ...(opts.deadlineAt === undefined ? {} : { deadlineAt: opts.deadlineAt }),
   });
 }
 

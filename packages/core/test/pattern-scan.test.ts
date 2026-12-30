@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
 
 import { test } from "vite-plus/test";
 
@@ -123,7 +125,7 @@ test("pattern scan: the deadline stops the scan and keeps what it found", () => 
     offset: 0,
     limit: 20,
     perRowChars: PATTERN_ROW_CHARS,
-    deadlineAt: 9,
+    deadlineAt: 11,
     now: () => (clock += 2),
   });
   assert.equal(outcome.stopped, "deadline");
@@ -179,4 +181,70 @@ test("pattern scan: a pattern that matches the empty string is refused before an
   assert.equal(compilePattern("", false).ok, false);
   assert.equal(compilePattern("(unclosed", false).ok, false);
   assert.equal(compilePattern("abc", false).ok, true);
+});
+
+/** Doubles its work with every letter, and never matches. */
+const SLOW = "^(a+)+$";
+const VICTIM = `${"a".repeat(60)}!`;
+
+// Without a deadline inside of a match, these would not end at all.
+test("pattern scan: a pattern that would run for years ends at the deadline", () => {
+  const rows = [row(1, "aaa"), row(2, VICTIM), row(3, "aaa")];
+  const outcome = scanRows(rows, {
+    pattern: compiled(SLOW),
+    offset: 0,
+    limit: 20,
+    perRowChars: PATTERN_ROW_CHARS,
+    deadlineAt: Date.now() + 100,
+    now: Date.now,
+  });
+  assert.equal(outcome.stopped, "deadline");
+  assert.deepEqual(
+    outcome.hits.map((hit) => hit.row.entryId),
+    ["e1"],
+    "what came before it stands",
+  );
+  assert.equal(outcome.lastEntryId, "e2", "a caller can go on behind the slow row");
+});
+
+test("pattern scan: a process of its own finds the same, and is ended just as well", () => {
+  const long = `${"x".repeat(150)} hit`;
+  const rows = [row(1, "a hit, a hut, a hat"), row(2, "nothing"), row(3, long), row(4, "HIT hit")];
+  const scan = (source: string, list: ScannedRow[], ownProcess: boolean, offset = 0) =>
+    scanRows(list, {
+      pattern: compiled(source),
+      offset,
+      limit: 2,
+      perRowChars: 160,
+      deadlineAt: 1_000,
+      now: forever,
+      ownProcess,
+    });
+  for (const source of ["h.t", "h(i|u)t+", "^a+", "(?<=x )hit", "\\bhit$", "none.*"]) {
+    for (const offset of [0, 1, 3]) {
+      assert.deepEqual(scan(source, rows, true, offset), scan(source, rows, false, offset), source);
+    }
+  }
+  const cut = scan(SLOW, [row(1, "aaa"), row(2, VICTIM), row(3, "aaa")], true);
+  assert.equal(cut.stopped, "deadline");
+  assert.deepEqual([cut.hits.length, cut.rows, cut.lastEntryId], [1, 2, "e2"]);
+});
+
+const bun = spawnSync("bun", ["--version"], { encoding: "utf8" }).status === 0;
+test.skipIf(!bun)("pattern scan: Bun is stopped too, where its own limit does not work", () => {
+  const module = JSON.stringify(fileURLToPath(new URL("../src/pattern-scan.ts", import.meta.url)));
+  const script = `
+    const { compilePattern, scanRows } = await import(${module});
+    const row = (rowid, text) => ({ rowid, entryId: "e" + rowid, role: "user", text, removed: false });
+    const outcome = scanRows([row(1, "a b"), row(2, "a".repeat(50_000))], {
+      pattern: compilePattern(".*.*.*b", false).pattern, offset: 0, limit: 20,
+      perRowChars: 200_000, deadlineAt: Date.now() + 300, now: Date.now,
+    });
+    console.log(outcome.stopped, outcome.hits.length, outcome.lastEntryId);`;
+  const { stdout } = spawnSync("bun", ["-e", script], {
+    encoding: "utf8",
+    timeout: 60_000,
+    killSignal: "SIGKILL",
+  });
+  assert.equal(stdout.trim(), "deadline 1 e2");
 });

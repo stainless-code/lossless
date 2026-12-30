@@ -16,6 +16,8 @@ export interface AlignedEntry {
    * (`payloadOf`). Carried so ingest stores the same bytes at every call site. */
   payload?: string;
   fileHint?: { path: string };
+  /** When the message was written, in ms. */
+  timestamp?: number;
 }
 
 export const SYNTHETIC_MARKER = "[LCM session memory";

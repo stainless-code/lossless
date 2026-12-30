@@ -9,6 +9,7 @@ import {
   SEARCH_SCOPE_HELP,
   searchSessions,
   SESSION_HITS_LIMIT,
+  SESSION_SEARCH_DEADLINE_MS,
   sessionsForScope,
   storePathOf,
   type StoreFolders,
@@ -278,15 +279,20 @@ function searchPastSessions(
   if (params.query === undefined) {
     return textResult("LCM: pass a query to search past sessions.");
   }
-  const refs = sessionsForScope({
+  const started = Date.now();
+  const { refs, unread } = sessionsForScope({
     scope,
     sessionsRoot: roots.sessionsRoot,
     storesDir: roots.storesDir,
     cwd: roots.cwd,
     ...(roots.excludeHash === undefined ? {} : { excludeHash: roots.excludeHash }),
+    deadlineAt: started + SESSION_SEARCH_DEADLINE_MS / 2,
   });
   const result = searchSessions(refs, params.query, {
     limit: Math.min(params.limit ?? SESSION_HITS_LIMIT, SESSION_HITS_LIMIT),
+    unread,
+    // Reading the list of sessions is part of the search.
+    deadlineMs: SESSION_SEARCH_DEADLINE_MS - (Date.now() - started),
     ...(params.role === undefined ? {} : { role: params.role }),
     ...(params.date_start === undefined ? {} : { dateStart: params.date_start }),
     ...(params.date_end === undefined ? {} : { dateEnd: params.date_end }),

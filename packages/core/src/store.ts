@@ -1576,90 +1576,34 @@ export class LcmStore {
     return places;
   }
 
-  grep(
-    pattern: string,
-    opts?: {
-      limit?: number;
-      offset?: number;
-      withinMessageIds?: ReadonlySet<number>;
-      includeRemoved?: boolean;
-      role?: LcmRole;
-      dateStart?: number;
-      dateEnd?: number;
-    },
-  ): GrepHit[] {
-    const limit = opts?.limit ?? 20;
-    const offset = Math.max(0, opts?.offset ?? 0);
-    const scope = opts?.withinMessageIds;
+  grep(pattern: string, opts?: RecallFilter & { limit?: number; offset?: number }): GrepHit[] {
     if (opts?.role !== undefined && !isLcmRole(opts.role)) return [];
-    const want = limit + offset;
-    const { sql, args } = grepSql(
-      pattern,
-      opts?.includeRemoved === true,
-      opts?.role,
-      opts?.dateStart,
-      opts?.dateEnd,
-      scope ? Math.max(want, scope.size + want) : want,
-    );
-    const rows = this.db.prepare(sql).all(...args) as Array<{
+    const { sql, args } = grepSql(pattern, opts ?? {});
+    const rows = this.db
+      .prepare(sql)
+      .all(...args, opts?.limit ?? 20, Math.max(0, opts?.offset ?? 0)) as Array<{
       id: number;
       entry_id: string;
       role: string;
       text: string;
       removed_at: number | null;
     }>;
-    const hits: GrepHit[] = [];
-    let seen = 0;
-    for (const r of rows) {
-      if (scope && !scope.has(Number(r.id))) continue;
-      if (seen < offset) {
-        seen++;
-        continue;
-      }
-      if (hits.length >= limit) break;
-      seen++;
+    return rows.map((r) => {
       const leaf = this.stmts.coveringLeafOf.get(r.id, null) as { id: number } | undefined;
-      hits.push({
+      return {
         entryId: r.entry_id,
         role: normalizeRole(r.role),
         text: r.text,
         ...(r.removed_at == null ? {} : { removed: true }),
         coveringSummaryId: leaf ? Number(leaf.id) : undefined,
-      });
-    }
-    return hits;
+      };
+    });
   }
 
-  grepCount(
-    pattern: string,
-    opts?: {
-      withinMessageIds?: ReadonlySet<number>;
-      includeRemoved?: boolean;
-      role?: LcmRole;
-      dateStart?: number;
-      dateEnd?: number;
-    },
-  ): number | undefined {
-    const scope = opts?.withinMessageIds;
-    if (scope) {
-      return this.grep(pattern, {
-        limit: scope.size,
-        withinMessageIds: scope,
-        includeRemoved: opts?.includeRemoved === true,
-        ...(opts?.role === undefined ? {} : { role: opts.role }),
-        ...(opts?.dateStart === undefined ? {} : { dateStart: opts.dateStart }),
-        ...(opts?.dateEnd === undefined ? {} : { dateEnd: opts.dateEnd }),
-      }).length;
-    }
+  grepCount(pattern: string, opts?: RecallFilter): number | undefined {
     if (opts?.role !== undefined && !isLcmRole(opts.role)) return 0;
     try {
-      const { sql, args } = grepCountSql(
-        pattern,
-        opts?.includeRemoved === true,
-        opts?.role,
-        opts?.dateStart,
-        opts?.dateEnd,
-      );
+      const { sql, args } = grepCountSql(pattern, opts ?? {});
       const row = this.db.prepare(sql).get(...args) as { c: number } | undefined;
       if (!row) return undefined;
       return Number(row.c);
@@ -1668,28 +1612,9 @@ export class LcmStore {
     }
   }
 
-  messagePage(
-    afterRowId: number,
-    limit: number,
-    opts?: {
-      withinMessageIds?: ReadonlySet<number>;
-      includeRemoved?: boolean;
-      role?: LcmRole;
-      dateStart?: number;
-      dateEnd?: number;
-    },
-  ): ScannedRow[] {
+  messagePage(afterRowId: number, limit: number, opts?: RecallFilter): ScannedRow[] {
     if (opts?.role !== undefined && !isLcmRole(opts.role)) return [];
-    const scope = opts?.withinMessageIds;
-    const want = scope ? Math.max(limit, scope.size + limit) : limit;
-    const { sql, args } = messagePageSql(
-      afterRowId,
-      opts?.includeRemoved === true,
-      opts?.role,
-      opts?.dateStart,
-      opts?.dateEnd,
-      want,
-    );
+    const { sql, args } = messagePageSql(afterRowId, limit, opts ?? {});
     const rows = this.db.prepare(sql).all(...args) as Array<{
       id: number;
       entry_id: string;
@@ -1697,19 +1622,13 @@ export class LcmStore {
       text: string;
       removed_at: number | null;
     }>;
-    const out: ScannedRow[] = [];
-    for (const r of rows) {
-      if (scope && !scope.has(Number(r.id))) continue;
-      out.push({
-        rowid: Number(r.id),
-        entryId: r.entry_id,
-        role: r.role,
-        text: r.text,
-        removed: r.removed_at != null,
-      });
-      if (out.length >= limit) break;
-    }
-    return out;
+    return rows.map((r) => ({
+      rowid: Number(r.id),
+      entryId: r.entry_id,
+      role: r.role,
+      text: r.text,
+      removed: r.removed_at != null,
+    }));
   }
 
   coveringSummaryId(entryId: string): number | undefined {
@@ -1932,6 +1851,19 @@ export class LcmStore {
       .prepare("SELECT entry_id, removed_at IS NOT NULL AS removed FROM messages ORDER BY id")
       .all() as Array<{ entry_id: string; removed: number }>;
     return rows.map((row) => ({ entryId: String(row.entry_id), removed: row.removed === 1 }));
+  }
+
+  /** Correct the time of stored messages. Older versions gave a message the time at
+   * which it was stored. */
+  setTimestamps(entries: ReadonlyArray<{ entryId: string; timestamp: number }>): number {
+    const result = this.db
+      .prepare(
+        `UPDATE messages SET timestamp = e.at
+           FROM (SELECT value ->> 0 AS id, value ->> 1 AS at FROM json_each(?)) e
+          WHERE messages.entry_id = e.id AND messages.timestamp <> e.at`,
+      )
+      .run(JSON.stringify(entries.map((entry) => [entry.entryId, entry.timestamp])));
+    return Number(result.changes);
   }
 
   removedMessageCount(): number {
@@ -2199,95 +2131,72 @@ function isLcmRole(value: unknown): value is LcmRole {
   return value === "user" || value === "assistant" || value === "toolResult" || value === "custom";
 }
 
-/** Empty means no filter; the FTS `MATCH` stays the rank and access path either way. */
-function recallPredicates(
-  role: LcmRole | undefined,
-  dateStart: number | undefined,
-  dateEnd: number | undefined,
-): { sql: string; args: Array<string | number> } {
-  const parts: string[] = [];
-  const args: Array<string | number> = [];
-  if (role !== undefined) {
-    parts.push("m.role = ?");
-    args.push(role);
-  }
-  if (dateStart !== undefined) {
-    parts.push("m.timestamp >= ?");
-    args.push(dateStart);
-  }
-  if (dateEnd !== undefined) {
-    parts.push("m.timestamp <= ?");
-    args.push(dateEnd);
-  }
-  return { sql: parts.length === 0 ? "" : ` AND ${parts.join(" AND ")}`, args };
+/** What a search is limited to. It belongs into the query: a filter that runs
+ * after a LIMIT sees only the first rows. */
+export interface RecallFilter {
+  withinMessageIds?: ReadonlySet<number>;
+  includeRemoved?: boolean;
+  role?: LcmRole;
+  dateStart?: number;
+  dateEnd?: number;
 }
 
+function recallPredicates(filter: RecallFilter): { sql: string; args: Array<string | number> } {
+  const parts: string[] = [];
+  const args: Array<string | number> = [];
+  if (filter.includeRemoved !== true) parts.push("m.removed_at IS NULL");
+  if (filter.withinMessageIds !== undefined) {
+    parts.push("m.id IN (SELECT value FROM json_each(?))");
+    args.push(JSON.stringify([...filter.withinMessageIds]));
+  }
+  if (filter.role !== undefined) {
+    parts.push("m.role = ?");
+    args.push(filter.role);
+  }
+  if (filter.dateStart !== undefined) {
+    parts.push("m.timestamp >= ?");
+    args.push(filter.dateStart);
+  }
+  if (filter.dateEnd !== undefined) {
+    parts.push("m.timestamp <= ?");
+    args.push(filter.dateEnd);
+  }
+  return { sql: parts.map((part) => ` AND ${part}`).join(""), args };
+}
+
+const MATCHING_ROWS =
+  "FROM messages_fts f JOIN messages m ON m.id = f.rowid WHERE messages_fts MATCH ?";
+
+/** Takes the limit and the offset after its own arguments. */
 function grepSql(
   pattern: string,
-  includeRemoved: boolean,
-  role: LcmRole | undefined,
-  dateStart: number | undefined,
-  dateEnd: number | undefined,
-  limit: number,
+  filter: RecallFilter,
 ): { sql: string; args: Array<string | number> } {
-  const extra = recallPredicates(role, dateStart, dateEnd);
+  const extra = recallPredicates(filter);
   return {
-    sql:
-      `SELECT m.id, m.entry_id, m.role, m.text, m.removed_at` +
-      ` FROM messages_fts f JOIN messages m ON m.id = f.rowid` +
-      ` WHERE messages_fts MATCH ?` +
-      ` AND (? = 1 OR m.removed_at IS NULL)` +
-      `${extra.sql} ORDER BY rank LIMIT ?`,
-    args: [pattern, includeRemoved ? 1 : 0, ...extra.args, limit],
+    // The row breaks a tie, so that pages neither repeat a hit nor skip one.
+    sql: `SELECT m.id, m.entry_id, m.role, m.text, m.removed_at ${MATCHING_ROWS}${extra.sql} ORDER BY rank, m.id LIMIT ? OFFSET ?`,
+    args: [pattern, ...extra.args],
   };
 }
 
 function grepCountSql(
   pattern: string,
-  includeRemoved: boolean,
-  role: LcmRole | undefined,
-  dateStart: number | undefined,
-  dateEnd: number | undefined,
+  filter: RecallFilter,
 ): { sql: string; args: Array<string | number> } {
-  const extra = recallPredicates(role, dateStart, dateEnd);
-  return {
-    sql:
-      `SELECT COUNT(*) c FROM messages_fts f JOIN messages m ON m.id = f.rowid` +
-      ` WHERE messages_fts MATCH ?` +
-      ` AND (? = 1 OR m.removed_at IS NULL)` +
-      `${extra.sql}`,
-    args: [pattern, includeRemoved ? 1 : 0, ...extra.args],
-  };
+  const extra = recallPredicates(filter);
+  return { sql: `SELECT COUNT(*) c ${MATCHING_ROWS}${extra.sql}`, args: [pattern, ...extra.args] };
 }
 
 function messagePageSql(
   afterRowId: number,
-  includeRemoved: boolean,
-  role: LcmRole | undefined,
-  dateStart: number | undefined,
-  dateEnd: number | undefined,
   limit: number,
+  filter: RecallFilter,
 ): { sql: string; args: Array<string | number> } {
-  const parts: string[] = ["m.rowid > ?"];
-  const args: Array<string | number> = [afterRowId];
-  if (!includeRemoved) parts.push("m.removed_at IS NULL");
-  if (role !== undefined) {
-    parts.push("m.role = ?");
-    args.push(role);
-  }
-  if (dateStart !== undefined) {
-    parts.push("m.timestamp >= ?");
-    args.push(dateStart);
-  }
-  if (dateEnd !== undefined) {
-    parts.push("m.timestamp <= ?");
-    args.push(dateEnd);
-  }
+  const extra = recallPredicates(filter);
   return {
-    sql:
-      `SELECT m.id, m.entry_id, m.role, m.text, m.removed_at FROM messages m` +
-      ` WHERE ${parts.join(" AND ")} ORDER BY m.rowid ASC LIMIT ?`,
-    args: [...args, limit],
+    sql: `SELECT m.id, m.entry_id, m.role, m.text, m.removed_at FROM messages m WHERE m.rowid > ?${extra.sql} ORDER BY m.rowid ASC LIMIT ?`,
+    args: [afterRowId, ...extra.args, limit],
   };
 }
 

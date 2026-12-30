@@ -63,6 +63,29 @@ describe("recall answers", () => {
     store.close();
   });
 
+  it("lists a summary of long messages without flooding the session", () => {
+    const store = new LcmStore(":memory:");
+    const ids = Array.from({ length: 25 }, (_, i) => `ses_1:text:msg_${i}:0`);
+    ingestEntries(
+      store,
+      ids.map((entryId) => ({ entryId, role: "user", text: "x".repeat(20_000), timestamp: 1 })),
+    );
+    const id = store.insertSummary({
+      kind: "leaf",
+      text: "long",
+      tokens: 1,
+      depth: 0,
+      firstEntryId: ids[0]!,
+      lastEntryId: ids.at(-1)!,
+      messageIds: ids.map((_, i) => i + 1),
+    }).id;
+    const deps = { store: () => store, redact: (text: string) => text };
+    const listed = expandAnswer(deps, contextOf("ses_1"), { id });
+    expect(listed.length).toBeLessThan(31_000);
+    expect(listed).toContain("25 original messages (showing 1 from 0), use offset to page");
+    store.close();
+  });
+
   it("routes the store by calling session", () => {
     const sidecars = new Sidecars(mkdtempSync(join(tmpdir(), "opencode-lossless-route-")));
     const store = sidecars.for("ses_7");
