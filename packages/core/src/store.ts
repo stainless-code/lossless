@@ -1865,6 +1865,14 @@ export class LcmStore {
     return Number(result.changes);
   }
 
+  /** Every entry in row order, and whether it is marked as removed. */
+  entryMarks(): Array<{ entryId: string; removed: boolean }> {
+    const rows = this.db
+      .prepare("SELECT entry_id, removed_at IS NOT NULL AS removed FROM messages ORDER BY id")
+      .all() as Array<{ entry_id: string; removed: number }>;
+    return rows.map((row) => ({ entryId: String(row.entry_id), removed: row.removed === 1 }));
+  }
+
   removedMessageCount(): number {
     return Number((this.stmts.countRemoved.get() as { c: number }).c);
   }
