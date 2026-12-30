@@ -181,13 +181,13 @@ LCM heal dry-run: 19 candidate(s), 19 tainted, 12000 source tokens; run `/lcm he
 
 ```txt
 LCM gc dry-run: 1 removable DB(s):
-  327fbcafc916e187.db: 268 KB (session-gone)
+  327fbcafc916e187.db: 276 KB, its session file is gone: ~/.pi/agent/sessions/--Users-ada-tea-shop--/2026-12-30T14-05-00-000Z_cd3d4eb485fd.jsonl
 Run `/lcm gc --apply` to export-then-delete (backups are never touched).
 ```
 
 {/* end */}
 
-With `--apply`, it writes everything that was said into a file, and deletes the stores after that. **Don't use it if your sessions aren't in `~/.pi/agent/sessions/`.** [Clean up old sessions](/guides/clean-up#if-you-moved-your-sessions) says why.
+With `--apply`, it writes everything that was said into a file, and deletes the stores after that. A store stays when it isn't certain that its session is gone. [Clean up old sessions](/guides/clean-up#what-it-keeps-in-doubt) has the reasons.
 
 ## /lcm migrate
 

@@ -50,7 +50,7 @@ The settings are options of the plugin, in `opencode.json`. You only write what 
 
 | Option | What it does | Default | Allowed |
 | --- | --- | --- | --- |
-| `summarizer` | [Which model writes them](/settings/summary-model). `auto` is the one of your session | `"auto"` | A name, or a list |
+| `summarizer` | [Which model writes them](/settings/summary-model). `auto` is the one of your session | `"auto"` | `provider/model`, `provider/model#variant`, or a list |
 | `summaryTokens` | How long the summaries together should be | `1500` | A whole number, 1 or more |
 | `mechanicalTools` | [Tools whose output no model gets](/guides/large-files) | `[]` | Names of tools |
 | `summarizerTokensPerCall` | The most that one request may use | `60000` | A whole number, 1 or more |
@@ -70,6 +70,6 @@ OpenCode doesn't tell how many tokens a summary used. So Lossless holds these li
 
 ## If something is wrong in it
 
-An option that doesn't exist, or a value that isn't allowed, is ignored **without a word**, and the default counts. To see what counts, type `/lossless-diagnose` and look at the line `assembly`.
+An option that doesn't exist, or a value that isn't allowed, is left out, and the default counts. The output of the OpenCode server names it at the start, and so does `/lossless-status`: `LCM options: … has no effect`. To see what counts, type `/lossless-diagnose` and look at the line `assembly`.
 
 In Pi, there are settings that OpenCode doesn't have: masking can't be turned off, and long files get no description.
