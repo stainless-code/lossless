@@ -1,5 +1,38 @@
 # lossless-core
 
+## 0.3.0
+
+### Minor Changes
+
+- a5d4f87: A search over past sessions reaches the 300 newest ones, instead of 20, and still ends after 1.5 seconds. It asks the index of all of them first. Then it reads the text itself in the newest 20, for a part of a longer word. It reads the text of the others too, for as long as there is time, when the index found nothing but earlier searches for the same words, or when the query is in Chinese, Japanese, Korean, Thai or another script in which the index often misses a word.
+
+  **OpenCode:** the scope `sessions` finds sessions of the same project only, as it does in Pi. Until now it found those of every project. Worktrees and clones of a repository are one project. A session whose project OpenCode cannot tell, such as a deleted one, is left out and counted in the answer. The scope `all_sessions` still searches everything.
+
+  The answer says how many sessions were not searched, and in how many only the index was asked, so "No matches" is not claimed for text that was not read. It also says how to go on.
+
+  For code that uses `lossless-core` directly: `searchSessions` answers `stopped`, `readInFull` and `textStopped` instead of `truncated`, and `listSessions` lists every session unless it gets a `limit`. `walkSessions` and `sessionWalkNotes` are new.
+
+### Patch Changes
+
+- 8a4bf5a: A `pattern` of `lcm_grep` takes `\p{L}`, `\p{Script=Han}` and `\u{1F600}`. Until now it read them as plain text and found nothing. An emoji counts as one character.
+- 0e1dea5: `include_removed` works for `lcm_grep` over past sessions too. A page of a `pattern` search that ran out of time says which `offset` to go on with. In the ready-made Pi program, a match in front of the place where a pattern gets stuck is no longer lost.
+- 1084863: `lcm_grep` finds words in Chinese, Japanese, Korean and Thai, and a part of a name, such as `RefreshGuard` in `tokenRefreshGuard`. The search index splits text only at spaces and punctuation, so such a query found nothing. After the last match of the index, the words are now looked up in the text itself, the newest messages first. The answer lists these matches separately. It also finds text after the first 100,000 characters of a message, where the index ends.
+
+  This works in a session, in one summary, for one tool, and over earlier sessions, in Pi and in OpenCode. It ends after one second, or with the time a search over sessions has. The answer then says that it is not complete, and in one session also how to go on, when the dates of the messages allow it.
+
+  For code that uses `lossless-core`: `searchSessions` looks into the text only when it gets `redact`. Such hits carry `inText`.
+
+- 50c30e3: `lcm_grep` no longer tells whether a guess at a part of a masked secret is right. The secret was masked in the answer, but what a search found, its order and its count could still depend on it. Now they come from the text outside the mask.
+
+  - A `query` still lists the best match first. The rank is counted from visible text, so the order can differ a little from before.
+  - In a session with very many matches, the answer says "of more than 20" instead of an exact number, and an older message with a masked secret can come last.
+  - `NEAR` leaves out messages with a masked secret.
+  - A `pattern` sees the masked text only. It takes longer in large sessions, because all of the text is masked first.
+
+  How long a search takes can still differ in very large stores. Masking is not a lock either: the store on disk holds the text as it was.
+
+- 210eea4: A summary of messages you have undone no longer goes to the model. That could happen after an undo in OpenCode and after `/tree` in Pi, when the summary was already written. New summaries leave such messages out too. If the messages come back, nothing of them is missing.
+
 ## 0.2.2
 
 ### Patch Changes
