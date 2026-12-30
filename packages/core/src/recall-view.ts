@@ -8,10 +8,11 @@ import {
   PATTERN_PROCESS_CHARS,
   PATTERN_ROW_CHARS,
   scanRows,
+  type PatternHit,
   type PatternScanOutcome,
 } from "./pattern-scan.ts";
 import { errorText } from "./redact.ts";
-import type { LcmStore, StoredMessage, SummaryNode } from "./store.ts";
+import type { GrepHit, LcmStore, StoredMessage, SummaryNode } from "./store.ts";
 import { mechanicalToolNameOf } from "./util/summarizer-config.ts";
 
 /**
@@ -264,39 +265,49 @@ export function grepView(
       details: { hits: 0 },
     };
   }
-  let budget = RESULT_BUDGET_CHARS;
   const total = store.grepCount(pattern, { includeRemoved, ...grepOpts });
+  const shown = fitting(hits.map((hit) => () => queryLine(hit, redact, expandTool)));
   const lines: string[] = [
-    total === undefined || total <= limit
-      ? `Found ${hits.length} match(es):`
-      : `Match(es) ${offset + 1}..${offset + hits.length} of ${total}:`,
+    offset === 0 && shown.length === (total ?? hits.length)
+      ? `Found ${shown.length} match(es):`
+      : `Match(es) ${offset + 1}..${offset + shown.length} of ${total ?? "at least " + (offset + hits.length)}:`,
+    ...shown,
   ];
-  for (const h of hits) {
-    if (budget <= 0) {
-      lines.push(`… ${hits.length - lines.length + 1} more (narrow your query)`);
-      break;
-    }
-    const pointer = h.coveringSummaryId === undefined ? "" : ` #${h.coveringSummaryId}`;
-    const removed = h.removed === true ? " [removed]" : "";
-    const flat = redact(h.text.replace(/\s+/g, " "));
-    const dropped = flat.length - MAX_LINE_CHARS;
-    const shown =
-      dropped > 0
-        ? `${flat.slice(0, MAX_LINE_CHARS)} [lcm:more ${dropped} chars; read them with ${expandTool}({entry_id:"${h.entryId}"})]`
-        : flat;
-    const line = `[${h.entryId}] (${h.role})${pointer}${removed} ${shown}`;
-    budget -= line.length;
-    lines.push(line);
-  }
-  const seen = offset + hits.length;
+  const seen = offset + shown.length;
   if (total !== undefined && seen < total) {
     lines.push(`… ${total - seen} more; pass offset ${seen} for the next page.`);
   }
   return {
     ok: true,
     text: lines.join("\n"),
-    details: { hits: hits.length, offset, ...(total === undefined ? {} : { total }) },
+    details: { hits: shown.length, offset, ...(total === undefined ? {} : { total }) },
   };
+}
+
+/** The lines that one answer has room for, and at least one. A caller goes on behind
+ * the last of them, so it must not count what was left out. */
+function fitting(lineOf: ReadonlyArray<() => string>): string[] {
+  const lines: string[] = [];
+  let budget = RESULT_BUDGET_CHARS;
+  for (const line of lineOf) {
+    if (budget <= 0) break;
+    const next = line();
+    budget -= next.length;
+    lines.push(next);
+  }
+  return lines;
+}
+
+function queryLine(h: GrepHit, redact: (text: string) => string, expandTool: string): string {
+  const pointer = h.coveringSummaryId === undefined ? "" : ` #${h.coveringSummaryId}`;
+  const removed = h.removed === true ? " [removed]" : "";
+  const flat = redact(h.text.replace(/\s+/g, " "));
+  const dropped = flat.length - MAX_LINE_CHARS;
+  const shown =
+    dropped > 0
+      ? `${flat.slice(0, MAX_LINE_CHARS)} [lcm:more ${dropped} chars; read them with ${expandTool}({entry_id:"${h.entryId}"})]`
+      : flat;
+  return `[${h.entryId}] (${h.role})${pointer}${removed} ${shown}`;
 }
 
 /** Every hit inside the scope, so a caller can count them and page through them.
@@ -398,37 +409,21 @@ function toolScopedView(
       details: { hits: 0 },
     };
   }
-  let budget = RESULT_BUDGET_CHARS;
+  const shown = fitting(hits.map((hit) => () => queryLine(hit, redact, expandTool)));
   const lines: string[] = [
-    total <= limit
-      ? `Found ${hits.length} match(es):`
-      : `Match(es) ${offset + 1}..${offset + hits.length} of ${total}:`,
+    offset === 0 && shown.length === total
+      ? `Found ${shown.length} match(es):`
+      : `Match(es) ${offset + 1}..${offset + shown.length} of ${total}:`,
+    ...shown,
   ];
-  for (const h of hits) {
-    if (budget <= 0) {
-      lines.push(`… ${hits.length - lines.length + 1} more (narrow your query)`);
-      break;
-    }
-    const pointer = h.coveringSummaryId === undefined ? "" : ` #${h.coveringSummaryId}`;
-    const removed = h.removed === true ? " [removed]" : "";
-    const flat = redact(h.text.replace(/\s+/g, " "));
-    const dropped = flat.length - MAX_LINE_CHARS;
-    const shown =
-      dropped > 0
-        ? `${flat.slice(0, MAX_LINE_CHARS)} [lcm:more ${dropped} chars; read them with ${expandTool}({entry_id:"${h.entryId}"})]`
-        : flat;
-    const line = `[${h.entryId}] (${h.role})${pointer}${removed} ${shown}`;
-    budget -= line.length;
-    lines.push(line);
-  }
-  const seen = offset + hits.length;
+  const seen = offset + shown.length;
   if (seen < total) {
     lines.push(`… ${total - seen} more; pass offset ${seen} for the next page.`);
   }
   return {
     ok: true,
     text: lines.join("\n"),
-    details: { hits: hits.length, offset, total },
+    details: { hits: shown.length, offset, total },
   };
 }
 
@@ -460,21 +455,7 @@ function patternView(
   } catch (error) {
     return { ok: false, text: `Nothing was searched: ${errorText(error)}.` };
   }
-  const lines: string[] = [];
-  if (outcome.hits.length === 0) {
-    // A miss is a documented outcome, not silence: what was scanned is the
-    // difference between "no match" and "stopped before the match".
-    lines.push(
-      `No matches for pattern ${JSON.stringify(params.pattern)} in ${outcome.rows} stored message(s) scanned${scanNote(outcome)}.`,
-    );
-  } else {
-    lines.push(
-      `Pattern match(es) ${params.offset + 1}..${params.offset + outcome.hits.length}${outcome.more ? " or more" : ""} in ${outcome.rows} stored message(s) scanned:`,
-    );
-  }
-  let budget = RESULT_BUDGET_CHARS;
-  for (const hit of outcome.hits) {
-    if (budget <= 0) break;
+  const lineOf = (hit: PatternHit): string => {
     const pointer = `${hit.row.entryId} (${hit.row.role})${hit.row.removed ? " [removed]" : ""}`;
     const flat = redact(hit.row.text.replace(/\s+/g, " "));
     const more = hit.matches > 1 ? ` (+${hit.matches - 1} more in this row)` : "";
@@ -486,17 +467,31 @@ function patternView(
       dropped > 0
         ? `${flat.slice(0, MAX_LINE_CHARS)} [lcm:more ${dropped} chars; read them with ${expandTool}({entry_id:"${hit.row.entryId}"})]`
         : flat;
-    const line = `[${pointer}]${cut} ${shown}${more}`;
-    budget -= line.length;
-    lines.push(line);
-  }
-  if (outcome.more) {
+    return `[${pointer}]${cut} ${shown}${more}`;
+  };
+  const shown = fitting(outcome.hits.map((hit) => () => lineOf(hit)));
+  // What found no room comes before anything behind the place the scan stopped at.
+  const isCut = shown.length < outcome.hits.length;
+  const lines: string[] = [];
+  if (outcome.hits.length === 0) {
+    // A miss is a documented outcome, not silence: what was scanned is the
+    // difference between "no match" and "stopped before the match".
     lines.push(
-      `… more matches exist; pass offset ${params.offset + outcome.hits.length} for the next page.`,
+      `No matches for pattern ${JSON.stringify(params.pattern)} in ${outcome.rows} stored message(s) scanned${scanNote(outcome)}.`,
+    );
+  } else {
+    lines.push(
+      `Pattern match(es) ${params.offset + 1}..${params.offset + shown.length}${isCut || outcome.more ? " or more" : ""} in ${outcome.rows} stored message(s) scanned:`,
+      ...shown,
+    );
+  }
+  if (isCut || outcome.more) {
+    lines.push(
+      `… more matches exist; pass offset ${params.offset + shown.length} for the next page.`,
     );
   }
   const after = outcome.cutEntryId ?? outcome.lastEntryId;
-  if (outcome.stopped === "deadline") {
+  if (outcome.stopped === "deadline" && !isCut) {
     lines.push(
       outcome.cutEntryId !== undefined
         ? `… message "${outcome.cutEntryId}" was not searched to its end within ${PATTERN_DEADLINE_MS}ms; pass after "${after}" to go on behind it, or narrow the pattern.`
@@ -509,13 +504,13 @@ function patternView(
     ok: true,
     text: lines.join("\n"),
     details: {
-      hits: outcome.hits.length,
+      hits: shown.length,
       offset: params.offset,
       ...(outcome.partialRows > 0 ? { partialRows: outcome.partialRows } : {}),
       // Only a deadline needs a resume point: a full page continues by offset,
       // and a finished scan has nowhere to resume.
-      ...(outcome.stopped === "deadline" && after !== undefined ? { after } : {}),
-      stopped: outcome.stopped,
+      ...(outcome.stopped === "deadline" && !isCut && after !== undefined ? { after } : {}),
+      stopped: isCut ? "page" : outcome.stopped,
     },
   };
 }
