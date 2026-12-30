@@ -3,8 +3,103 @@ title: Clean up old sessions
 seo:
   title: "Delete old session files safely"
 description: See which files belong to sessions that are gone, delete them with an export first, and know what no search will find afterwards.
+search:
+  keywords: ["gc", "/lcm gc", "lossless-gc", "disk space", "delete", "old sessions", "--apply", "--older-than", "session-gone", "backup"]
+related:
+  - /guides/earlier-sessions
+  - /guides/secrets
+  - /guides/another-computer
+  - /reference/files
 ---
 
-{/* stub */}
+Lossless deletes nothing by itself. When its folder gets too large, there is a command that first shows what could go.
 
-This page isn't written yet.
+<Frameworks />
+
+## Look first
+
+<View title="Pi">
+
+Type `/lcm gc`:
+
+{/* example: output/pi/gc.txt */}
+
+```txt
+LCM gc dry-run: 1 removable DB(s):
+  327fbcafc916e187.db: 268 KB (session-gone)
+Run `/lcm gc --apply` to export-then-delete (backups are never touched).
+```
+
+{/* end */}
+
+`session-gone` means that Pi's own file for this session doesn't exist any more. Files of sessions that you still have are never on the list, however old they are. The other reason is `scratch-expired`: a session that was never saved, after 30 days.
+
+</View>
+
+<View title="OpenCode">
+
+Type `/lossless-gc`. Here it goes by age: everything that nothing was written to for 30 days. This is the answer when there is nothing:
+
+{/* example: output/opencode/gc-nothing.txt */}
+
+```txt
+LCM gc: nothing eligible. 0 other sidecar(s), none older than 30 day(s).
+```
+
+{/* end */}
+
+`--older-than 90` takes 90 days instead, and `--session` with a number takes one session.
+
+**It doesn't look whether you still have the session in OpenCode.** An old one that you want to keep can be on the list.
+
+</View>
+
+## If you moved your sessions
+
+<View title="Pi">
+
+Lossless looks for Pi's session files in `~/.pi/agent/sessions/`. If yours are somewhere else, because of `--session-dir`, the setting `sessionDir` or `PI_CODING_AGENT_DIR`, it doesn't find them, and takes **all of them** for gone. Then don't use this command.
+
+</View>
+
+<View title="OpenCode">
+
+This doesn't matter in OpenCode, because only the age counts.
+
+</View>
+
+## Then delete
+
+<View title="Pi">
+
+```text
+/lcm gc --apply
+```
+
+{/* example: output/pi/gc-apply.txt */}
+
+```txt
+LCM gc: removed 1 of 1 DB(s); transcripts exported to ~/.pi/agent/lcm/lcm-export-gc-2026-12-30T14-05-00-000Z.jsonl.
+```
+
+{/* end */}
+
+</View>
+
+<View title="OpenCode">
+
+```text
+/lossless-gc --apply
+```
+
+The session that you type this in is never deleted, and neither is one that was used in the last 60 minutes.
+
+</View>
+
+## What is left of them
+
+Before a file is deleted, everything that was said in it is written into a text file in the same folder. So you can still read it, or search it with any program. When you don't need that either, delete it by hand.
+
+What is gone is the search: your agent [doesn't find anything](/guides/earlier-sessions) from these sessions any more. The text file can't be read in again when it holds more than one session. If you may want one back, [export it](/guides/another-computer) by itself first.
+
+Backups are never deleted. Their names have `.backup-` in them.

@@ -5,8 +5,78 @@ seo:
 sidebar:
   label: Earlier sessions
 description: Ask for a decision from last week. The model searches earlier sessions and reads one message, and nothing comes in by itself.
+search:
+  boost: 2
+  keywords: ["all_sessions", "scope", "past sessions", "last week", "previous session", "cross-session", "memory between sessions"]
+related:
+  - /guides/find-something
+  - /guides/clean-up
+  - /settings/where-it-is-kept
+  - /reference/tools
 ---
 
-{/* stub */}
+A new session starts empty. But the files of the earlier ones are still there, and your agent can search them when you ask:
 
-This page isn't written yet.
+```text
+Search our earlier sessions: which port did we give staging?
+```
+
+It searches with `lcm_grep` and `scope: "sessions"`, and gets a list:
+
+{/* example: output/pi/earlier-search.txt */}
+
+```txt
+Found 4 match(es) across 1 past session(s) in 40 ms (scanned 1).
+[lcm:session 327fbcafc916e187 2026-12-30 ~/tea-shop] [e3b551e2] (assistant) [tool:lcm_grep] {"query":"staging port"}
+[lcm:session 327fbcafc916e187 2026-12-30 ~/tea-shop] [3b87bfbb] (user) Which port did we give staging, and why?
+[lcm:session 327fbcafc916e187 2026-12-30 ~/tea-shop] [86b7cece] (user) #5 Staging runs on port 48213, the old shop still has 5432.
+[lcm:session 327fbcafc916e187 2026-12-30 ~/tea-shop] [a22a5fa6] (toolResult) Found 1 match(es): [86b7cece] (user) #5 Staging runs on port 48213, the old shop still has 5432.
+```
+
+{/* end */}
+
+Each line says which session it is from, when that was, and in which folder. Two of the four are from the search itself, because questions and answers of an agent are kept as well.
+
+Then it reads the place, with `lcm_expand_query`:
+
+{/* example: output/pi/earlier-reading.txt */}
+
+```txt
+Read a past session's history (session 327fbcafc916e187) in 2 step(s) (24 of 10000 tokens).
+<recovered_findings session="327fbcafc916e187">
+Port 48213. The old shop still has 5432. (86b7cece)
+</recovered_findings>
+```
+
+{/* end */}
+
+## Nothing comes in by itself
+
+Lossless never puts something from another session into this one. Only a search brings it in, and only what was found. So an old plan can't slip into your new work, and your agent doesn't know that there was one, unless you say so.
+
+## Which sessions are searched
+
+<Frameworks />
+
+<View title="Pi">
+
+- `sessions` searches those that were started in the same folder.
+- `all_sessions` searches all of them. Say "in all projects" if you want that.
+
+Only sessions that had Lossless are found.
+
+</View>
+
+<View title="OpenCode">
+
+`sessions` and `all_sessions` do the same here: they search all projects together. The files of Lossless don't say which project a session belongs to.
+
+Only sessions that had Lossless are found.
+
+</View>
+
+## Where it stops
+
+A search across sessions looks at the 20 newest, takes up to 40 places, and stops after 1.5 seconds. The first line of the answer says how many it looked at. If yours is older, open that session and ask there.
+
+A session that you [cleaned up](/guides/clean-up) isn't found any more.
