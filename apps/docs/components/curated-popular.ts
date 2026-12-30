@@ -1,9 +1,9 @@
-/** Shared Cmd+K (`search.popular`) + 404 destinations, not sidebar order. */
+/** First hits of an empty search, and the links on the 404 page. */
 export const CURATED_POPULAR = [
-  { route: "/guides/pi/getting-started", label: "Getting started" },
-  { route: "/guides/pi/configuration", label: "Configuration" },
-  { route: "/concepts/how-it-works", label: "How it works" },
-  { route: "/concepts/compaction-zones", label: "Compaction zones" },
-  { route: "/reference/pi/tools", label: "Recall tools" },
-  { route: "/reference/pi/command", label: "The /lcm command" },
+  { route: "/agents/pi", label: "Lossless in Pi" },
+  { route: "/agents/opencode", label: "Lossless in OpenCode" },
+  { route: "/guides/find-something", label: "The agent forgot something" },
+  { route: "/guides/look-inside", label: "See what it does" },
+  { route: "/settings/when-to-replace", label: "When the old part is replaced" },
+  { route: "/reference/tools", label: "The tools of the model" },
 ] as const;

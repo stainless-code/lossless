@@ -1,0 +1,351 @@
+{
+  "versions": {
+    "pi": "1.12.0",
+    "lossless": "0.1.7"
+  },
+  "window": 128000,
+  "rows": [
+    {
+      "role": "user",
+      "text": "Move the checkout to the new payment service.",
+      "tokens": 12,
+      "id": "m1"
+    },
+    {
+      "role": "read",
+      "text": "src/checkout/pay.ts",
+      "tokens": 7908,
+      "id": "m2"
+    },
+    {
+      "role": "read",
+      "text": "src/payments/client.ts",
+      "tokens": 7909,
+      "id": "m3"
+    },
+    {
+      "role": "agent",
+      "text": "Done. It reserves the money first, then takes it.",
+      "tokens": 13,
+      "id": "m4"
+    },
+    {
+      "role": "user",
+      "text": "Staging runs on port 48213, the old shop still has 5432.",
+      "tokens": 14,
+      "id": "m5"
+    },
+    {
+      "role": "read",
+      "text": "config/staging.ts",
+      "tokens": 7907,
+      "id": "m6"
+    },
+    {
+      "role": "read",
+      "text": "src/db/pool.ts",
+      "tokens": 7907,
+      "id": "m7"
+    },
+    {
+      "role": "agent",
+      "text": "Set. The tests use the staging database now.",
+      "tokens": 11,
+      "id": "m8"
+    },
+    {
+      "role": "user",
+      "text": "Never refund an order twice. Ask support first.",
+      "tokens": 12,
+      "id": "m9"
+    },
+    {
+      "role": "read",
+      "text": "src/refunds/refund.ts",
+      "tokens": 7908,
+      "id": "m10"
+    },
+    {
+      "role": "read",
+      "text": "src/refunds/rules.ts",
+      "tokens": 7908,
+      "id": "m11"
+    },
+    {
+      "role": "agent",
+      "text": "A second refund stops and opens a ticket.",
+      "tokens": 11,
+      "id": "m12"
+    },
+    {
+      "role": "user",
+      "text": "The checkout test fails: 1998 instead of 1999.",
+      "tokens": 12,
+      "id": "m13"
+    },
+    {
+      "role": "read",
+      "text": "tests/checkout.test.ts",
+      "tokens": 7909,
+      "id": "m14"
+    },
+    {
+      "role": "read",
+      "text": "src/money/round.ts",
+      "tokens": 7908,
+      "id": "m15"
+    },
+    {
+      "role": "agent",
+      "text": "Half a cent was cut off. It rounds now.",
+      "tokens": 10,
+      "id": "m16"
+    },
+    {
+      "role": "user",
+      "text": "The service can send the same event twice.",
+      "tokens": 11,
+      "id": "m17"
+    },
+    {
+      "role": "read",
+      "text": "src/events/receive.ts",
+      "tokens": 7908,
+      "id": "m18"
+    },
+    {
+      "role": "read",
+      "text": "src/events/store.ts",
+      "tokens": 7908,
+      "id": "m19"
+    },
+    {
+      "role": "agent",
+      "text": "Its id is stored. The second one is ignored.",
+      "tokens": 11,
+      "id": "m20"
+    },
+    {
+      "role": "user",
+      "text": "Show the reserved money in the admin list.",
+      "tokens": 11,
+      "id": "m21"
+    },
+    {
+      "role": "read",
+      "text": "src/admin/orders.ts",
+      "tokens": 7908,
+      "id": "m22"
+    },
+    {
+      "role": "read",
+      "text": "src/admin/columns.ts",
+      "tokens": 7908,
+      "id": "m23"
+    },
+    {
+      "role": "agent",
+      "text": "There is a new column for it.",
+      "tokens": 8,
+      "id": "m24"
+    }
+  ],
+  "summaries": [
+    {
+      "id": 1,
+      "text": "Goal: the new payment service.",
+      "tokens": 8,
+      "covers": ["m1", "m2"],
+      "parts": []
+    },
+    {
+      "id": 2,
+      "text": "An order is paid in one call, in src/checkout/pay.ts.",
+      "tokens": 467,
+      "covers": ["m2"],
+      "parts": []
+    },
+    {
+      "id": 3,
+      "text": "The next file was read.",
+      "tokens": 6,
+      "covers": ["m3"],
+      "parts": []
+    },
+    {
+      "id": 4,
+      "text": "The new payment service needs two calls: reserve, then take.",
+      "tokens": 469,
+      "covers": ["m3"],
+      "parts": []
+    },
+    {
+      "id": 5,
+      "text": "The tests go to staging.",
+      "tokens": 6,
+      "covers": ["m4", "m5", "m6"],
+      "parts": []
+    },
+    {
+      "id": 6,
+      "text": "The tests use the staging database. Its address is in config/staging.ts.",
+      "tokens": 472,
+      "covers": ["m6"],
+      "parts": []
+    },
+    {
+      "id": 7,
+      "text": "The next file was read.",
+      "tokens": 6,
+      "covers": ["m7"],
+      "parts": []
+    },
+    {
+      "id": 8,
+      "text": "src/db/pool.ts reads the address once, at the start.",
+      "tokens": 466,
+      "covers": ["m7"],
+      "parts": []
+    },
+    {
+      "id": 9,
+      "text": "A rule for refunds.",
+      "tokens": 5,
+      "covers": ["m8", "m9", "m10"],
+      "parts": []
+    },
+    {
+      "id": 10,
+      "text": "Refunds are made in src/refunds/refund.ts.",
+      "tokens": 465,
+      "covers": ["m10"],
+      "parts": []
+    },
+    {
+      "id": 11,
+      "text": "The next file was read.",
+      "tokens": 6,
+      "covers": ["m11"],
+      "parts": []
+    },
+    {
+      "id": 12,
+      "text": "Decision: no order is refunded twice. Support is asked first.",
+      "tokens": 472,
+      "covers": ["m11"],
+      "parts": []
+    },
+    {
+      "id": 13,
+      "text": "A test is off by one.",
+      "tokens": 6,
+      "covers": ["m12", "m13", "m14"],
+      "parts": []
+    },
+    {
+      "id": 14,
+      "text": "The checkout test was wrong by one cent.",
+      "tokens": 466,
+      "covers": ["m14"],
+      "parts": []
+    },
+    {
+      "id": 15,
+      "text": "The next file was read.",
+      "tokens": 6,
+      "covers": ["m15"],
+      "parts": []
+    },
+    {
+      "id": 16,
+      "text": "Fixed: src/money/round.ts cut off half a cent.",
+      "tokens": 466,
+      "covers": ["m15"],
+      "parts": []
+    },
+    {
+      "id": 17,
+      "text": "It rounds now.",
+      "tokens": 4,
+      "covers": ["m16"],
+      "parts": []
+    },
+    {
+      "id": 18,
+      "text": "Goal: the new payment service.\nAn order is paid in one call, in src/checkout/pay.ts.\nThe new payment service needs two calls: reserve, then take.\nThe tests go to staging.\nThe tests use the staging database. Its address is in config/staging.ts.\nsrc/db/pool.ts reads the address once, at the start.",
+      "tokens": 74,
+      "covers": ["m1", "m2", "m3", "m4", "m5", "m6", "m7"],
+      "parts": [1, 2, 3, 4, 5, 6, 7, 8]
+    },
+    {
+      "id": 19,
+      "text": "A rule for refunds.\nRefunds are made in src/refunds/refund.ts.\nDecision: no order is refunded twice. Support is asked first.\nA test is off by one.\nThe checkout test was wrong by one cent.\nFixed: src/money/round.ts cut off half a cent.",
+      "tokens": 59,
+      "covers": ["m8", "m9", "m10", "m11", "m12", "m13", "m14", "m15"],
+      "parts": [9, 10, 11, 12, 13, 14, 15, 16]
+    }
+  ],
+  "moments": {
+    "full": {
+      "tokens": 93351,
+      "summaries": [],
+      "rows": [
+        "m1",
+        "m2",
+        "m3",
+        "m4",
+        "m5",
+        "m6",
+        "m7",
+        "m8",
+        "m9",
+        "m10",
+        "m11",
+        "m12",
+        "m13",
+        "m14",
+        "m15",
+        "m16",
+        "m17",
+        "m18",
+        "m19",
+        "m20",
+        "m21",
+        "m22"
+      ]
+    },
+    "replaced": {
+      "tokens": 36056,
+      "summaries": [18, 19, 17],
+      "rows": ["m17", "m18", "m19", "m20", "m21", "m22", "m23"]
+    },
+    "answered": {
+      "tokens": 36173,
+      "summaries": [18, 19, 17],
+      "rows": ["m17", "m18", "m19", "m20", "m21", "m22", "m23", "m24"]
+    }
+  },
+  "ask": {
+    "question": "Which port did we give staging, and why?",
+    "search": "staging port",
+    "found": "Found 1 match(es):\n[96fa7d0d] (user) #5 Staging runs on port 48213, the old shop still has 5432.",
+    "row": "m5",
+    "answer": "Port 48213, because the old shop still has 5432."
+  },
+  "nextDay": {
+    "question": "Which port did we give staging yesterday?",
+    "pointer": "Found 4 match(es) across 1 past session(s) in 40 ms (scanned 1).\n[lcm:session 327fbcafc916e187 2026-12-30 ~/tea-shop] [7684f170] (assistant) [tool:lcm_grep] {\"query\":\"staging port\"}\n[lcm:session 327fbcafc916e187 2026-12-30 ~/tea-shop] [97be1595] (user) Which port did we give staging, and why?\n[lcm:session 327fbcafc916e187 2026-12-30 ~/tea-shop] [96fa7d0d] (user) #5 Staging runs on port 48213, the old shop still has 5432.\n[lcm:session 327fbcafc916e187 2026-12-30 ~/tea-shop] [4823a870] (toolResult) Found 1 match(es): [96fa7d0d] (user) #5 Staging runs on port 48213, the old shop still has 5432.",
+    "found": "Read a past session's history (session 327fbcafc916e187) in 2 step(s) (24 of 10000 tokens).\n<recovered_findings session=\"327fbcafc916e187\">\nPort 48213. The old shop still has 5432. (96fa7d0d)\n</recovered_findings>",
+    "answer": "Port 48213. The old shop still has 5432."
+  },
+  "twice": {
+    "alone": "The conversation history before this point was compacted into the following summary:\n\n<summary>\nAn order is paid in one call, in src/checkout/pay.ts.\nThe new payment service needs two calls: reserve, then take.\nThe tests use the staging database. Its address is in config/staging.ts.\nsrc/db/pool.ts reads the address once, at the start.\nRefunds are made in src/refunds/refund.ts.\nDecision: no order is refunded twice. Support is asked first.\nThe checkout test was wrong by one cent.\nFixed: src/money/round.ts cut off half a cent.\nEvents of the payment service arrive in src/events/receive.ts.\nEach event is stored with its id. A second one is ignored.\nFunctions: loadPrice(price: Price, shop: Shop), saveTotal(total: Total, shop: Shop), findAmount(amount: Amount, shop: Shop), countState(state: State, shop: Shop), mergeEvent(event: Event, shop: Shop), sortRefund(refund: Refund, shop: Shop), sendTicket(ticket: Ticket, shop: Shop), openParcel(parcel: Parcel, shop: Shop), saveTotal(total: Total, shop: Shop), findAmount(amount: Amount, shop: Shop), countState(state: State, shop: Shop), mergeEvent(event: Event, shop: Shop), sortRefund(refund: Refund, shop: Shop), sendTicket(ticket: Ticket, shop: Shop), openParcel(parcel: Parcel, shop: Shop), closeShelf(shelf: Shelf, shop: Shop), findAmount(amount: Amount, shop: Shop), countState(state: State, shop: Shop), mergeEvent(event: Event, shop: Shop), sortRefund(refund: Refund, shop: Shop), sendTicket(ticket: Ticket, shop: Shop), openParcel(parcel: Parcel, shop: Shop), closeShelf(shelf: Shelf, shop: Shop), checkMail(mail: Mail, shop: Shop), countState(state: State, shop: Shop), mergeEvent(event: Event, shop: Shop), sortRefund(refund: Refund, shop: Shop), sendTicket(ticket: Ticket, shop: Shop), openParcel(parcel: Parcel, shop: Shop), closeShelf(shelf: Shelf, shop: Shop), checkMail(mail: Mail, shop: Shop), loadAddress(address: Address, shop: Shop), mergeEvent(event: Event, shop: Shop), sortRefund(refund: Refund, shop: Shop), sendTicket(ticket: Ticket, shop: Shop), openParcel(parcel: Parcel, shop: Shop), closeShelf(shelf: Shelf, shop: Shop), checkMail(mail: Mail, shop: Shop), loadAddress(address: Address, shop: Shop), saveCustomer(customer: Customer, shop: Shop), sortRefund(refund: Refund, shop: Shop), sendTicket(ticket: Ticket, shop: Shop), openParcel(parcel: Parcel, shop: Shop), closeShelf(shelf: Shelf, shop: Shop), checkMail(mail: Mail, shop: Shop), loadAddress(address: Address, shop: Shop), saveCustomer(customer: Customer, shop: Shop), findOrder(order: Order, shop: Shop), sendTicket(ticket: Ticket, shop: Shop), openParcel(parcel: Parcel, shop: Shop), closeShelf(shelf: Shelf, shop: Shop), checkMail(mail: Mail, shop: Shop), loadAddress(address: Address, shop: Shop), saveCustomer(customer: Customer, shop: Shop), findOrder(order: Order, shop: Shop), countPrice(price: Price, shop: Shop), openParcel(parcel: Parcel, shop: Shop), closeShelf(shelf: Shelf, shop: Shop), checkMail(mail: Mail, shop: Shop), loadAddress(address: Address, shop: Shop), saveCustomer(customer: Customer, shop: Shop), findOrder(order: Order, shop: Shop), countPrice(price: Price, shop: Shop), mergeTotal(total: Total, shop: Shop), closeShelf(shelf: Shelf, shop: Shop), checkMail(mail: Mail, shop: Shop), loadAddress(address: Address, shop: Shop), saveCustomer(customer: Customer, shop: Shop), findOrder(order: Order, shop: Shop), countPrice(price: Price, shop: Shop), mergeTotal(total: Total, shop: Shop), sortAmount(amount: Amount, shop: Shop), checkMail(mail: Mail, shop: Shop), loadAddress(address: Address, shop: Shop), saveCustomer(customer: Customer, shop: Shop), findOrder(order: Order, shop: Shop), countPrice(price: Price, shop: Shop), mergeTotal(total: Total, shop: Shop), sortAmount(amount: Amount, shop: Shop), sendState(state: State, shop: Shop).\n\n---\n\n**Turn Context (split turn):**\n\nThe admin list is built in src/admin/orders.ts.\nThe admin list has a column for reserved money.\nFunctions: loadAddress(address: Address, shop: Shop), saveCustomer(customer: Customer, shop: Shop), findOrder(order: Order, shop: Shop), countPrice(price: Price, shop: Shop), mergeTotal(total: Total, shop: Shop), sortAmount(amount: Amount, shop: Shop), sendState(state: State, shop: Shop), openEvent(event: Event, shop: Shop), saveCustomer(customer: Customer, shop: Shop), findOrder(order: Order, shop: Shop), countPrice(price: Price, shop: Shop), mergeTotal(total: Total, shop: Shop), sortAmount(amount: Amount, shop: Shop), sendState(state: State, shop: Shop), openEvent(event: Event, shop: Shop), closeRefund(refund: Refund, shop: Shop).\n\n<read-files>\nconfig/staging.ts\nsrc/admin/columns.ts\nsrc/admin/orders.ts\nsrc/checkout/pay.ts\nsrc/db/pool.ts\nsrc/events/receive.ts\nsrc/events/store.ts\nsrc/money/round.ts\nsrc/payments/client.ts\nsrc/refunds/refund.ts\nsrc/refunds/rules.ts\ntests/checkout.test.ts\n</read-files>\n</summary>",
+    "lossless": "[LCM session memory: earlier conversation is compacted into the summaries below. Originals are recoverable verbatim: lcm_expand_query(query, prompt) reads them from the store, lcm_grep(query) finds them.\n\n[lcm:summary #18 depth 1 span 327fbcaf..cd3d4eb4]\nGoal: the new payment service.\nAn order is paid in one call, in src/checkout/pay.ts.\nThe new payment service needs two calls: reserve, then take.\nThe tests go to staging.\nThe tests use the staging database. Its address is in config/staging.ts.\nsrc/db/pool.ts reads the address once, at the start.\n\n[lcm:summary #19 depth 1 span cb4aec88..3310c60f]\nA rule for refunds.\nRefunds are made in src/refunds/refund.ts.\nDecision: no order is refunded twice. Support is asked first.\nA test is off by one.\nThe checkout test was wrong by one cent.\nFixed: src/money/round.ts cut off half a cent.\n\n[lcm:summary #17 depth 0 span b09b50f3..b09b50f3]\nIt rounds now."
+  },
+  "largeFile": {
+    "question": "Why did the import stop last night?",
+    "path": "logs/import.log",
+    "characters": 46613,
+    "description": "[lcm:file logs/import.log (327fbcafc916e187, 46613 chars, text)]\n1204 lines, 1 paragraph(s); first line: 02:00:00 INFO row 0: order imported\n02:00:00 INFO row 0: order imported 02:00:01 INFO row 1: price imported 02:00:02 INFO row 2: total imported 02:00:03 INFO row 3: amount imported 02:00:04 INFO row 4: state imported 02:00:05 INFO row 5: event imported 02:00:06 INFO row 6: refund imported 02:00:07 INFO row 7: ticket imported 02:00:08 INFO row 8: parcel imported 02:00:09 INFO row 9: shelf imported 02:00:10 INFO row 10: mail imported 02:00:11 INFO row 11: address imported 02:00:12 INFO row 12: customer imported 02:00:13 INFO row 13: order imported 02:00:14 INFO row 14: price imported 02:00:15 INFO row 15: total imported 02:00:16 INFO row 16: amount imported 02:00:17 INFO row 17: state imported 02:00:18 INFO row 18: event imported 02:00:19 INFO row 19: refund imported 02:00:20 INFO row 20: ticket imported 02:00:21 INFO row 21: parcel imported 02:00:22 INFO row 22: shelf imported 02:00:23 INFO row 23: mail imported 02:00:24 INFO row 24: address imported 02:00:25 INFO row 25: customer imported 02:00:26 INFO row 26: order imported 02:00:27 INFO row 27: price imported 02:00:28 INFO row 28: total imported 02:00:29 INFO row 29: amount imported 02:00:30 INFO row 30: state imported 02:00:31 INFO row 31: event imported 02:00:32 …"
+  }
+}

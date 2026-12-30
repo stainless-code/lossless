@@ -1,4 +1,22 @@
 {
   "extends": "../../tsconfig.json",
-  "include": ["blume.config.ts", "components/**/*.ts", "content/**/meta.ts", "scripts/**/*.ts"]
+  "compilerOptions": {
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "lib": ["ESNext", "DOM", "DOM.Iterable"],
+    "types": ["node"],
+    "resolveJsonModule": true,
+    "paths": {}
+  },
+  "include": [
+    "blume.config.ts",
+    "components.ts",
+    "components/**/*.ts",
+    "content/**/meta.ts",
+    "env.d.ts",
+    "navigation.ts",
+    "product.ts",
+    "pages/**/*.ts",
+    "scripts/**/*.ts"
+  ]
 }

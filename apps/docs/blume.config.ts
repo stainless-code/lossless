@@ -1,59 +1,13 @@
-import { readFile, readdir, writeFile } from "node:fs/promises";
-import { join } from "node:path";
-import { fileURLToPath } from "node:url";
-
 import { defineConfig } from "blume";
 import { orama } from "blume/search";
-import { filesystem, githubReleases } from "blume/sources";
+import { filesystem } from "blume/sources";
 
-import { CURATED_POPULAR } from "./components/curated-popular.js";
+import { CURATED_POPULAR } from "./components/curated-popular";
+import { header, sidebar } from "./navigation";
+import { product } from "./product";
 
-const title = "Lossless";
-const description =
-  "Lossless Context Management for Pi and OpenCode v2. Aged history becomes summary pointers, and every message stays verbatim and searchable";
-/** Custom `.astro` pages have no frontmatter, so the OG cards are named here
- * (Blume would otherwise use the humanized segment). */
-const homeTitle = `${title}: nothing is lost, the model sees less`;
-const notFoundTitle = "Page not found";
-
-/** Mount point of the deployed site, shared with every absolute href below. */
-const deploymentBase = "/lossless";
-
-// Prerendered pages skip transformIndexHtml, so append tags to dist after build.
-const webAppHeadIntegration = {
-  name: "lossless-web-app-head",
-  hooks: {
-    "astro:build:done": async ({ dir }: { dir: URL }) => {
-      const root = fileURLToPath(dir);
-      const tags = [
-        `<link rel="manifest" href="${deploymentBase}/site.webmanifest">`,
-        `<meta name="apple-mobile-web-app-title" content="${title}">`,
-      ];
-      for (const entry of await readdir(root, { recursive: true })) {
-        if (!entry.endsWith(".html")) {
-          continue;
-        }
-        const file = join(root, entry);
-        const html = await readFile(file, "utf8");
-        if (!html.includes("</head>")) {
-          continue;
-        }
-        const missing = tags.filter((tag) => {
-          const rel = /rel="([^"]+)"/.exec(tag)?.[1];
-          if (rel !== undefined) {
-            return !html.includes(`rel="${rel}"`);
-          }
-          const name = /name="([^"]+)"/.exec(tag)?.[1];
-          return name === undefined || !html.includes(name);
-        });
-        if (missing.length === 0) {
-          continue;
-        }
-        await writeFile(file, html.replace("</head>", `${missing.join("\n    ")}\n  </head>`));
-      }
-    },
-  },
-};
+const { base, color, description, name: title, repository, site } = product;
+const github = { owner: "stainless-code", repo: product.repo };
 
 export default defineConfig({
   title,
@@ -61,82 +15,52 @@ export default defineConfig({
 
   logo: { image: "/logo.svg", text: title },
 
-  github: {
-    owner: "stainless-code",
-    repo: "lossless",
-    branch: "main",
-    dir: "apps/docs",
-  },
+  github: { ...github, branch: "main", dir: "apps/docs" },
 
   lastModified: "git",
 
   content: {
-    sources: [
-      filesystem({ root: "content" }),
-      githubReleases({
-        owner: "stainless-code",
-        repo: "lossless",
-        prefix: "changelog",
-      }),
-    ],
+    sources: [filesystem({ root: "content" })],
   },
 
   changelog: {
-    title: "Changelog",
-    description: "Every Lossless package release, newest first.",
+    description: `Every ${title} release, newest first: what is new, and what to look at before you update.`,
   },
-
-  integrations: [webAppHeadIntegration],
 
   navigation: {
-    tabs: [
-      { label: "Guides", path: "/guides", href: "/guides/pi/getting-started" },
-      { label: "Concepts", path: "/concepts" },
-      { label: "Reference", path: "/reference", href: "/reference/pi/tools" },
-      { label: "Roadmap", path: "/roadmap" },
-      { label: "Changelog", path: "/changelog" },
-    ],
-    sidebar: { display: "flat" },
+    tabs: header,
+    sidebar: { display: "flat", items: sidebar },
   },
 
-  footer: {
-    links: [
-      { label: "Comparison", href: "/reference/pi/comparison" },
-      { label: "Roadmap", href: "/roadmap" },
-      { label: "Changelog", href: "/changelog" },
-      { label: "npm", href: "https://npmx.dev/package/pi-lossless" },
-      {
-        label: "MIT license",
-        href: "https://github.com/stainless-code/lossless/blob/main/LICENSE",
-      },
-    ],
-    socials: {
-      website: "https://stainless-code.com",
-    },
-  },
-
+  // The full list of colors is in theme.css.
   theme: {
-    accent: { light: "#6d28d9", dark: "#c4b5fd" },
-    background: { light: "#fafafa", dark: "#18181b" },
-    radius: "sm",
+    accent: color.text,
+    background: { light: "#ededea", dark: "#111110" },
+    radius: "md",
     mode: "system",
     fonts: {
-      display: "inter-tight",
-      body: "inter",
-      mono: "geist-mono",
+      display: { name: "Inter Tight", weights: ["400..900"] },
+      body: { name: "Inter Tight", weights: ["400..900"] },
+      mono: "jetbrains-mono",
     },
   },
-
   search: {
     provider: orama(),
-    popular: CURATED_POPULAR.map(({ route, label }) => ({ href: route, label })),
+    // Cmd+K empty-state + shared with 404 via CURATED_POPULAR.
+    popular: CURATED_POPULAR.map(({ route, label }) => ({
+      href: route,
+      label,
+    })),
   },
 
   markdown: {
     externalLinks: true,
     code: {
       icons: true,
-      theme: { light: "github-light", dark: "github-dark" },
+      theme: {
+        light: "github-light-high-contrast",
+        dark: "github-dark-default",
+      },
     },
   },
 
@@ -144,20 +68,44 @@ export default defineConfig({
 
   export: { epub: true, pdf: true },
 
-  agents: { llmsTxt: true, agentReadability: true },
+  agents: {
+    llmsTxt: true,
+    agentReadability: true,
+    markdownComponents: {
+      Frameworks: () => "",
+      View: ({ children, props }) => `### ${props.title}\n\n${children}`,
+    },
+  },
 
   seo: {
     og: {
       enabled: true,
-      titles: { "/": homeTitle, "/404": notFoundTitle },
+      fonts: [
+        { name: "Inter Tight", weight: [400, 600] },
+        { name: "JetBrains Mono", weight: 400 },
+      ],
+      palette: {
+        accent: color.text.dark,
+        background: "#0b0b0a",
+        border: "#333331",
+        foreground: "#ededea",
+        muted: "#a3a39e",
+      },
+      titles: { "/404": "Page not found" },
     },
+    rss: { enabled: true, types: ["changelog"] },
     sitemap: true,
     robots: true,
     structuredData: true,
+    software: {
+      license: "https://opensource.org/license/mit",
+      price: 0,
+      sameAs: [repository, product.npm],
+    },
   },
 
   deployment: {
-    site: "https://stainless-code.com",
-    base: deploymentBase,
+    site,
+    base,
   },
 });
