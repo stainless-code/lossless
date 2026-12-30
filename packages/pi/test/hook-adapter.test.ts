@@ -3,7 +3,10 @@ import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { basename } from "node:path";
 
-import { sessionEntryToContextMessages } from "@earendil-works/pi-coding-agent";
+import {
+  buildSessionProjection,
+  sessionEntryToContextMessages,
+} from "@earendil-works/pi-coding-agent";
 import { CHARS_PER_TOKEN } from "lossless-core";
 import { contextChars } from "lossless-core";
 import { LcmStore } from "lossless-core";
@@ -19,6 +22,8 @@ import { writeLcmConfig } from "../src/ui/config-io.ts";
 /** Every path here resolves through the temp home at call time, never at import
  * time, so a run without test/setup.ts fails on the first test instead of
  * writing under the real HOME. */
+
+type AgentMessages = ReturnType<typeof sessionEntryToContextMessages>;
 
 let sessionSeq = 0;
 /** One session file per test case: a shared name leaks one test's store into the next, and only when both run. */
@@ -102,6 +107,12 @@ function sessionManagerOf(entries: FakeEntry[], sessionFile: string | null = nul
       return path.reverse();
     },
     buildContextEntries: () => entries,
+    buildSessionProjection: () => ({
+      entries: entries.map((sourceEntry) => ({
+        sourceEntry,
+        messages: sessionEntryToContextMessages(sourceEntry as never),
+      })),
+    }),
   };
 }
 
@@ -447,7 +458,7 @@ test("adapter: context hook cut aligns to entry ids across bash and duplicate-te
     { messages: grownMessages } as never,
     {
       ...ctx,
-      sessionManager: { ...ctx.sessionManager, buildContextEntries: () => grown },
+      sessionManager: sessionManagerOf(grown, sessionFile),
     } as never,
   )) as { messages: unknown[] } | undefined;
   assert.ok(again);
@@ -461,7 +472,7 @@ test("adapter: context hook cut aligns to entry ids across bash and duplicate-te
     {
       ...ctx,
       getContextUsage: () => ({ tokens: 175_000, contextWindow: 200_000 }),
-      sessionManager: { ...ctx.sessionManager, buildContextEntries: () => grown },
+      sessionManager: sessionManagerOf(grown, sessionFile),
     } as never,
   )) as { messages: unknown[] } | undefined;
   assert.ok(reapply);
@@ -1194,6 +1205,57 @@ test("adapter: async compaction is single-flight and drains the newest queued sp
   );
 });
 
+/** A plain chat, one request per turn, in a small window: every answer is about
+ * a fifth of it. Returns what each request sent and the rows it left. */
+async function plainChat(turns: number, answer: () => Promise<unknown>) {
+  const contextWindow = 16_000;
+  writeLcmConfig({ keepRecentTokens: 2_000 });
+  try {
+    const fake = makeFakePi();
+    mod(fake.pi as never);
+    const sessionFile = uniqueSessionFile();
+    const entries: FakeEntry[] = [msgEntry("u0", "user", "question 0")];
+    await startSession(fake.handlers, entries, sessionFile);
+    const mark = metricsMark();
+    const ctx = kickCtx(sessionFile, entries, answer);
+    const sent: AgentMessages[] = [];
+    let tokens = 100;
+    for (let t = 0; t < turns; t++) {
+      const messages = entries.flatMap((e) => sessionEntryToContextMessages(e as never));
+      const usage = { tokens, contextWindow };
+      const result = (await fake.handlers.get("context")!(
+        { messages } as never,
+        { ...ctx, getContextUsage: () => usage } as never,
+      )) as { messages: AgentMessages } | undefined;
+      sent.push(result?.messages ?? messages);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      entries.push(msgEntry(`a${t}`, "assistant", `answer ${t} ${"x".repeat(12_000)}`));
+      entries.push(msgEntry(`u${t + 1}`, "user", `question ${t + 1}`));
+      tokens = Math.ceil(contextChars(sent[t]!) / CHARS_PER_TOKEN) + 3_000;
+      await fake.handlers.get("turn_end")!({} as never, ctx as never);
+    }
+    await fake.handlers.get("session_shutdown")!({} as never, {} as never);
+    return { sent, rows: metricsSince(basename(lcmDbPath(sessionFile)), mark) };
+  } finally {
+    removeWrittenConfig();
+  }
+}
+
+test("adapter: a plain chat is replaced at the swap line", async () => {
+  let calls = 0;
+  const { sent, rows } = await plainChat(9, async () => {
+    calls++;
+    return { content: [{ type: "text", text: `summary ${calls}` }] };
+  });
+  assert.equal(rows.filter((m) => m.kind === "swap-applied").length, 1);
+  const fronts = sent.map((messages) => JSON.stringify(messages[0]));
+  assert.equal(
+    fronts.filter((front, i) => i > 0 && front !== fronts[i - 1]).length,
+    1,
+    "the front of the request changes with a replacement only",
+  );
+});
+
 test("adapter: a pass whose model changed under it is discarded and re-run", async () => {
   const fake = makeFakePi();
   mod(fake.pi as never);
@@ -1234,6 +1296,113 @@ test("adapter: a pass whose model changed under it is discarded and re-run", asy
   const reader = new LcmStore(lcmDbPath(sessionFile));
   assert.ok(reader.stats().summaries > 0, "the second pass left its rows in place");
   reader.close();
+});
+
+test("adapter: the tail starts at the same message for Pi and for the store", async () => {
+  const call = (id: string) => [{ type: "toolCall", id, name: "read", arguments: {} }];
+  const body = (id: string) => `${id} ${"x".repeat(6_000)}`;
+  const result = (id: string) => ({
+    ...msgEntry(`r${id}`, "toolResult", body(id)),
+    message: { role: "toolResult", toolCallId: id, content: body(id) },
+  });
+  const steps = (from: number, to: number) =>
+    Array.from({ length: to - from }, (_, i) => String(from + i)).flatMap((id) => [
+      msgEntry(`a${id}`, "assistant", call(id)),
+      result(id),
+    ]);
+  const compaction = (id: string, firstKeptEntryId: string): FakeEntry => ({
+    id,
+    type: "compaction",
+    summary: `summary ${id}`,
+    firstKeptEntryId,
+    tokensBefore: 10,
+    timestamp: "2026-01-01T00:00:00.000Z",
+  });
+  // The second compaction keeps messages from before the first one, and a retry
+  // has taken a message out again. Pi lists both entries and sends neither, and
+  // a system message is sent but not part of the event.
+  const branch: FakeEntry[] = [
+    msgEntry("u0", "user", "question"),
+    ...steps(0, 4),
+    compaction("c1", "a1"),
+    ...steps(4, 7),
+    compaction("c2", "a2"),
+    ...steps(7, 13),
+    msgEntry("gone", "assistant", "an answer that failed"),
+    { id: "edit", type: "context_edit", targetId: "gone", replacement: null },
+    msgEntry("s1", "system", "new instructions"),
+    ...steps(13, 14),
+    msgEntry("u1", "user", "go on"),
+    ...steps(14, 16),
+  ];
+  const linked = branch.map((entry, i) => ({ ...entry, parentId: branch[i - 1]?.id ?? null }));
+  const leaf = linked[linked.length - 1]!.id;
+  const projection = buildSessionProjection(linked as never, leaf);
+  const messages = projection.messages.filter((message) => message.role !== "system");
+
+  writeLcmConfig({ keepRecentTokens: 2_000 });
+  try {
+    const fake = makeFakePi();
+    mod(fake.pi as never);
+    const sessionFile = uniqueSessionFile();
+    await startSession(fake.handlers, linked, sessionFile);
+    const writer = new LcmStore(lcmDbPath(sessionFile));
+    const { id } = writer.insertSummary({
+      kind: "leaf",
+      text: "ready summary",
+      tokens: 5,
+      depth: 0,
+      firstEntryId: "a2",
+      lastEntryId: "r12",
+      messageIds: writer.messagesInSpan("a2", "r12").map((m) => m.id),
+    });
+    writer.close();
+    const ctx = {
+      ...kickCtx(sessionFile, linked, async () => ({ content: [] })),
+      sessionManager: {
+        ...sessionManagerOf(linked, sessionFile),
+        buildSessionProjection: () => projection,
+      },
+    };
+    const sent = (await fake.handlers.get("context")!({ messages } as never, ctx as never)) as {
+      messages: Array<{ role: string; content: unknown }>;
+    };
+    assert.ok(JSON.stringify(sent.messages[0]).includes(`[lcm:summary #${id} `));
+    assert.deepEqual(sent.messages[1]!.content, call("13"), "the first message after r12");
+    await fake.handlers.get("session_shutdown")!({} as never, {} as never);
+  } finally {
+    removeWrittenConfig();
+  }
+});
+
+test("adapter: queued passes count against the limit, however often a pass is discarded", async () => {
+  const fake = makeFakePi();
+  mod(fake.pi as never);
+  const sessionFile = uniqueSessionFile();
+  const entries = agedEntries();
+  await startSession(fake.handlers, entries, sessionFile);
+  const mark = metricsMark();
+  let release = (): void => {};
+  const ctx = kickCtx(
+    sessionFile,
+    entries,
+    () =>
+      new Promise((resolve) => {
+        release = () => resolve({ content: [{ type: "text", text: "summary" }] });
+      }),
+  );
+  const messages = entries.flatMap((e) => sessionEntryToContextMessages(e as never));
+  // Every request comes from the other model, so every pass is stale when it ends.
+  for (let turn = 0; turn < 8; turn++) {
+    const model = { provider: "test", id: `model-${turn % 2}` };
+    const finish = release;
+    await fake.handlers.get("context")!({ messages } as never, { ...ctx, model } as never);
+    finish();
+    await settle();
+  }
+  const rows = metricsSince(basename(lcmDbPath(sessionFile)), mark);
+  assert.equal(rows.filter((m) => m.kind === "compaction-stale").length, 3);
+  await fake.handlers.get("session_shutdown")!({} as never, {} as never);
 });
 
 test("adapter: a pass whose summarizer fails stores its fallback through the run", async () => {

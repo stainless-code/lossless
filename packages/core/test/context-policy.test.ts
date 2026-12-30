@@ -46,10 +46,9 @@ const WINDOW = 1_000_000;
 const SWAP = 0.7;
 const RECUT = 0.85;
 
-const arraySpanBounds: ContextPolicyDeps["spanBounds"] = (aged) => ({
-  firstEntryId: aged[0].entryId,
-  lastEntryId: (aged[aged.length - 1] ?? aged[0]).entryId,
-});
+/** `e7` sits in row 7. */
+const arrayRows: ContextPolicyDeps["rowsOf"] = (entryIds) =>
+  new Map(entryIds.map((entryId) => [entryId, Number(entryId.slice(1))]));
 
 function rawMsgs(n: number): { role: string; content: string }[] {
   return Array.from({ length: n }, (_, i) => ({
@@ -147,7 +146,7 @@ function run(opts: Opts = {}) {
     cutIndexFor: fakeCut === undefined ? cutIndexFor : () => fakeCut,
     cutMayReplace,
     frontier: () => opts.frontierNodes ?? (opts.summary ? [opts.summary] : []),
-    spanBounds: arraySpanBounds,
+    rowsOf: arrayRows,
     buildSynthetic,
     redact: opts.redact ?? ((text: string) => text),
   };
@@ -515,7 +514,7 @@ test("context policy: a session with one user turn swaps instead of bailing on t
     cutIndexFor,
     cutMayReplace,
     frontier: (a, b) => (a === "e0" && b === `e${cut - 1}` ? [summary(`e${cut - 1}`)] : []),
-    spanBounds: arraySpanBounds,
+    rowsOf: arrayRows,
     buildSynthetic,
     redact: (text: string) => text,
   };
@@ -597,7 +596,7 @@ test("context policy: a recommit onto a foreign tail drops the pin before re-cut
       cutIndexFor: () => 4,
       cutMayReplace,
       frontier: () => [],
-      spanBounds: arraySpanBounds,
+      rowsOf: arrayRows,
       buildSynthetic,
       redact: (text: string) => text,
     },
@@ -718,7 +717,7 @@ test("stable pin: tail identity mismatch clears the pin", () => {
     cutIndexFor: () => 2,
     cutMayReplace,
     frontier: () => [summary("e1")],
-    spanBounds: arraySpanBounds,
+    rowsOf: arrayRows,
     buildSynthetic,
     redact: (text: string) => text,
   });
@@ -824,7 +823,7 @@ test("context policy: real cut pipeline end-to-end lands on a user boundary", ()
     cutIndexFor,
     cutMayReplace,
     frontier: (a, b) => (a === "e0" && b === "e13" ? [summary("e13")] : []),
-    spanBounds: arraySpanBounds,
+    rowsOf: arrayRows,
     buildSynthetic,
     redact: (text: string) => text,
   };
@@ -852,50 +851,36 @@ test("context policy: real cut pipeline end-to-end lands on a user boundary", ()
   );
 });
 
-test("policy: a compaction entry at the head of the aged set is not the span's first end", () => {
-  const s = new LcmStore(":memory:");
-  for (const id of ["e0", "e1", "e2", "e3", "c1"]) {
-    s.insertMessage({ entryId: id, role: "user", text: id, tokens: 1, timestamp: 0 });
-  }
-  const ctxEntries: AlignedEntry[] = [
-    { entryId: "c1", role: "compactionSummary", text: "pi summary" },
-    ...entries(4),
-  ];
+test("policy: a compaction entry at the head is replaced together with the entries it follows", () => {
+  // Pi puts its compaction entry first; the store holds it after the kept ones.
+  const rows = new Map(["e0", "e1", "e2", "e3", "c1", "n1", "n2"].map((id, i) => [id, i]));
+  const context = ["c1", "e0", "e1", "e2", "e3", "n1", "n2"];
   const asked: Array<[string, string]> = [];
-  const result = applyContextPolicy(
-    {
-      rawMessages: rawMsgs(5),
-      getCtxEntries: () => ctxEntries,
-      occupancy: 0.9,
-      tokens: 900_000,
-      contextWindow: WINDOW,
-      modelKey: "test/model",
-      thresholds: {},
-      keepRecentTokens: 20_000,
-      summaryTokens: 1500,
-      clampNotified: false,
-      commitState: null,
-      pinnedModelKey: "test/model",
-      pinnedWindow: WINDOW,
-    },
-    {
-      thresholds: () => ({ swap: SWAP, recut: RECUT, clamped: false }),
-      nextAction,
-      cutIndexFor: () => 3,
-      cutMayReplace,
-      frontier: (first, last) => {
-        asked.push([first, last]);
-        return first === "e0" && last === "c1" ? [summary("c1")] : [];
+  const at = (cut: number) =>
+    applyContextPolicy(
+      {
+        ...recommitInput(null),
+        rawMessages: rawMsgs(7),
+        getCtxEntries: () =>
+          context.map((entryId) => ({ entryId, role: "user", text: `text ${entryId}` })),
       },
-      spanBounds: (aged) => s.spanBounds(aged.map((entry) => entry.entryId)),
-      buildSynthetic,
-      redact: (text: string) => text,
-    },
-  );
-  assert.deepEqual(asked, [["e0", "c1"]]);
-  assert.equal(result.outcome, "swap");
-  assert.equal(result.commitState?.cutCount, 3);
-  s.close();
+      {
+        ...recommitDeps((first, last) => {
+          asked.push([first, last]);
+          return first === "e0" && last === "c1" ? [summary("c1")] : [];
+        }),
+        cutIndexFor: () => cut,
+        rowsOf: (ids) => new Map(ids.flatMap((id) => (rows.has(id) ? [[id, rows.get(id)!]] : []))),
+      },
+    );
+  const whole = at(5);
+  assert.equal(whole.outcome, "swap");
+  assert.equal(whole.commitState?.cutCount, 5);
+  assert.equal(at(3).outcome, "kick", "e2 and e3 would be in the summary and in the tail");
+  assert.deepEqual(asked, [
+    ["e0", "c1"],
+    ["e0", "c1"],
+  ]);
 });
 
 test("policy: an aged set the store holds none of bails instead of kicking", () => {
@@ -923,7 +908,7 @@ test("policy: an aged set the store holds none of bails instead of kicking", () 
       frontier: () => {
         throw new Error("a bail must not ask for a frontier");
       },
-      spanBounds: () => null,
+      rowsOf: () => new Map(),
       buildSynthetic,
       redact: (text: string) => text,
     },
@@ -968,7 +953,7 @@ function recommitDeps(frontier: ContextPolicyDeps["frontier"]): ContextPolicyDep
     cutIndexFor: () => 3,
     cutMayReplace,
     frontier,
-    spanBounds: arraySpanBounds,
+    rowsOf: arrayRows,
     buildSynthetic,
     redact: (text: string) => text,
   };
@@ -1018,17 +1003,71 @@ test("recommit: the projection is the frontier, oldest first, every node rendere
   assert.ok(content.includes("[lcm:summary #3 depth 0 span e2..e2]\nsummary THREE"), content);
 });
 
-test("recommit: a frontier that stops short of the boundary kicks compaction of the aged span", () => {
-  const result = applyContextPolicy(
-    recommitInput(null),
-    recommitDeps(() => [summaryNode(1, "summary ONE", ["e0", "e1"])]),
+/** Ten entries, of which the first eight are old. */
+function shortRun(ends: Array<[string, string]>, over: Partial<ContextPolicyInput> = {}) {
+  const nodes = ends.map((span, i) => summaryNode(i + 1, `summary ${i + 1}`, span));
+  return applyContextPolicy(
+    {
+      ...recommitInput(null),
+      rawMessages: rawMsgs(10),
+      getCtxEntries: () => entries(10),
+      occupancy: 0.75,
+      ...over,
+    },
+    { ...recommitDeps(() => nodes), cutIndexFor: () => 8 },
   );
-  const kick = asOutcome(result, "kick");
-  assert.equal(kick.commitState, null);
+}
+
+test("ready run: summaries that end before the boundary replace exactly what they cover", () => {
+  const result = shortRun([
+    ["e0", "e2"],
+    ["e3", "e5"],
+  ]);
+  const swapped = asOutcome(result, "swap");
+  assert.equal(result.commitState?.cutCount, 6);
+  assert.deepEqual(swapped.messages.slice(1), rawMsgs(10).slice(6));
+  assert.equal(result.commitState?.tailKey, tailKeyOf(rawMsgs(10)[6]));
+});
+
+test("ready run: less than half of what waits starts a pass, unless raw history is past the re-cut line", () => {
+  const kick = asOutcome(shortRun([["e0", "e1"]]), "kick");
+  assert.equal(kick.aged.length, 8);
+  assert.equal(kick.waitingFrom, "e0");
+  assert.equal(shortRun([["e0", "e1"]], { occupancy: 0.9 }).commitState?.cutCount, 2);
+
+  const pinned = asOutcome(
+    shortRun([["e0", "e3"]], { occupancy: 0.9, commitState: pin(3) }),
+    "kick",
+  );
+  assert.equal(pinned.waitingFrom, "e3", "what the standing replacement covers is not waiting");
+  assert.deepEqual(pinned.messages, [pin(3).synthetic, ...rawMsgs(10).slice(3)]);
+});
+
+test("ready run: a gap ends it, and a later summary is not used past the gap", () => {
+  const gap = shortRun([
+    ["e0", "e4"],
+    ["e6", "e7"],
+  ]);
+  assert.equal(gap.commitState?.cutCount, 5);
   assert.deepEqual(
-    kick.aged.map((e) => e.entryId),
-    ["e0", "e1", "e2"],
+    gap.commitState?.applied.map((n) => n.id),
+    [1],
   );
+  assert.equal(shortRun([["e1", "e7"]]).outcome, "kick", "the first entry is covered by nothing");
+});
+
+test("ready run: no short cut where the entries and the messages do not line up", () => {
+  const listed = entries(10);
+  // The host sends nothing for this entry, so every message before it is off by one.
+  listed.splice(7, 0, { entryId: "e99", role: "assistant", text: "taken out again" });
+  const result = shortRun([["e0", "e5"]], { getCtxEntries: () => listed });
+  assert.equal(result.outcome, "kick");
+});
+
+test("ready run: over the summary budget, a pass condenses it", () => {
+  const result = shortRun([["e0", "e5"]], { summaryTokens: 5 });
+  assert.equal(asOutcome(result, "kick").reason, "summary-missing");
+  assert.ok(result.metrics.some((m) => m.kind === "projection-over-budget"));
 });
 
 test("recommit: a token cap no projection can meet is refused, and a met one keeps both pointers", () => {
