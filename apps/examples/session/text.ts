@@ -9,7 +9,10 @@ export function makeStable({ home }: Home): (text: string) => string {
   const same = (length: number) => (found: string) => {
     const known = seen.get(found);
     if (known) return known;
-    const next = createHash("sha256").update(`id ${seen.size}`).digest("hex").slice(0, length);
+    const next = createHash("sha256")
+      .update(`id ${seen.size}`)
+      .digest("hex")
+      .slice(0, length);
     seen.set(found, next);
     return next;
   };
@@ -24,8 +27,14 @@ export function makeStable({ home }: Home): (text: string) => string {
       .replaceAll(/\b[0-9a-f]{16}\b/gu, session)
       .replaceAll(/\b(?=[0-9a-f]*\d)[0-9a-f]{8}\b/gu, entry)
       .replaceAll(/\bmsg_\w{26}/gu, (id) => `msg_${message(id)}`)
-      .replaceAll(/\d{4}-\d\d-\d\d([ T])\d\d:\d\d(:\d\d\.\d+Z)?/gu, "2026-12-30$114:05$2")
-      .replaceAll(/\d{4}-\d\d-\d\dT\d\d-\d\d-\d\d-\d{3}Z/gu, "2026-12-30T14-05-00-000Z")
+      .replaceAll(
+        /\d{4}-\d\d-\d\d([ T])\d\d:\d\d(:\d\d\.\d+Z)?/gu,
+        "2026-12-30$114:05$2",
+      )
+      .replaceAll(
+        /\d{4}-\d\d-\d\dT\d\d-\d\d-\d\d-\d{3}Z/gu,
+        "2026-12-30T14-05-00-000Z",
+      )
       .replaceAll(/\bnode v[\d.]+, \w+\/\w+/gu, "node …, …")
       .replaceAll(/\b\d+ ?ms\b/gu, "40 ms");
 }
@@ -38,7 +47,8 @@ export function only(text: string, wanted: readonly RegExp[]): string {
     else if (shown.at(-1) !== "…") shown.push("…");
   }
   for (const pattern of wanted) {
-    if (!shown.some((line) => pattern.test(line))) throw new Error(`no line for ${pattern}`);
+    if (!shown.some((line) => pattern.test(line)))
+      throw new Error(`no line for ${pattern}`);
   }
   return shown.join("\n");
 }

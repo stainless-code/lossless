@@ -33,7 +33,12 @@ export interface MemoryOptions {
   keepRecentTokens: number;
 }
 
-export function createMemory({ store, host, contextWindow, keepRecentTokens }: MemoryOptions) {
+export function createMemory({
+  store,
+  host,
+  contextWindow,
+  keepRecentTokens,
+}: MemoryOptions) {
   // What was replaced last time. Keep it as long as the session runs.
   let commitState: CommitState | null = null;
   let pinned = { pinnedModelKey: "", pinnedWindow: 0, clampNotified: false };
@@ -41,14 +46,22 @@ export function createMemory({ store, host, contextWindow, keepRecentTokens }: M
   const failures = new Map<string, FailedBoundary>();
 
   /** Writes summaries in the background. The next request can have them. */
-  async function summarize(aged: readonly AlignedEntry[], entries: readonly IngestibleEntry[]) {
+  async function summarize(
+    aged: readonly AlignedEntry[],
+    entries: readonly IngestibleEntry[],
+  ) {
     const old = entries.slice(0, aged.length);
-    const span = { firstEntryId: old[0]!.entryId, lastEntryId: old.at(-1)!.entryId };
+    const span = {
+      firstEntryId: old[0]!.entryId,
+      lastEntryId: old.at(-1)!.entryId,
+    };
     const llm = makeLlm(host, {}, { session: "s1", span, sink: () => {} });
     if (!llm) throw new Error("There is no model for summaries");
     const { token } = store.openRun();
     try {
-      await runCompaction(store.forRun(token), { span: old }, llm, { redact: redactSecrets });
+      await runCompaction(store.forRun(token), { span: old }, llm, {
+        redact: redactSecrets,
+      });
       store.commitRun(token);
     } finally {
       store.abandonRun(token); // Does nothing after a commit.
@@ -58,8 +71,12 @@ export function createMemory({ store, host, contextWindow, keepRecentTokens }: M
   /** Call this before each request, with the whole session. Send what comes back. */
   function prepare(entries: readonly IngestibleEntry[]) {
     ingestEntries(store, [...entries]);
-    const all: AssemblyMsg[] = entries.map(({ role, text: content }) => ({ role, content }));
-    const chars = (commitState && projectionChars(commitState, all)) ?? contextChars(all);
+    const all: AssemblyMsg[] = entries.map(({ role, text: content }) => ({
+      role,
+      content,
+    }));
+    const chars =
+      (commitState && projectionChars(commitState, all)) ?? contextChars(all);
     const tokens = tokensFromChars(chars);
     const modelKey = host.session()?.key ?? "";
 
@@ -107,7 +124,11 @@ export function createMemory({ store, host, contextWindow, keepRecentTokens }: M
       }
     }
     const send = ("messages" in result && result.messages) || all;
-    return { outcome: result.outcome, send, tokens: tokensFromChars(contextChars(send)) };
+    return {
+      outcome: result.outcome,
+      send,
+      tokens: tokensFromChars(contextChars(send)),
+    };
   }
 
   return { prepare, idle: () => pass ?? Promise.resolve() };

@@ -25,7 +25,9 @@ framework-picker fieldset {
 
 /* What a program printed: a long line goes on below, so that nobody has to scroll for it.
    Blume gives the languages other names once its script is there. */
-.prose pre:is([data-language="txt"], [data-language="text"], [data-language="Text"]) > code {
+.prose
+  pre:is([data-language="txt"], [data-language="text"], [data-language="Text"])
+  > code {
   overflow-wrap: anywhere;
   white-space: pre-wrap;
 

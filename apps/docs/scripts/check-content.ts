@@ -39,7 +39,8 @@ const filesIn = (folder: string, ending: RegExp): string[] =>
 const wordsIn = (text: string): number =>
   text.split(/\s+/u).filter((word) => /\w/u.test(word)).length;
 
-const startOf = (text: string): string => `"${text.replaceAll(/\s+/gu, " ").trim().slice(0, 50)}…"`;
+const startOf = (text: string): string =>
+  `"${text.replaceAll(/\s+/gu, " ").trim().slice(0, 50)}…"`;
 
 /** What a reader sees as sentences: no code, link targets, components or directives. */
 const proseOf = (body: string): string =>
@@ -54,7 +55,9 @@ const proseOf = (body: string): string =>
 
 function wordProblems(text: string): string[] {
   const found = (pattern: RegExp, why: string): string[] => {
-    const words = new Set([...text.matchAll(pattern)].map(([word]) => word.toLowerCase()));
+    const words = new Set(
+      [...text.matchAll(pattern)].map(([word]) => word.toLowerCase()),
+    );
     return words.size > 0 ? [`${why}: ${[...words].join(", ")}`] : [];
   };
   return [
@@ -77,7 +80,10 @@ function lengthProblems(prose: string): string[] {
     ...block
       .split(/(?<=[.!?:]["*)]*)\s+/u)
       .filter((sentence) => wordsIn(sentence) > SENTENCE_WORDS)
-      .map((sentence) => `a sentence of ${wordsIn(sentence)} words: ${startOf(sentence)}`),
+      .map(
+        (sentence) =>
+          `a sentence of ${wordsIn(sentence)} words: ${startOf(sentence)}`,
+      ),
   ]);
 }
 
@@ -117,10 +123,14 @@ function codeProblems(body: string): string[] {
     ...(/<CodeBlock\b|\?raw\b/u.test(body)
       ? ["loads code from a file, which agents don't see"]
       : []),
-    ...fences.filter(([, , , , code = ""]) => code.trim() === "").map(() => "an empty code block"),
+    ...fences
+      .filter(([, , , , code = ""]) => code.trim() === "")
+      .map(() => "an empty code block"),
     ...fences
       .filter(([, , , language = ""]) => language.trim() === "")
-      .map(([, , , , code = ""]) => `code without a language: ${startOf(code)}`),
+      .map(
+        ([, , , , code = ""]) => `code without a language: ${startOf(code)}`,
+      ),
   ];
 }
 
@@ -130,16 +140,21 @@ const isGenerated = (route: string): boolean =>
 
 const pages = new Map<string, Head>();
 for (const file of filesIn("content", /\.mdx$/u)) {
-  const route = file.replace(/^content/u, "").replace(/(?:\/index)?\.mdx$/u, "");
+  const route = file
+    .replace(/^content/u, "")
+    .replace(/(?:\/index)?\.mdx$/u, "");
   const generated = isGenerated(route);
   const source = readFileSync(join(app, file), "utf8");
-  const [, yaml = "", body = ""] = /^---\n([\s\S]*?)\n---\n([\s\S]*)$/u.exec(source) ?? [];
+  const [, yaml = "", body = ""] =
+    /^---\n([\s\S]*?)\n---\n([\s\S]*)$/u.exec(source) ?? [];
   const head = Bun.YAML.parse(yaml) as Head;
   pages.set(route, head);
   if (generated) continue;
   if (body.includes(STUB)) notes.push(`${route} isn't written yet`);
   const prose = proseOf(body);
-  const words = [head.title, head.seo?.title, head.description, prose].join("\n");
+  const words = [head.title, head.seo?.title, head.description, prose].join(
+    "\n",
+  );
   const same = withExamples(source) === source;
   for (const problem of [
     ...headProblems(head),
@@ -157,7 +172,8 @@ const listed = sidebar.flatMap(({ items }) => items);
 const inHeader = header.map(({ path }) => path).filter((path) => path !== "/");
 const OUTSIDE = new Set([...inHeader, "/brand"]);
 /** A page of `content/`, or one that is made elsewhere, such as the changelog. */
-const isPage = (route: string): boolean => pages.has(route) || OUTSIDE.has(route);
+const isPage = (route: string): boolean =>
+  pages.has(route) || OUTSIDE.has(route);
 for (const route of listed) {
   if (!pages.has(route)) problems.push(`navigation: ${route} has no page`);
   if (listed.indexOf(route) !== listed.lastIndexOf(route)) {
@@ -195,7 +211,8 @@ for (const field of ["title", "description"] as const) {
   const seen = new Map<string, string>();
   for (const [route, head] of pages) {
     if (isGenerated(route)) continue;
-    const text = field === "title" ? (head.seo?.title ?? head.title) : head.description;
+    const text =
+      field === "title" ? (head.seo?.title ?? head.title) : head.description;
     const before = seen.get(text ?? "");
     if (before) problems.push(`${route}: same ${field} as ${before}`);
     seen.set(text ?? "", route);

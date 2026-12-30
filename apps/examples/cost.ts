@@ -11,8 +11,14 @@ import { writeSteps } from "./session/project.ts";
 const STEPS = 30;
 /** One request each. */
 const TOPICS = 100;
-const tools = Array.from({ length: STEPS }, (_, step) => `Step ${step}. Read the next files.`);
-const chat = Array.from({ length: TOPICS }, (_, topic) => `Topic ${topic}. What should it do?`);
+const tools = Array.from(
+  { length: STEPS },
+  (_, step) => `Step ${step}. Read the next files.`,
+);
+const chat = Array.from(
+  { length: TOPICS },
+  (_, topic) => `Topic ${topic}. What should it do?`,
+);
 
 interface Cost {
   requests: number;
@@ -24,7 +30,8 @@ interface Cost {
   read: number;
 }
 
-const sum = (values: readonly number[]): number => values.reduce((all, value) => all + value, 0);
+const sum = (values: readonly number[]): number =>
+  values.reduce((all, value) => all + value, 0);
 const allTextOf = ({ messages }: Request): string =>
   messages.map((message) => `${message.role}\n${textOf(message)}\n`).join("");
 
@@ -47,7 +54,9 @@ async function play(says: readonly string[], lossless: boolean): Promise<Cost> {
   try {
     for (const text of says) await pi.say(text);
     const session = pi.model.requests.filter(({ kind }) => kind === "session");
-    const summaries = pi.model.requests.filter(({ kind }) => kind === "summary");
+    const summaries = pi.model.requests.filter(
+      ({ kind }) => kind === "summary",
+    );
     return {
       requests: session.length,
       sent: sum(session.map(({ tokens }) => tokens)),
@@ -63,14 +72,24 @@ async function play(says: readonly string[], lossless: boolean): Promise<Cost> {
 }
 
 /** Rounded, because a pass can end one request earlier or later. */
-const round = (value: number): string => Number(value.toPrecision(2)).toLocaleString("en-US");
+const round = (value: number): string =>
+  Number(value.toPrecision(2)).toLocaleString("en-US");
 
 async function compare(says: readonly string[]): Promise<string> {
-  const [alone, lossless] = await Promise.all([play(says, false), play(says, true)]);
+  const [alone, lossless] = await Promise.all([
+    play(says, false),
+    play(says, true),
+  ]);
   const row = (name: string, key: keyof Cost): string =>
-    [name.padEnd(30), round(alone[key]).padStart(12), round(lossless[key]).padStart(12)].join("");
+    [
+      name.padEnd(30),
+      round(alone[key]).padStart(12),
+      round(lossless[key]).padStart(12),
+    ].join("");
   return [
-    `${alone.requests} requests`.padEnd(30) + "Pi alone".padStart(12) + "Lossless".padStart(12),
+    `${alone.requests} requests`.padEnd(30) +
+      "Pi alone".padStart(12) +
+      "Lossless".padStart(12),
     row("tokens sent, all requests", "sent"),
     row("of these, fresh ones", "fresh"),
     row("largest request", "largest"),
@@ -80,10 +99,13 @@ async function compare(says: readonly string[]): Promise<string> {
 }
 
 /** A chat has one request for each message, and work with tools has many. */
-export async function recordCost(output: (path: string, text: string) => void): Promise<void> {
+export async function recordCost(
+  output: (path: string, text: string) => void,
+): Promise<void> {
   const [talk, work] = await Promise.all([compare(chat), compare(tools)]);
   output("cost-chat.txt", talk);
   output("cost-tools.txt", work);
 }
 
-if (import.meta.main) await recordCost((path, text) => console.log(`${path}\n${text}\n`));
+if (import.meta.main)
+  await recordCost((path, text) => console.log(`${path}\n${text}\n`));

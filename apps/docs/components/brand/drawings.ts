@@ -3,7 +3,13 @@
  * colored part, the one that answers the tool's question. The flat marks and
  * the steel ones (`steel.ts`) both come from here.
  */
-export type Mark = "stainless" | "codemap" | "persist" | "layers" | "lossless" | "verdict";
+export type Mark =
+  | "stainless"
+  | "codemap"
+  | "persist"
+  | "layers"
+  | "lossless"
+  | "verdict";
 export type ToolMark = Exclude<Mark, "stainless">;
 export type Point = readonly [x: number, y: number];
 
@@ -31,7 +37,10 @@ const block = (x: number, y: number, width: number, height: number): Shape => ({
   ],
 });
 
-export const DRAWINGS: Record<ToolMark, { body: readonly Shape[]; answer: Shape }> = {
+export const DRAWINGS: Record<
+  ToolMark,
+  { body: readonly Shape[]; answer: Shape }
+> = {
   // A C made of files, with the one you asked for in the middle.
   codemap: {
     body: [
@@ -89,13 +98,14 @@ export const DRAWINGS: Record<ToolMark, { body: readonly Shape[]; answer: Shape 
 };
 
 /** Main color, and the muted one for the blocks around it in colored steel. */
-export const STEEL_COLORS: Record<ToolMark, { answer: string; body: string }> = {
-  codemap: { answer: "#2f62f0", body: "#5f7fd0" },
-  persist: { answer: "#eba900", body: "#c79a3a" },
-  layers: { answer: "#0fa389", body: "#4f9e90" },
-  lossless: { answer: "#7a57f2", body: "#8474c4" },
-  verdict: { answer: "#e0402f", body: "#c4685e" },
-};
+export const STEEL_COLORS: Record<ToolMark, { answer: string; body: string }> =
+  {
+    codemap: { answer: "#2f62f0", body: "#5f7fd0" },
+    persist: { answer: "#eba900", body: "#c79a3a" },
+    layers: { answer: "#0fa389", body: "#4f9e90" },
+    lossless: { answer: "#7a57f2", body: "#8474c4" },
+    verdict: { answer: "#e0402f", body: "#c4685e" },
+  };
 
 export const CORNER = 0.9;
 
@@ -137,11 +147,14 @@ export const toPath = (shape: Shape): string => {
   return `${corners.join("")}Z`;
 };
 
-export const bodyPath = (mark: ToolMark): string => DRAWINGS[mark].body.map(toPath).join("");
+export const bodyPath = (mark: ToolMark): string =>
+  DRAWINGS[mark].body.map(toPath).join("");
 
-export const answerPath = (mark: ToolMark): string => toPath(DRAWINGS[mark].answer);
+export const answerPath = (mark: ToolMark): string =>
+  toPath(DRAWINGS[mark].answer);
 
 /** The company mark: a panel, four screws and a dial. Same as `public/logo.svg`. */
 export const PANEL_PATH =
   "M14 4h20a10 10 0 0 1 10 10v20a10 10 0 0 1-10 10H14A10 10 0 0 1 4 34V14A10 10 0 0 1 14 4ZM11 9a2 2 0 1 0 0 4 2 2 0 0 0 0-4ZM37 9a2 2 0 1 0 0 4 2 2 0 0 0 0-4ZM11 35a2 2 0 1 0 0 4 2 2 0 0 0 0-4ZM37 35a2 2 0 1 0 0 4 2 2 0 0 0 0-4ZM24 14.25a9.75 9.75 0 1 0 0 19.5 9.75 9.75 0 0 0 0-19.5Z";
-export const DIAL_PATH = "M22.75 16.86a7.25 7.25 0 1 0 2.5 0V24a1.25 1.25 0 0 1-2.5 0Z";
+export const DIAL_PATH =
+  "M22.75 16.86a7.25 7.25 0 1 0 2.5 0V24a1.25 1.25 0 0 1-2.5 0Z";

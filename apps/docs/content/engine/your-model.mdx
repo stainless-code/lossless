@@ -31,7 +31,12 @@ Many providers and local programs do. This file has no dependencies:
 {/* example: engine/openai.ts */}
 
 ```ts title="openai.ts"
-import type { ModelAnswer, ModelHost, Reader, ReaderReply } from "lossless-core";
+import type {
+  ModelAnswer,
+  ModelHost,
+  Reader,
+  ReaderReply,
+} from "lossless-core";
 
 interface Provider {
   url: string;
@@ -42,18 +47,28 @@ interface Choice {
   finish_reason: string;
   message: {
     content?: string | null;
-    tool_calls?: { id: string; function: { name: string; arguments: string } }[];
+    tool_calls?: {
+      id: string;
+      function: { name: string; arguments: string };
+    }[];
   };
 }
 
-async function chat({ url, key, model }: Provider, body: object): Promise<Choice> {
+async function chat(
+  { url, key, model }: Provider,
+  body: object,
+): Promise<Choice> {
   const response = await fetch(`${url}/chat/completions`, {
     method: "POST",
-    headers: { "content-type": "application/json", authorization: `Bearer ${key}` },
+    headers: {
+      "content-type": "application/json",
+      authorization: `Bearer ${key}`,
+    },
     body: JSON.stringify({ model, ...body }),
     signal: AbortSignal.timeout(120_000),
   });
-  if (!response.ok) throw new Error(`${response.status} ${await response.text()}`);
+  if (!response.ok)
+    throw new Error(`${response.status} ${await response.text()}`);
   const { choices } = (await response.json()) as { choices: Choice[] };
   if (!choices[0]) throw new Error("The provider sent no answer");
   return choices[0];
@@ -61,24 +76,52 @@ async function chat({ url, key, model }: Provider, body: object): Promise<Choice
 
 /** Writes the summaries. */
 export function openaiHost(provider: Provider): ModelHost<string> {
-  const refTo = (model: string) => ({ key: `openai/${model}`, reasoning: false, model });
+  const refTo = (model: string) => ({
+    key: `openai/${model}`,
+    reasoning: false,
+    model,
+  });
   return {
     notices: { kind: "none" },
     session: () => refTo(provider.model),
-    find: ({ provider: name, id }) => (name === "openai" ? refTo(id) : undefined),
-    complete: async ({ model }, { prompt, maxTokens }): Promise<ModelAnswer> => {
+    find: ({ provider: name, id }) =>
+      name === "openai" ? refTo(id) : undefined,
+    complete: async (
+      { model },
+      { prompt, maxTokens },
+    ): Promise<ModelAnswer> => {
       try {
         const { finish_reason: stop, message } = await chat(
           { ...provider, model },
-          { messages: [{ role: "user", content: prompt }], max_completion_tokens: maxTokens },
+          {
+            messages: [{ role: "user", content: prompt }],
+            max_completion_tokens: maxTokens,
+          },
         );
         if (stop === "length") {
-          return { outcome: "failed", reason: "cut off", capped: true, stop, usage: undefined };
+          return {
+            outcome: "failed",
+            reason: "cut off",
+            capped: true,
+            stop,
+            usage: undefined,
+          };
         }
-        return { outcome: "answer", text: message.content ?? "", stop, usage: undefined };
+        return {
+          outcome: "answer",
+          text: message.content ?? "",
+          stop,
+          usage: undefined,
+        };
       } catch (error) {
         const reason = String(error);
-        return { outcome: "failed", reason, capped: false, stop: "error", usage: undefined };
+        return {
+          outcome: "failed",
+          reason,
+          capped: false,
+          stop: "error",
+          usage: undefined,
+        };
       }
     },
   };
@@ -95,7 +138,11 @@ export function openaiReader(provider: Provider): Reader {
       return {
         next: async (results): Promise<ReaderReply> => {
           for (const { call, text } of results) {
-            messages.push({ role: "tool", tool_call_id: call.id, content: text });
+            messages.push({
+              role: "tool",
+              tool_call_id: call.id,
+              content: text,
+            });
           }
           const { message } = await chat(provider, {
             messages,
@@ -103,11 +150,15 @@ export function openaiReader(provider: Provider): Reader {
           });
           messages.push({ role: "assistant", ...message });
           const text = message.content ?? "";
-          if (!message.tool_calls?.length) return { outcome: "answered", text, usage: undefined };
+          if (!message.tool_calls?.length)
+            return { outcome: "answered", text, usage: undefined };
           const calls = message.tool_calls.map((call) => ({
             id: call.id,
             name: call.function.name,
-            arguments: JSON.parse(call.function.arguments) as Record<string, unknown>,
+            arguments: JSON.parse(call.function.arguments) as Record<
+              string,
+              unknown
+            >,
           }));
           return { outcome: "reads", calls, text, usage: undefined };
         },

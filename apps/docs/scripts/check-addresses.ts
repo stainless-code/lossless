@@ -39,16 +39,18 @@ function linkProblem(link: string): string | undefined {
   return undefined;
 }
 
-const addresses = [...read("sitemap.xml").matchAll(/<loc>([^<]+)<\/loc>/gu)].map(
-  ([, address = ""]) => address,
-);
+const addresses = [
+  ...read("sitemap.xml").matchAll(/<loc>([^<]+)<\/loc>/gu),
+].map(([, address = ""]) => address);
 for (const address of addresses) {
   const route = address.slice(SITE.length + BASE.length) || "/";
   if (!isPage(route)) {
     problems.push(`${address} is in the sitemap and has no page`);
     continue;
   }
-  const canonical = /<link[^>]*rel="canonical"[^>]*>/u.exec(read(join(route, "index.html")))?.[0];
+  const canonical = /<link[^>]*rel="canonical"[^>]*>/u.exec(
+    read(join(route, "index.html")),
+  )?.[0];
   if (!canonical?.includes(`href="${address}"`)) {
     problems.push(`${address} has another canonical link: ${canonical}`);
   }
@@ -64,7 +66,13 @@ for (const page of ["index.html", "404.html"]) {
 const repository = join(import.meta.dirname, "../../..");
 const { stdout } = spawnSync(
   "git",
-  ["grep", "-hoE", `${SITE}${BASE}/[a-z][A-Za-z0-9/._#-]*`, "--", ...product.linkedFrom],
+  [
+    "grep",
+    "-hoE",
+    `${SITE}${BASE}/[a-z][A-Za-z0-9/._#-]*`,
+    "--",
+    ...product.linkedFrom,
+  ],
   { cwd: repository, encoding: "utf8" },
 );
 const inRepository = new Set(stdout.trim().split("\n").filter(Boolean));
@@ -76,7 +84,9 @@ for (const link of inRepository) {
 
 if (release) problems.push(...notes);
 else if (notes.length > 0) {
-  console.log(`check-addresses: still to do, ${notes.length} links in the repository`);
+  console.log(
+    `check-addresses: still to do, ${notes.length} links in the repository`,
+  );
 }
 if (problems.length > 0) {
   console.error(problems.map((line) => `check-addresses: ${line}`).join("\n"));

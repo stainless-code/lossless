@@ -8,7 +8,9 @@ import { STEP_READS, stepPath } from "./model.ts";
 /** About 7,900 tokens. From 32,000 characters on, Lossless describes a file instead. */
 const FILE_CHARS = 31_600;
 
-const verbs = "check load save find count merge sort send open close".split(" ");
+const verbs = "check load save find count merge sort send open close".split(
+  " ",
+);
 const things =
   "Order Price Total Amount State Event Refund Ticket Parcel Shelf Mail Address Customer".split(
     " ",

@@ -10,8 +10,12 @@ export const copyFile = async (url: string): Promise<boolean> => {
     if (typeof ClipboardItem === "undefined") {
       await navigator.clipboard.writeText(await source);
     } else {
-      const text = source.then((svg) => new Blob([svg], { type: "text/plain" }));
-      await navigator.clipboard.write([new ClipboardItem({ "text/plain": text })]);
+      const text = source.then(
+        (svg) => new Blob([svg], { type: "text/plain" }),
+      );
+      await navigator.clipboard.write([
+        new ClipboardItem({ "text/plain": text }),
+      ]);
     }
     return true;
   } catch {

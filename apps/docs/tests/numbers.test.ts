@@ -4,7 +4,8 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 
-const read = (path: string): string => readFileSync(join(import.meta.dirname, "..", path), "utf8");
+const read = (path: string): string =>
+  readFileSync(join(import.meta.dirname, "..", path), "utf8");
 const output = (path: string): string => read(`../examples/output/${path}.txt`);
 const guide = read("content/guides/look-inside.mdx");
 const pi = read("content/agents/pi.mdx");
@@ -31,8 +32,16 @@ test("status in Pi", () => {
     assert.ok(guide.includes(sentence), sentence);
   }
   assert.ok(pi.includes(`in place of the first ${cut} messages`));
-  assert.ok(pi.includes(`\`pinned at cut ${cut}\` means that ${cut} messages are replaced`));
-  assert.ok(pi.includes(`#${found(output("pi/search"), /#(\d+)/u)[0]}\` is the summary`));
+  assert.ok(
+    pi.includes(
+      `\`pinned at cut ${cut}\` means that ${cut} messages are replaced`,
+    ),
+  );
+  assert.ok(
+    pi.includes(
+      `#${found(output("pi/search"), /#(\d+)/u)[0]}\` is the summary`,
+    ),
+  );
 });
 
 test("cost, and what is still without a summary", () => {
@@ -40,17 +49,28 @@ test("cost, and what is still without a summary", () => {
     output("pi/report"),
     /total \| \| (\d+) \| ([\d.]+)k \| 0 \| ([\d.]+)k/u,
   );
-  const count = (thousands = ""): string => (Number(thousands) * 1000).toLocaleString("en-US");
+  const count = (thousands = ""): string =>
+    (Number(thousands) * 1000).toLocaleString("en-US");
   assert.ok(
-    guide.includes(`${calls} requests read ${count(read_)} tokens and wrote ${count(written)}`),
+    guide.includes(
+      `${calls} requests read ${count(read_)} tokens and wrote ${count(written)}`,
+    ),
   );
-  const [inOpenCode] = found(output("opencode/report"), /summary nodes: (\d+)/u);
+  const [inOpenCode] = found(
+    output("opencode/report"),
+    /summary nodes: (\d+)/u,
+  );
   assert.ok(guide.includes(`${inOpenCode} summaries were written`));
   const [share] = found(output("opencode/report"), /at (0\.\d+) occupancy/u);
   assert.ok(guide.includes(`here ${(Number(share) * 100).toFixed(1)}%`));
   const [left] = found(output("pi/doctor"), /coverage \(info\): (\d+)/u);
-  const [leftThere] = found(output("opencode/diagnose"), /coverage \(info\): (\d+)/u);
-  assert.ok(guide.includes(`${left} messages in Pi, or ${leftThere} in OpenCode`));
+  const [leftThere] = found(
+    output("opencode/diagnose"),
+    /coverage \(info\): (\d+)/u,
+  );
+  assert.ok(
+    guide.includes(`${left} messages in Pi, or ${leftThere} in OpenCode`),
+  );
 });
 
 /** The numbers of every row, in any order of the rows. */
@@ -66,9 +86,9 @@ const rowsOf = (text: string, apart: RegExp): string[] =>
     .filter(Boolean)
     .toSorted();
 const tablesIn = (page: string): string[] =>
-  [...read(`content/${page}.mdx`).matchAll(/^\|.*---:.*\|\n((?:^\|.*\n)+)/gmu)].map(
-    ([, rows = ""]) => rows,
-  );
+  [
+    ...read(`content/${page}.mdx`).matchAll(/^\|.*---:.*\|\n((?:^\|.*\n)+)/gmu),
+  ].map(([, rows = ""]) => rows);
 
 test("tables have the recorded numbers", () => {
   for (const [page, recorded] of [
@@ -87,8 +107,8 @@ test("what the sessions cost", () => {
   const cost = read("content/start/cost.mdx");
   const shareOf = (name: string): number => {
     const row = (line: string): number[] =>
-      found(output(name), new RegExp(`${line} +([\\d,]+) +([\\d,]+)`, "u")).map((value) =>
-        Number(value.replaceAll(",", "")),
+      found(output(name), new RegExp(`${line} +([\\d,]+) +([\\d,]+)`, "u")).map(
+        (value) => Number(value.replaceAll(",", "")),
       );
     const [sent, fresh, read_] = [
       row("all requests"),
@@ -107,7 +127,9 @@ test("what the sessions cost", () => {
     output("pi/status"),
     /LCM: (\d+) messages, \d+ summaries, (\d+ KB)/u,
   );
-  assert.ok(cost.includes(`${messages} messages`) && cost.includes(`took ${size}`));
+  assert.ok(
+    cost.includes(`${messages} messages`) && cost.includes(`took ${size}`),
+  );
 });
 
 test("how many facts are found again", () => {
@@ -116,6 +138,11 @@ test("how many facts are found again", () => {
     .map((line) => line.split(" | "))
     .filter(([first = ""]) => /^\| \d/u.test(first))
     // Messages, facts, in the store, in what is sent, found by a search, not found.
-    .map((cells) => [0, 1, 5, 8, 9, 10].map((at) => cells[at]!.replace("| ", "")).join(" "));
-  assert.deepEqual(rowsOf(tablesIn("engine/test")[0]!, /\s*\|\s*/u), recorded.toSorted());
+    .map((cells) =>
+      [0, 1, 5, 8, 9, 10].map((at) => cells[at]!.replace("| ", "")).join(" "),
+    );
+  assert.deepEqual(
+    rowsOf(tablesIn("engine/test")[0]!, /\s*\|\s*/u),
+    recorded.toSorted(),
+  );
 });

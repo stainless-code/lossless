@@ -17,7 +17,9 @@ const write = (name: string, lines: string[]): void =>
 const releases = readdirSync(join(app, "content/changelog"))
   .map((file) => {
     const source = readFileSync(join(app, "content/changelog", file), "utf8");
-    const { changelog, date, description } = Bun.YAML.parse(source.split("---\n")[1] ?? "") as {
+    const { changelog, date, description } = Bun.YAML.parse(
+      source.split("---\n")[1] ?? "",
+    ) as {
       changelog: { version: string };
       date: string;
       description: string;

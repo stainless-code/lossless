@@ -19,6 +19,9 @@ export const standIn: ModelHost<string> = {
 export const messageAt = (n: number): IngestibleEntry => ({
   entryId: `m${n}`,
   role: n % 2 ? "assistant" : "user",
-  text: n === 7 ? "Staging runs on port 48213." : `Message ${n}. ${"More words. ".repeat(120)}`,
+  text:
+    n === 7
+      ? "Staging runs on port 48213."
+      : `Message ${n}. ${"More words. ".repeat(120)}`,
   timestamp: n,
 });

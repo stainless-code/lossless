@@ -41,11 +41,16 @@ export async function startOpenCode({ home, project }: Home, program: string) {
         name: "Stand-in",
         package: "@ai-sdk/openai-compatible",
         settings: { baseURL: model.url, apiKey: "none" },
-        models: { model: { name: "Model", limit: { context: 128_000, output: 8000 } } },
+        models: {
+          model: { name: "Model", limit: { context: 128_000, output: 8000 } },
+        },
       },
     },
   };
-  writeFileSync(join(folder(".config/opencode"), "opencode.json"), JSON.stringify(config));
+  writeFileSync(
+    join(folder(".config/opencode"), "opencode.json"),
+    JSON.stringify(config),
+  );
   const env = {
     PATH: process.env.PATH,
     HOME: home,
@@ -65,7 +70,10 @@ export async function startOpenCode({ home, project }: Home, program: string) {
       headers: { authorization, "content-type": "application/json" },
       body: JSON.stringify(body),
     });
-  const until = async (what: string, isTrue: () => boolean | Promise<boolean>): Promise<void> => {
+  const until = async (
+    what: string,
+    isTrue: () => boolean | Promise<boolean>,
+  ): Promise<void> => {
     for (let tries = 0; tries < 300; tries++) {
       if (await isTrue()) return;
       await new Promise((next) => setTimeout(next, 50));
@@ -84,10 +92,14 @@ export async function startOpenCode({ home, project }: Home, program: string) {
   });
 
   /** Sends something to the session and waits until the model has answered it with text. */
-  const send = async (path: "command" | "prompt", body: object): Promise<void> => {
+  const send = async (
+    path: "command" | "prompt",
+    body: object,
+  ): Promise<void> => {
     const before = model.answers();
     const sent = await post(`/api/session/${SESSION}/${path}`, body);
-    if (!sent.ok) throw new Error(`OpenCode: ${path} failed, ${await sent.text()}`);
+    if (!sent.ok)
+      throw new Error(`OpenCode: ${path} failed, ${await sent.text()}`);
     await until("the answer", () => model.answers() > before);
     await new Promise((next) => setTimeout(next, 250));
   };

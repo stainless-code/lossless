@@ -28,7 +28,14 @@ const GROUPS: Record<string, Group> = {
     title: "Writing summaries",
     description:
       "The connection to your model, a pass over old messages, and repairing what was cut off.",
-    files: ["host", "llm", "compaction-engine", "summarize", "heal", "util/summarizer-config"],
+    files: [
+      "host",
+      "llm",
+      "compaction-engine",
+      "summarize",
+      "heal",
+      "util/summarizer-config",
+    ],
   },
   sending: {
     title: "Deciding what to send",
@@ -47,23 +54,44 @@ const GROUPS: Record<string, Group> = {
     title: "Finding and reading",
     description:
       "Searching a session, reading the original, a second reader, and earlier sessions.",
-    files: ["util/recall-tools", "recall-view", "retrieval", "pattern-scan", "sessions"],
+    files: [
+      "util/recall-tools",
+      "recall-view",
+      "retrieval",
+      "pattern-scan",
+      "sessions",
+    ],
   },
   masking: {
     title: "Masking keys",
-    description: "What replaces known kinds of keys on the way to a model, and how to turn it off.",
+    description:
+      "What replaces known kinds of keys on the way to a model, and how to turn it off.",
     files: ["redact", "util/redact"],
   },
   files: {
     title: "Files and copies",
-    description: "One file for each session, writing a session out, reading it in, and old files.",
-    files: ["util/sidecar-store", "export", "import", "retention", "home-paths"],
+    description:
+      "One file for each session, writing a session out, reading it in, and old files.",
+    files: [
+      "util/sidecar-store",
+      "export",
+      "import",
+      "retention",
+      "home-paths",
+    ],
   },
   reports: {
     title: "Reports and tests",
     description:
       "The log, the reports that are made from it, and a test that hides facts in a session.",
-    files: ["metrics", "util/metrics-sink", "report", "diagnose", "format", "eval"],
+    files: [
+      "metrics",
+      "util/metrics-sink",
+      "report",
+      "diagnose",
+      "format",
+      "eval",
+    ],
   },
 };
 
@@ -89,7 +117,9 @@ const textOf = (comment: string): string =>
     .map((line) => line.replace(/^\s*\* ?/u, "").trim())
     .join("\n")
     .split(/(`[^`]*`)/u)
-    .map((part, at) => (at % 2 ? part : part.replaceAll(/[{}<>]/gu, (sign) => `\\${sign}`)))
+    .map((part, at) =>
+      at % 2 ? part : part.replaceAll(/[{}<>]/gu, (sign) => `\\${sign}`),
+    )
     .join("")
     .trim();
 
@@ -117,12 +147,18 @@ function entriesOf(types: string): Map<string, Entry> {
     // It ends where nothing is open any more.
     let open = 0;
     for (; at < lines.length; at++) {
-      const signs = lines[at]!.replaceAll(/"(?:[^"\\]|\\.)*"|\/\*.*?\*\/|\/\/.*|=>/gu, "");
+      const signs = lines[at]!.replaceAll(
+        /"(?:[^"\\]|\\.)*"|\/\*.*?\*\/|\/\/.*|=>/gu,
+        "",
+      );
       for (const sign of signs) {
         if ("({[".includes(sign)) open += 1;
         if (")}]".includes(sign)) open -= 1;
       }
-      const isLast = open === 0 && !/^\s/u.test(lines[at + 1] ?? "") && !/[=|&]$/u.test(lines[at]!);
+      const isLast =
+        open === 0 &&
+        !/^\s/u.test(lines[at + 1] ?? "") &&
+        !/[=|&]$/u.test(lines[at]!);
       if (isLast) break;
     }
     const code = lines
@@ -131,7 +167,13 @@ function entriesOf(types: string): Map<string, Entry> {
       .join("\n");
     const known = entries.get(name);
     if (known) known.code += `\n${code}`;
-    else entries.set(name, { name, kind: kindOf(code), comment: textOf(comment), code });
+    else
+      entries.set(name, {
+        name,
+        kind: kindOf(code),
+        comment: textOf(comment),
+        code,
+      });
     comment = "";
   }
   return entries;
@@ -149,7 +191,9 @@ const ORDER: readonly Kind[] = ["Functions", "Classes", "Constants", "Types"];
 
 /** The name of each page and its text. */
 export function apiPages(): Map<string, string> {
-  const entries = entriesOf(readFileSync(join(core, "dist/index.d.mts"), "utf8"));
+  const entries = entriesOf(
+    readFileSync(join(core, "dist/index.d.mts"), "utf8"),
+  );
   const pages = new Map<string, string>();
   for (const [page, { description, files, title }] of Object.entries(GROUPS)) {
     const here = files.flatMap(namesIn).flatMap((name) => {
@@ -176,7 +220,8 @@ export function apiPages(): Map<string, string> {
       `${[`---\ntitle: ${title}\ndescription: ${description}\n---`, ...parts].join("\n\n")}\n`,
     );
   }
-  if (entries.size > 0) throw new Error(`write-api: on no page: ${[...entries.keys()].join(", ")}`);
+  if (entries.size > 0)
+    throw new Error(`write-api: on no page: ${[...entries.keys()].join(", ")}`);
   return pages;
 }
 

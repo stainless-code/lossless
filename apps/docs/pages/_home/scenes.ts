@@ -20,7 +20,13 @@ export interface Line {
   isPart?: boolean;
 }
 
-export type SceneId = "fills" | "replaced" | "ask" | "higher" | "earlier" | "large";
+export type SceneId =
+  | "fills"
+  | "replaced"
+  | "ask"
+  | "higher"
+  | "earlier"
+  | "large";
 
 /** Words that came back to the model, and the line that has them. */
 export interface Found {
@@ -53,19 +59,28 @@ export interface Scene {
   found?: Found;
 }
 
-const { asks, largeFile, moments, nextDay, rows, summaries, window } = recording;
+const { asks, largeFile, moments, nextDay, rows, summaries, window } =
+  recording;
 
-const percent = (tokens: number): string => `${Math.round((tokens / window) * 100)}%`;
+const percent = (tokens: number): string =>
+  `${Math.round((tokens / window) * 100)}%`;
 const count = (value: number): string => value.toLocaleString("en-US");
 
 const lineOf = ({ id, role, text }: Row): Line => ({ key: id, role, text });
 const lines = new Map(rows.map((row) => [row.id, lineOf(row)]));
 const lineFor = (id: string): Line => lines.get(id)!;
-const summaryFor = (id: number): Summary => summaries.find((summary) => summary.id === id)!;
+const summaryFor = (id: number): Summary =>
+  summaries.find((summary) => summary.id === id)!;
 
 const summaryLine = (id: number): Line => {
   const { covers, text } = summaryFor(id);
-  return { key: `s${id}`, role: "summary", id, text: text.replaceAll("\n", " "), covers };
+  return {
+    key: `s${id}`,
+    role: "summary",
+    id,
+    text: text.replaceAll("\n", " "),
+    covers,
+  };
 };
 const modelAt = ({ rows: kept, summaries: ids }: Moment): Line[] => [
   ...ids.map(summaryLine),
@@ -73,17 +88,21 @@ const modelAt = ({ rows: kept, summaries: ids }: Moment): Line[] => [
 ];
 
 /** The questions that a visitor can choose, with what the model found for each. */
-export const founds: readonly Found[] = asks.map(({ question, row, search, words }) => {
-  const id = moments.answered.summaries.find((summary) => summaryFor(summary).covers.includes(row));
-  return {
-    question,
-    search: `lcm_grep: ${search}`,
-    words,
-    text: lineFor(row).text,
-    line: row,
-    summary: `s${id}`,
-  };
-});
+export const founds: readonly Found[] = asks.map(
+  ({ question, row, search, words }) => {
+    const id = moments.answered.summaries.find((summary) =>
+      summaryFor(summary).covers.includes(row),
+    );
+    return {
+      question,
+      search: `lcm_grep: ${search}`,
+      words,
+      text: lineFor(row).text,
+      line: row,
+      summary: `s${id}`,
+    };
+  },
+);
 const [first] = founds;
 const SIDES = ["Your session", "What the model gets"] as const;
 
@@ -93,7 +112,11 @@ const { parts } = summaryFor(big!);
 const logged: Line[] = [
   { key: "l1", role: "user", text: largeFile.question },
   { key: "l2", role: "read", text: largeFile.path },
-  ...largeFile.start.map((text, index): Line => ({ key: `l${index + 3}`, role: "log", text })),
+  ...largeFile.start.map((text, index): Line => ({
+    key: `l${index + 3}`,
+    role: "log",
+    text,
+  })),
   { key: "end", role: "log", text: `… ${count(largeFile.lines)} lines` },
 ];
 
@@ -138,7 +161,10 @@ export const scenes: readonly Scene[] = [
     sides: SIDES,
     text: "Eight summaries become one, and later eight of those. Each still leads to its messages.",
     session: whole,
-    model: [summaryLine(big!), ...parts.map((id) => ({ ...summaryLine(id), isPart: true }))],
+    model: [
+      summaryLine(big!),
+      ...parts.map((id) => ({ ...summaryLine(id), isPart: true })),
+    ],
     tokens: moments.answered.tokens,
     value: `${parts.length} to 1`,
     says: "as often as it takes, so the old part stays short.",

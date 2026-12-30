@@ -24,13 +24,18 @@ function linesOf(page: string): { line: string; of?: string }[] {
   let isCode = false;
   return page.split("\n").map((line) => {
     if (/^ {0,3}```/u.test(line)) isCode = !isCode;
-    const [, marks = "", title = ""] = (!isCode && /^(#{1,3}) (.+)$/u.exec(line)) || [];
-    if (marks) of = marks.length === 3 && NAMES.includes(title) ? title : undefined;
+    const [, marks = "", title = ""] =
+      (!isCode && /^(#{1,3}) (.+)$/u.exec(line)) || [];
+    if (marks)
+      of = marks.length === 3 && NAMES.includes(title) ? title : undefined;
     return { line, of };
   });
 }
 
-const MARKS = new RegExp(`\\{/\\* (?:(?:${product.marks.join("|")}): [^*]+|end) \\*/\\}\\n+`, "gu");
+const MARKS = new RegExp(
+  `\\{/\\* (?:(?:${product.marks.join("|")}): [^*]+|end) \\*/\\}\\n+`,
+  "gu",
+);
 
 /** The text of a file. Where it has marks, they are taken out of the file, too. */
 function withoutMarks(path: string): string {
@@ -46,7 +51,9 @@ function withoutMarks(path: string): string {
  */
 function sortFullText(): number {
   const path = join(dist, "llms-full.txt");
-  const [head = "", ...pages] = withoutMarks(path).split(/\n(?=# [^\n]+\nSource: )/u);
+  const [head = "", ...pages] = withoutMarks(path).split(
+    /\n(?=# [^\n]+\nSource: )/u,
+  );
   const order: string[] = sidebar.flatMap(({ items }) => items);
   const placeOf = (route: string): number =>
     order.includes(route) ? order.indexOf(route) : order.length;
@@ -58,9 +65,15 @@ function sortFullText(): number {
         text: page.replace(/\n---\s*$/u, "").trimEnd(),
       };
     })
-    .filter(({ route }) => !product.generated.some((start) => route.startsWith(start)))
+    .filter(
+      ({ route }) =>
+        !product.generated.some((start) => route.startsWith(start)),
+    )
     .toSorted((a, b) => placeOf(a.route) - placeOf(b.route));
-  writeFileSync(path, `${head.trimEnd()}\n\n${kept.map(({ text }) => text).join("\n\n---\n\n")}\n`);
+  writeFileSync(
+    path,
+    `${head.trimEnd()}\n\n${kept.map(({ text }) => text).join("\n\n---\n\n")}\n`,
+  );
   return kept.length;
 }
 
@@ -77,11 +90,15 @@ for (const file of new Bun.Glob("**/*.{md,mdx}").scanSync(dist)) {
   mkdirSync(folder, { recursive: true });
   for (const name of names) {
     const own = lines.filter(({ of }) => of === undefined || of === name);
-    writeFileSync(join(folder, `${name.toLowerCase()}.md`), own.map(({ line }) => line).join("\n"));
+    writeFileSync(
+      join(folder, `${name.toLowerCase()}.md`),
+      own.map(({ line }) => line).join("\n"),
+    );
     written += 1;
   }
   const links = names.map(
-    (name) => `[${name}](${HOME}/${file.replace(/\.md$/u, "")}/${name.toLowerCase()}.md)`,
+    (name) =>
+      `[${name}](${HOME}/${file.replace(/\.md$/u, "")}/${name.toLowerCase()}.md)`,
   );
   const [head = "", ...body] = page.split(/(?<=^---\n[\s\S]*?\n---\n)/u);
   writeFileSync(
@@ -89,5 +106,8 @@ for (const file of new Bun.Glob("**/*.{md,mdx}").scanSync(dist)) {
     `${head}\nThis file has the code for ${names.length} frameworks. The same page with one of them: ${links.join(", ")}.\n${body.join("")}`,
   );
 }
-if (NAMES.length > 0 && written === 0) throw new Error("write-agent-pages: found no examples");
-console.log(`write-agent-pages: ${written} files, ${inFullText} pages in llms-full.txt`);
+if (NAMES.length > 0 && written === 0)
+  throw new Error("write-agent-pages: found no examples");
+console.log(
+  `write-agent-pages: ${written} files, ${inFullText} pages in llms-full.txt`,
+);

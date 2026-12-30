@@ -32,7 +32,9 @@ export function startStage(stage: HTMLElement): () => void {
   const all = (selector: string): HTMLElement[] => [
     ...stage.querySelectorAll<HTMLElement>(selector),
   ];
-  const { founds, scenes } = JSON.parse(find("[data-scenes]").textContent) as StageData;
+  const { founds, scenes } = JSON.parse(
+    find("[data-scenes]").textContent,
+  ) as StageData;
   const desk = find("[data-desk]");
   const words = find("[data-words]");
   const value = find("[data-value]");
@@ -43,7 +45,9 @@ export function startStage(stage: HTMLElement): () => void {
   const lines = Object.fromEntries(
     Object.entries(SIDES).map(([side, selector]) => [
       side,
-      new Map(all(`${selector} [data-key]`).map((line) => [line.dataset.key!, line])),
+      new Map(
+        all(`${selector} [data-key]`).map((line) => [line.dataset.key!, line]),
+      ),
     ]),
   ) as Record<Side, Map<string, HTMLElement>>;
 
@@ -58,18 +62,34 @@ export function startStage(stage: HTMLElement): () => void {
   };
 
   /** Lights up one line on the left, and what stands for it on the right. */
-  const light = (left: readonly string[], right?: string, how: "lit" | "soft" = "lit"): void => {
+  const light = (
+    left: readonly string[],
+    right?: string,
+    how: "lit" | "soft" = "lit",
+  ): void => {
     for (const [key, line] of lines.left) {
       line.toggleAttribute("data-lit", how === "lit" && left.includes(key));
       line.toggleAttribute("data-soft", how === "soft" && left.includes(key));
     }
-    for (const [key, line] of lines.right) line.toggleAttribute("data-lit", key === right);
+    for (const [key, line] of lines.right)
+      line.toggleAttribute("data-lit", key === right);
     for (const band of all("[data-band]")) {
-      band.toggleAttribute("data-lit", how === "soft" && band.dataset.band === right);
+      band.toggleAttribute(
+        "data-lit",
+        how === "soft" && band.dataset.band === right,
+      );
     }
   };
 
-  const showFound = ({ line, question, search, summary, text, thread, words: said }: Thread) => {
+  const showFound = ({
+    line,
+    question,
+    search,
+    summary,
+    text,
+    thread,
+    words: said,
+  }: Thread) => {
     find("[data-question]").textContent = question;
     find("[data-search]").textContent = search;
     find<SVGPathElement>("[data-thread]").setAttribute("d", thread);
@@ -80,7 +100,10 @@ export function startStage(stage: HTMLElement): () => void {
     light([line], summary);
   };
 
-  const press = (selector: string, isPressed: (button: HTMLElement) => boolean): void => {
+  const press = (
+    selector: string,
+    isPressed: (button: HTMLElement) => boolean,
+  ): void => {
     for (const button of all(selector)) {
       button.setAttribute("aria-pressed", String(isPressed(button)));
     }
@@ -106,10 +129,13 @@ export function startStage(stage: HTMLElement): () => void {
     press("[data-pick]", ({ dataset }) => dataset.pick === id);
     press("[data-topic]", ({ dataset }) => dataset.topic === "0");
     topics.toggleAttribute("data-off", id !== "ask");
-    all("[data-side]").forEach((side, index) => (side.textContent = scene.sides[index]!));
+    all("[data-side]").forEach(
+      (side, index) => (side.textContent = scene.sides[index]!),
+    );
     find("[data-about]").textContent = scene.text;
     say(scene.value, scene.says);
-    if (byVisitor) find("[data-status]").textContent = `${scene.value} ${scene.says}`;
+    if (byVisitor)
+      find("[data-status]").textContent = `${scene.value} ${scene.says}`;
   };
 
   const later = (run: () => void, after: number): void => {
@@ -158,7 +184,8 @@ export function startStage(stage: HTMLElement): () => void {
           `#${key!.slice(1)}`,
           `stands for ${keys.length} ${isOne ? "message" : "messages"}, and they are all still there.`,
         );
-        find("[data-status]").textContent = `Summary ${key!.slice(1)}, ${keys.length} messages`;
+        find("[data-status]").textContent =
+          `Summary ${key!.slice(1)}, ${keys.length} messages`;
       }
     },
     { signal },
