@@ -121,15 +121,17 @@ The settings are options of the plugin, in `opencode.json`. You only write what 
 
 ## Summaries
 
-| Option                    | What it does                                                                                          | Default  | Allowed                                               |
-| ------------------------- | ----------------------------------------------------------------------------------------------------- | -------- | ----------------------------------------------------- |
-| `summarizer`              | Which model writes them. `auto` is the one of your session                                            | `"auto"` | `provider/model`, `provider/model#variant`, or a list |
-| `summaryTokens`           | How long the summaries together should be                                                             | `1500`   | A whole number, 1 or more                             |
-| `mechanicalTools`         | Tools whose output no model gets                                                                      | `[]`     | Names of tools                                        |
-| `summarizerTokensPerCall` | The most that one request may use                                                                     | `60000`  | A whole number, 1 or more                             |
-| `summarizerTokensPerPass` | The most that one pass may use                                                                        | `250000` | A whole number, 1 or more                             |
-| `summarizerTokensPerHeal` | The most that one `/lossless-heal --apply` may use                                                    | `120000` | A whole number, 1 or more                             |
-| `healSourceTokens`        | How much one request of a repair reads. Without it, 8 times `summaryTokens`, between 3,000 and 24,000 |          | A whole number, 1 to 24000                            |
+| Option                    | What it does                                                                                          | Default  | Allowed                    |
+| ------------------------- | ----------------------------------------------------------------------------------------------------- | -------- | -------------------------- |
+| `summarizer`              | Which model writes them. `auto` is the one of your session                                            | `"auto"` | A name, or a list          |
+| `summaryTokens`           | How long the summaries together should be                                                             | `1500`   | A whole number, 1 or more  |
+| `mechanicalTools`         | Tools whose output no model gets                                                                      | `[]`     | Names of tools             |
+| `summarizerTokensPerCall` | The most that one request may use                                                                     | `60000`  | A whole number, 1 or more  |
+| `summarizerTokensPerPass` | The most that one pass may use                                                                        | `250000` | A whole number, 1 or more  |
+| `summarizerTokensPerHeal` | The most that one `/lossless-heal --apply` may use                                                    | `120000` | A whole number, 1 or more  |
+| `healSourceTokens`        | How much one request of a repair reads. Without it, 8 times `summaryTokens`, between 3,000 and 24,000 |          | A whole number, 1 to 24000 |
+
+A name is `provider/model`, or `provider/model#variant`.
 
 OpenCode doesn't tell how many tokens a summary used. So Lossless holds these limits with its own estimate.
 
@@ -203,7 +205,7 @@ Each address is a Markdown file, for OpenCode alone where the agents differ.
 - [A key ended up in the session](https://stainless-code.com/lossless/guides/secrets/opencode.md): The store keeps the key as it was. What is masked on the way to a model, what isn't, and how to remove a session for good.
 - [Take a session along](https://stainless-code.com/lossless/guides/another-computer/opencode.md): Copy a session's memory, write it out as text, and read it in on another computer, before you have typed the first message there.
 - [Clean up old sessions](https://stainless-code.com/lossless/guides/clean-up/opencode.md): See which files belong to sessions that are gone, delete them with an export first, and know what no search will find afterwards.
-- [Lossless in your own agent](https://stainless-code.com/lossless/engine/first-loop.md): Store messages, write summaries, send less and read the original back. A whole program of about sixty lines that runs without a key.
+- [Lossless in your own agent](https://stainless-code.com/lossless/engine/first-loop.md): Store messages, write summaries, send less and read the original back. A whole program in one file that runs without a key.
 - [Connect your model](https://stainless-code.com/lossless/engine/your-model.md): Three functions connect the engine to your model. What each must return, what counts as failed, and why a cut answer is never stored.
 - [Decide what to send](https://stainless-code.com/lossless/engine/when-to-replace.md): The engine tells you before each request whether to send everything, the summaries, or to start a new pass. With a loop you can copy.
 - [Give the model its tools](https://stainless-code.com/lossless/engine/tools.md): Search, inspect and read as tools for your own agent, for this session and for earlier ones, with keys masked on the way out.
