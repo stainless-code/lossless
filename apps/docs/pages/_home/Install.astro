@@ -1,0 +1,146 @@
+---
+/**
+ * One line to install, for the agent of the visitor. The choice is the one of the docs
+ * pages, too: they read it from the same place.
+ */
+import { product } from "../../product.ts";
+import Copy from "./Copy.astro";
+
+interface Props {
+  /** There are two of these on the page. */
+  name: string;
+}
+
+const { name } = Astro.props;
+const commands: Record<string, string> = {
+  Pi: product.install,
+  OpenCode: "opencode plugin add opencode-lossless",
+};
+---
+
+<div class="install">
+  <fieldset>
+    <legend class="sr-only">Your agent</legend>
+    {
+      product.frameworks.map((agent, index) => (
+        <label>
+          <input
+            checked={index === 0}
+            data-agent
+            name={name}
+            type="radio"
+            value={agent}
+          />
+          <span>{agent}</span>
+        </label>
+      ))
+    }
+  </fieldset>
+  <div class="commands">
+    {product.frameworks.map((agent) => <Copy text={commands[agent]!} />)}
+  </div>
+</div>
+
+<style>
+  .install {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.625rem;
+  }
+
+  fieldset {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 2px;
+    margin: 0;
+    padding: 3px;
+    border: 0;
+    border-radius: 0.8125rem;
+    background: var(--sc-well);
+    box-shadow: var(--sc-well-shadow);
+  }
+
+  label {
+    display: grid;
+    place-items: center;
+    min-height: 2.625rem;
+    padding-inline: 0.75rem;
+    border-radius: 0.625rem;
+    color: var(--sc-label-strong);
+    cursor: pointer;
+    font-size: 0.9375rem;
+    font-weight: 600;
+  }
+
+  label:hover {
+    color: var(--sc-ink);
+  }
+
+  label:has(:checked) {
+    background: var(--sc-key);
+    box-shadow:
+      inset 0 1px 0 rgb(255 255 255 / 0.25),
+      0 1px 3px rgb(0 0 0 / 0.35);
+    color: var(--sc-ink);
+  }
+
+  label:has(:focus-visible) {
+    outline: 2px solid var(--sc-ink);
+    outline-offset: 2px;
+  }
+
+  input {
+    position: absolute;
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  /* Both lie in one place, so nothing moves when the other one is chosen. */
+  .commands {
+    display: grid;
+    min-width: 0;
+  }
+
+  .commands > :global(*) {
+    grid-area: 1 / 1;
+  }
+
+  .install:has(label:first-of-type :checked) .commands > :global(:last-child),
+  .install:has(label:last-of-type :checked) .commands > :global(:first-child) {
+    visibility: hidden;
+  }
+
+  @media (max-width: 47rem) {
+    .install,
+    .commands {
+      width: 100%;
+    }
+
+    fieldset {
+      width: 100%;
+    }
+  }
+</style>
+
+<script>
+  import { VIEW_STORAGE_KEY as KEY } from "blume/components/content/view-switcher.ts";
+
+  const choose = (agent: string | null): void => {
+    for (const input of document.querySelectorAll<HTMLInputElement>("[data-agent]")) {
+      if (agent) input.checked = input.value === agent;
+    }
+  };
+
+  document.addEventListener("astro:page-load", () => {
+    try {
+      choose(localStorage.getItem(KEY));
+    } catch {}
+  });
+  document.addEventListener("change", ({ target }) => {
+    if (!(target instanceof HTMLInputElement) || !target.matches("[data-agent]")) return;
+    choose(target.value);
+    try {
+      localStorage.setItem(KEY, target.value);
+    } catch {}
+  });
+</script>

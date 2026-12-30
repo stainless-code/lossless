@@ -39,12 +39,16 @@ export const turns: readonly Turn[] = [
     gist: "The tests go to staging.",
     reads: [
       {
-        path: "config/staging.ts",
-        note: "The tests use the staging database. Its address is in config/staging.ts.",
+        path: "src/db/pool.ts",
+        note: "The tests use the staging database, through src/db/pool.ts.",
       },
-      { path: "src/db/pool.ts", note: "src/db/pool.ts reads the address once, at the start." },
+      {
+        path: "src/db/health.ts",
+        note: "src/db/health.ts checks the connection before each test.",
+      },
     ],
-    answer: "Set. The tests use the staging database now.",
+    // The port is in no file, only in what was said.
+    answer: "The tests run against staging now.",
   },
   {
     user: "Never refund an order twice. Ask support first.",
@@ -115,14 +119,38 @@ export const later: readonly Turn[] = [
   },
 ];
 
+export interface Question {
+  user: string;
+  search: string;
+  answer: string;
+  /** The words that no summary has. */
+  words: string;
+}
+
 /** What somebody asks when the answer has left the context. */
-export const question = {
+export const question: Question = {
   user: "Which port did we give staging, and why?",
   search: "staging port",
   answer: "Port 48213, because the old shop still has 5432.",
-  /** The words that no summary has. */
   words: "48213",
 };
+
+/** The home page lets a visitor choose between three. */
+export const questions: readonly Question[] = [
+  question,
+  {
+    user: "What was my rule for refunds, word for word?",
+    search: "refund twice support",
+    answer: "“Never refund an order twice. Ask support first.”",
+    words: "Never refund an order twice.",
+  },
+  {
+    user: "What did the checkout test expect?",
+    search: "checkout test instead",
+    answer: "1999. It got 1998.",
+    words: "1999",
+  },
+];
 
 /** The same question a day later, in a new session of the same project. */
 export const nextDay = {

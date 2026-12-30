@@ -17,6 +17,7 @@
     "navigation.ts",
     "product.ts",
     "pages/**/*.ts",
-    "scripts/**/*.ts"
+    "scripts/**/*.ts",
+    "tests/**/*.ts"
   ]
 }

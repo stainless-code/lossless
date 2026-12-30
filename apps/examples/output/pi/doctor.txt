@@ -4,7 +4,7 @@ messages: 40, summaries: 19, size: 592 KB
 integrity: 10 checks, 1 finding(s)
   coverage (info): 16 x 16 of 40 message(s) have no leaf yet
   depth 0 (leaf): 17 summaries, 3.8k tokens total, 223 avg
-  depth 1 (condensed): 2 summaries, 133 tokens total, 67 avg
+  depth 1 (condensed): 2 summaries, 131 tokens total, 66 avg
 pinned projection: yes (cut 24, applied at 79%)
 model: stand-in/model, window: 128.0k
 summarizer: stand-in/model · config: auto

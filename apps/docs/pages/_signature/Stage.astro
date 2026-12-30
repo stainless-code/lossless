@@ -1,0 +1,341 @@
+---
+/**
+ * The first screen of the home page: the object, the words beside it, and what came back.
+ * The server draws the last moment of the replay, so that the picture says everything
+ * without a script. With one, it goes through the moments before, and then waits.
+ */
+import { founds, recording, scenes } from "../_home/scenes.ts";
+import { placesOf, threadOf } from "./placeholder/layout.ts";
+import type { StageData } from "./placeholder/stage.ts";
+import Still from "./Still.astro";
+
+const [start] = scenes;
+const last = scenes.find(({ id }) => id === "ask")!;
+
+const foundFor = (scene: (typeof scenes)[number], found = scene.found) =>
+  found && {
+    ...found,
+    thread: threadOf(scene, found.line, found.summary),
+  };
+const data: StageData = {
+  scenes: scenes.map((scene) => ({
+    id: scene.id,
+    text: scene.text,
+    value: scene.value,
+    says: scene.says,
+    sides: scene.sides,
+    full: Math.round((scene.tokens / recording.window) * 100),
+    places: placesOf(scene),
+    found: foundFor(scene),
+  })),
+  founds: founds.map((found) => foundFor(last, found)!),
+};
+const topics = ["the port", "the refund rule", "the failing test"];
+---
+
+<section aria-label="A session, replayed" class="stage" data-stage>
+  <div class="object"><Still scene={last} start={start} /></div>
+  <script is:inline>
+    if (!matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      document.querySelector("[data-desk]").dataset.start = "";
+    }
+  </script>
+  <div class="row">
+    <div class="words"><slot /></div>
+    <div class="desk-side">
+      <div aria-label="What to show" class="scenes" role="group">
+        {
+          scenes.map(({ id, label }) => (
+            <button
+              aria-pressed={id === last.id ? "true" : "false"}
+              data-pick={id}
+              type="button"
+            >
+              {label}
+            </button>
+          ))
+        }
+      </div>
+      <p class="about" data-about>{last.text}</p>
+      <div aria-label="Ask for" class="topics" role="group">
+        <span aria-hidden="true">Ask for</span>
+        {
+          topics.map((topic, index) => (
+            <button
+              aria-pressed={index === 0 ? "true" : "false"}
+              data-topic={index}
+              type="button"
+            >
+              {topic}
+            </button>
+          ))
+        }
+      </div>
+      <p class="got" data-got>
+        <b data-value>{last.value}</b>
+        <span data-says>{last.says}</span>
+      </p>
+      <p class="note">Replay. Pi and Lossless are real, the session is made up.</p>
+      <p class="sr-only" data-status role="status"></p>
+    </div>
+  </div>
+  <script
+    data-scenes
+    is:inline
+    set:html={JSON.stringify(data).replaceAll("<", "\\u003c")}
+    type="application/json"
+  />
+</section>
+
+<style>
+  .stage {
+    --edge: max(var(--gutter), (100vw - 85rem) / 2);
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end;
+    min-height: max(100svh, 47rem);
+    margin-top: -4rem;
+    overflow: clip;
+  }
+
+  .object {
+    position: absolute;
+    top: 4.75rem;
+    left: 50%;
+    perspective: 130rem;
+    perspective-origin: 50% 30%;
+    translate: -46% 0;
+  }
+
+  .row {
+    position: relative;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 23rem;
+    align-items: end;
+    gap: 2rem 4rem;
+    padding: 0 var(--edge) 2.25rem;
+    pointer-events: none;
+  }
+
+  .row > div {
+    pointer-events: auto;
+  }
+
+  .scenes {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 2px;
+    padding: 3px;
+    border-radius: 0.875rem;
+    background: var(--sc-well);
+    box-shadow: var(--sc-well-shadow);
+  }
+
+  .scenes button {
+    min-height: 2.5rem;
+    padding-inline: 0.25rem;
+    border-radius: 0.6875rem;
+    color: var(--sc-label-strong);
+    font-size: 0.875rem;
+    font-weight: 600;
+    letter-spacing: -0.01em;
+  }
+
+  .scenes button:hover {
+    color: var(--sc-ink);
+  }
+
+  .scenes button[aria-pressed="true"] {
+    background: var(--sc-key);
+    box-shadow:
+      inset 0 1px 0 rgb(255 255 255 / 0.25),
+      0 1px 3px rgb(0 0 0 / 0.35);
+    color: var(--sc-ink);
+  }
+
+  .about {
+    min-height: 3em;
+    margin: 0.875rem 0 0;
+    color: var(--sc-label-strong);
+    font-size: 0.9375rem;
+    line-height: 1.45;
+    text-wrap: pretty;
+  }
+
+  .topics {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0 0.875rem;
+    min-height: 2rem;
+    color: var(--sc-label-strong);
+    font-size: 0.9375rem;
+  }
+
+  .topics button {
+    min-height: 2rem;
+    color: var(--sc-label-strong);
+    font-weight: 600;
+    text-decoration: underline;
+    text-decoration-color: var(--sc-ghost);
+    text-underline-offset: 0.25em;
+  }
+
+  .topics button:is(:hover, [aria-pressed="true"]) {
+    color: var(--blume-accent);
+    text-decoration-color: currentColor;
+  }
+
+  .topics[data-off] {
+    visibility: hidden;
+  }
+
+  .got {
+    display: flex;
+    align-items: center;
+    gap: 0.875rem;
+    min-height: 5rem;
+    margin: 0;
+  }
+
+  .got b {
+    flex: none;
+    max-width: 14rem;
+    padding-inline-end: 0.06em;
+    color: var(--sc-ink);
+    font-size: 4rem;
+    font-weight: 800;
+    letter-spacing: -0.06em;
+    line-height: 1.1;
+  }
+
+  .got b[data-long] {
+    font-size: 1.75rem;
+    letter-spacing: -0.045em;
+    line-height: 1.05;
+  }
+
+  .got span {
+    color: var(--sc-label-strong);
+    line-height: 1.35;
+    text-wrap: balance;
+  }
+
+  .note {
+    margin: 0.25rem 0 0;
+    color: var(--sc-label);
+    font-size: 0.8125rem;
+    line-height: 1.4;
+  }
+
+  @media (min-width: 105rem) and (min-height: 58rem) {
+    .object {
+      top: 5.5rem;
+      scale: 1.2;
+      transform-origin: top;
+    }
+  }
+
+  /* The headline, the object, what came back, and then the rest. */
+  @media (max-width: 68rem) {
+    .stage {
+      display: grid;
+      gap: 1rem;
+      min-height: 0;
+      padding: 4.75rem var(--gutter) 2rem;
+    }
+
+    .object {
+      position: static;
+      order: 2;
+      perspective: 60rem;
+      translate: none;
+    }
+
+    .row,
+    .words,
+    .desk-side {
+      display: contents;
+    }
+
+    .words > :global(*) {
+      order: 8;
+      margin-block: 0;
+    }
+
+    .words > :global(:is(h1, .lead)) {
+      order: 1;
+    }
+
+    .scenes {
+      order: 4;
+    }
+
+    .about {
+      order: 5;
+      min-height: 0;
+      margin: -0.375rem 0 0;
+    }
+
+    .topics {
+      order: 6;
+      margin-top: -0.75rem;
+    }
+
+    .topics button {
+      min-height: 2.75rem;
+    }
+
+    .note {
+      order: 7;
+      margin: -0.5rem 0 0.5rem;
+    }
+
+    .got {
+      order: 3;
+      min-height: 3.25rem;
+    }
+
+    .got b {
+      font-size: 3rem;
+    }
+
+    .got b[data-long] {
+      max-width: 11rem;
+      font-size: 1.5rem;
+    }
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .got b[data-new] {
+      animation: arrive 420ms cubic-bezier(0.2, 0.9, 0.25, 1.2);
+    }
+  }
+
+  @media (scripting: none) {
+    .scenes,
+    .topics {
+      display: none;
+    }
+  }
+
+  @keyframes arrive {
+    from {
+      opacity: 0;
+      translate: 0 0.75rem;
+      scale: 0.8;
+    }
+  }
+</style>
+
+<script>
+  import { startStage } from "./placeholder/stage.ts";
+
+  let stop: (() => void) | undefined;
+  document.addEventListener("astro:page-load", () => {
+    const stage = document.querySelector<HTMLElement>("[data-stage]");
+    stop = stage ? startStage(stage) : undefined;
+  });
+  document.addEventListener("astro:before-swap", () => stop?.());
+</script>

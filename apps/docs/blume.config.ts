@@ -3,6 +3,7 @@ import { orama } from "blume/search";
 import { filesystem } from "blume/sources";
 
 import { CURATED_POPULAR } from "./components/curated-popular";
+import { FAQS } from "./components/seo/faqs";
 import { header, sidebar } from "./navigation";
 import { product } from "./product";
 
@@ -18,6 +19,10 @@ export default defineConfig({
   github: { ...github, branch: "main", dir: "apps/docs" },
 
   lastModified: "git",
+
+  variables: {
+    pkg: product.package,
+  },
 
   content: {
     sources: [filesystem({ root: "content" })],
@@ -72,7 +77,14 @@ export default defineConfig({
     llmsTxt: true,
     agentReadability: true,
     markdownComponents: {
+      FaqSection: () =>
+        FAQS.map(({ question, answer }) => `## ${question}\n\n${answer}`).join("\n\n"),
       Frameworks: () => "",
+      Live: ({ props }) => `On the page, this runs: ${props.text}`,
+      ReactOnly: ({ props }) =>
+        `This program is in React. ${props.same} in every framework. How a dialog looks in yours: ${product.frameworks
+          .map((name) => `[${name}](/frameworks/${name.toLowerCase()})`)
+          .join(", ")}.`,
       View: ({ children, props }) => `### ${props.title}\n\n${children}`,
     },
   },
@@ -95,7 +107,8 @@ export default defineConfig({
     },
     rss: { enabled: true, types: ["changelog"] },
     sitemap: true,
-    robots: true,
+    // Crawlers only read the file at the root of the domain. The main site has it.
+    robots: false,
     structuredData: true,
     software: {
       license: "https://opensource.org/license/mit",

@@ -1,32 +1,61 @@
 import type { ToolMark } from "./components/brand/drawings";
 
 /**
- * Everything that the shell, the checks and the scripts know about this product. Another
- * tool of Stainless Code changes this file and `product.css`, and keeps the rest.
+ * What a product sets. The shell, the checks and the scripts read it from here, so that
+ * their files are the same in every tool of Stainless Code.
  */
+export interface Product {
+  name: string;
+  /** Its logo in `components/brand/drawings.ts`, and its folder in `public/brand`. */
+  mark: ToolMark;
+  /** The search result of the home page, and the first line for agents. */
+  description: string;
+  package: string;
+  /** The command that a visitor copies first. */
+  install: string;
+  repo: string;
+  repository: string;
+  npm: string;
+  site: string;
+  /** Where the site is on the domain. */
+  base: string;
+  /** The same as in `product.css`, for places without CSS. */
+  color: { text: { light: string; dark: string } };
+  /**
+   * Names of the views of a page, in the order of the row that chooses one: frameworks,
+   * systems or languages. Agents get a file for each. Empty for a product without them.
+   */
+  frameworks: readonly string[];
+  /** Words that name a part written by a script, as in the comment `example: a/b`. */
+  marks: readonly string[];
+  /** Pages that a script writes, by the start of their address. Their words aren't checked. */
+  generated: readonly string[];
+  /** Files and folders of the repository that link to this site. */
+  linkedFrom: readonly string[];
+  /** Words of ideas for the object on the home page. While none is chosen, no text has one. */
+  notChosen: RegExp;
+}
+
 export const product = {
   name: "Lossless",
-  /** Its logo in `components/brand/drawings.ts`, and its folder in `public/brand`. */
-  mark: "lossless" satisfies ToolMark as ToolMark,
-  /** The search result of the home page, and the first line for agents. */
+  mark: "lossless",
   description:
     "Long sessions in Pi and OpenCode: the old part becomes short summaries, and your agent can still look up the exact words. Free, MIT.",
   package: "pi-lossless",
-  /** The command that a visitor copies first. */
   install: "pi install npm:pi-lossless",
   repo: "lossless",
   repository: "https://github.com/stainless-code/lossless",
   npm: "https://www.npmjs.com/package/pi-lossless",
   site: "https://stainless-code.com",
-  /** Where the site is on the domain. */
   base: "/lossless",
-  /** The same as in `product.css`, for places without CSS. */
   color: {
     text: { light: "#5a35d2", dark: "#b6a1ff" },
   },
-  /** Names of the views of a page, in the order of the row that chooses one. */
+  // The agents: where a step differs, a page has a part for each.
   frameworks: ["Pi", "OpenCode"],
-  /** Words of ideas for the object on the home page. While none is chosen, no text has one. */
+  marks: ["example"],
+  generated: ["/reference/api/"],
+  linkedFrom: ["README.md", "packages"],
   notChosen:
     /\b(?:aperture cards?|punch(?:ed)? cards?|microfilm|sliding press|compactus|drill cores?|core box(?:es)?|geologists?)\b/giu,
-} as const;
+} as const satisfies Product;

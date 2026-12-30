@@ -13,7 +13,7 @@
     "examples": "bun scripts/examples.ts",
     "preview": "blume preview",
     "record": "node ../examples/record.ts",
-    "test": "node --test pages/_home/*.test.ts",
+    "test": "bun test",
     "validate": "blume validate"
   },
   "dependencies": {

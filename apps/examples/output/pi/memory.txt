@@ -6,8 +6,8 @@ Goal: the new payment service.
 An order is paid in one call, in src/checkout/pay.ts.
 The new payment service needs two calls: reserve, then take.
 The tests go to staging.
-The tests use the staging database. Its address is in config/staging.ts.
-src/db/pool.ts reads the address once, at the start.
+The tests use the staging database, through src/db/pool.ts.
+src/db/health.ts checks the connection before each test.
 
 [lcm:summary #19 depth 1 span d8fb3b5f..19c79ca7]
 A rule for refunds.

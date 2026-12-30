@@ -8,6 +8,7 @@
  * Build the packages first (`bun run pack`). Run it with Node: Bun doesn't look at `HOME`,
  * and this must never touch the sessions of whoever starts it.
  */
+import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
@@ -15,7 +16,7 @@ import { dirname, join } from "node:path";
 
 import { LcmStore } from "../../packages/core/dist/index.mjs";
 import type { Moment, Recording, Row, Summary } from "../docs/pages/_home/recording.ts";
-import { largeFile, later, nextDay, question, turns } from "./session/conversation.ts";
+import { largeFile, later, nextDay, question, questions, turns } from "./session/conversation.ts";
 import { textOf, tokensOf } from "./session/model.ts";
 import type { Message, Request } from "./session/model.ts";
 import { startOpenCode } from "./session/opencode.ts";
@@ -25,6 +26,8 @@ import type { Home } from "./session/pi.ts";
 if (process.versions.bun) throw new Error("Run this with Node, Bun ignores HOME");
 
 const here = import.meta.dirname;
+/** The context of the stand-in model, as in `session/pi.ts`. */
+const WINDOW = 128_000;
 const isCheck = process.argv.includes("--check");
 const files = new Map<string, string>();
 const versionOf = (path: string): string =>
@@ -51,6 +54,7 @@ function makeStable({ home }: Home): (text: string) => string {
       .replaceAll(/\b(?=[0-9a-f]*\d)[0-9a-f]{8}\b/gu, entry)
       .replaceAll(/\bmsg_\w{26}/gu, (id) => `msg_${message(id)}`)
       .replaceAll(/\d{4}-\d\d-\d\d([ T])\d\d:\d\d(:\d\d\.\d+Z)?/gu, "2026-12-30$114:05$2")
+      .replaceAll(/\bnode v[\d.]+, \w+\/\w+/gu, "node …, …")
       .replaceAll(/\b\d+ ?ms\b/gu, "40 ms");
 }
 
@@ -124,14 +128,20 @@ async function recordPi(): Promise<Omit<Recording, "largeFile" | "twice" | "vers
     output("pi/report.txt", parts(report, ["Swap cadence", "Summarizer spend", "Recall tool use"]));
     output("pi/dump.txt", linesOf(stable(await pi.run("/lcm dump")), 22));
 
+    const asked = requests.filter(({ kind }) => kind === "summary");
+    const calls = {
+      count: asked.length,
+      tokens: asked.reduce((sum, { tokens }) => sum + tokens, 0),
+    };
     const session = inSession(requests);
     const at = session.findIndex(({ messages }) => messages.some(isMemory));
     const last = session.at(-1)!;
     if (at < 1) throw new Error("Pi: the old part was never replaced");
     const memory = textOf(last.messages.find(isMemory)!);
-    if (memory.includes(question.words)) throw new Error("Pi: a summary has the answer already");
     const found = textOf(last.messages.at(-1)!);
-    if (!found.includes(question.words)) throw new Error(`Pi: the search found nothing: ${found}`);
+    const size = ({ tokens }: Request): string =>
+      `${tokens.toLocaleString("en-US")} tokens, ${Math.round((tokens / WINDOW) * 100)}% of the context`;
+    output("pi/size.txt", `before: ${size(session[at - 1]!)}\nafter:  ${size(session[at]!)}`);
     output("pi/memory.txt", stable(memory));
     output("pi/search.txt", stable(found));
 
@@ -177,8 +187,18 @@ async function recordPi(): Promise<Omit<Recording, "largeFile" | "twice" | "vers
       parts: store.childSummaryIds(id),
     }));
     store.close();
-    const hit = all.find(({ text }) => text.includes(question.words))!;
     const answered = moment(last);
+
+    const asks: Recording["asks"][number][] = [];
+    for (const { answer, search, user, words } of questions) {
+      if (user !== question.user) await pi.say(user);
+      const back = textOf(inSession(requests).at(-1)!.messages.at(-1)!);
+      const row = all.find(({ role, text }) => role === "user" && text.includes(words))!;
+      if (!back.includes(row.text))
+        throw new Error(`Pi: "${search}" didn't find ${row.id}: ${back}`);
+      if (memory.includes(words)) throw new Error(`Pi: a summary has "${words}" already`);
+      asks.push({ question: user, search, found: stable(back), row: row.id, words, answer });
+    }
 
     await pi.stop();
     pi = await startPi(place, { lossless: true });
@@ -198,13 +218,8 @@ async function recordPi(): Promise<Omit<Recording, "largeFile" | "twice" | "vers
         replaced: moment(session[at]!),
         answered,
       },
-      ask: {
-        question: question.user,
-        search: question.search,
-        found: stable(found),
-        row: hit.id,
-        answer: question.answer,
-      },
+      calls,
+      asks,
       nextDay: { question: nextDay.user, pointer, found: reading, answer: nextDay.answer },
     };
   } finally {
@@ -266,11 +281,20 @@ async function recordOpenCode(program: string): Promise<void> {
     output("opencode/status.txt", stable(await opencode.run("lossless-status")));
     output("opencode/report.txt", stable(await opencode.run("lossless-report")));
     output("opencode/dump.txt", linesOf(stable(await opencode.run("lossless-dump")), 20));
+    output("opencode/diagnose.txt", linesOf(stable(await opencode.run("lossless-diagnose")), 18));
   } finally {
     await opencode.stop();
     place.remove();
   }
 }
+
+const hook = join(here, "session/this-checkout.mjs");
+output(
+  "engine/small-loop.txt",
+  execFileSync(process.execPath, ["--import", hook, join(here, "engine/small-loop.ts")], {
+    encoding: "utf8",
+  }),
+);
 
 const versions = {
   pi: versionOf("pi/node_modules/@earendil-works/pi-coding-agent"),
@@ -286,7 +310,7 @@ const [session, alone, lossless, file] = await Promise.all([
 ]);
 const recording: Recording = {
   versions,
-  window: 128_000,
+  window: WINDOW,
   ...session,
   twice: { alone, lossless },
   largeFile: file,

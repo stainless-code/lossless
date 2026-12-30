@@ -8,6 +8,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
+import { FAQS } from "../components/seo/faqs";
 import { header, sidebar } from "../navigation";
 import { product } from "../product";
 import { withExamples } from "./examples";
@@ -123,15 +124,19 @@ function codeProblems(body: string): string[] {
   ];
 }
 
+/** A script writes these pages. They can be linked, and their words come from the source. */
+const isGenerated = (route: string): boolean =>
+  product.generated.some((start) => route.startsWith(start));
+
 const pages = new Map<string, Head>();
 for (const file of filesIn("content", /\.mdx$/u)) {
   const route = file.replace(/^content/u, "").replace(/(?:\/index)?\.mdx$/u, "");
-  const generated = route.startsWith("/reference/api/");
+  const generated = isGenerated(route);
   const source = readFileSync(join(app, file), "utf8");
   const [, yaml = "", body = ""] = /^---\n([\s\S]*?)\n---\n([\s\S]*)$/u.exec(source) ?? [];
   const head = Bun.YAML.parse(yaml) as Head;
-  if (generated) continue;
   pages.set(route, head);
+  if (generated) continue;
   if (body.includes(STUB)) notes.push(`${route} isn't written yet`);
   const prose = proseOf(body);
   const words = [head.title, head.seo?.title, head.description, prose].join("\n");
@@ -158,17 +163,35 @@ for (const route of listed) {
   }
 }
 for (const [route, { related = [] }] of pages) {
+  if (isGenerated(route)) continue;
   if (!listed.includes(route) && !OUTSIDE.has(route)) {
     problems.push(`${route} isn't in navigation.ts`);
+  }
+  if (related.length % 2 === 1) {
+    problems.push(`${route}: an odd number of related pages leaves a hole`);
   }
   for (const target of related) {
     if (!pages.has(target)) problems.push(`${route}: no page ${target}`);
   }
 }
 
+// The questions of the help page stand outside of `content/`.
+for (const { question, answer } of FAQS) {
+  for (const problem of [
+    ...wordProblems(`${question}\n${answer}`),
+    ...lengthProblems(proseOf(answer)),
+  ]) {
+    problems.push(`question "${question}": ${problem}`);
+  }
+  for (const [, target = ""] of answer.matchAll(/\]\((\/[^)#]*)/gu)) {
+    if (!pages.has(target)) problems.push(`"${question}": no page ${target}`);
+  }
+}
+
 for (const field of ["title", "description"] as const) {
   const seen = new Map<string, string>();
   for (const [route, head] of pages) {
+    if (isGenerated(route)) continue;
     const text = field === "title" ? (head.seo?.title ?? head.title) : head.description;
     const before = seen.get(text ?? "");
     if (before) problems.push(`${route}: same ${field} as ${before}`);
