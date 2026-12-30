@@ -214,8 +214,8 @@ describe("lossless report", () => {
         [{ ts: 1, session: SESSION, kind: "summarizer-capped", category, source }],
         SESSION,
       );
-    expect(report("no-answer")).toContain("no answer: in 1 pass(es), the summarizer sent nothing");
-    expect(report("no-answer")).toContain("headerTimeout");
+    expect(report("no-answer")).toContain("no answer: in 1 pass(es), OpenCode gave up waiting");
+    expect(report("no-answer")).toMatch(/headerTimeout.*chunkTimeout/);
     // The refusal of the same part within a minute is not another wait.
     expect(report("no-answer", "span-memory")).not.toContain("no answer:");
     expect(report("timeout")).not.toContain("no answer:");

@@ -119,6 +119,45 @@ test("no answer: a slow model that takes one call at a time loses nothing", asyn
   assert.equal(capped().length, 0);
 });
 
+test("no answer: a refusal beside a call that is still running does not end the pass", async () => {
+  // `a` waits in vain, then `b` is refused, and only then `c` is answered.
+  const open = new Map<string, (answer: ModelAnswer) => void>();
+  const { asked, ask, capped } = pass({
+    "a/one": (part, nth) =>
+      nth > 1
+        ? summary
+        : new Promise<ModelAnswer>((resolve) => {
+            open.set(part, resolve);
+          }),
+  });
+  const all = ask("a", "b", "c");
+  while (open.size < 3) await soon();
+  for (const [part, answer] of [
+    ["part-a", NOTHING],
+    ["part-b", refused("401 unauthorized")],
+    ["part-c", summary],
+  ] as const) {
+    open.get(part)!(answer);
+    await soon(20);
+  }
+  assert.deepEqual(await all, ["summary", "auth", "summary"]);
+  assert.equal(asked.filter((call) => call.endsWith("part-a")).length, 2);
+  assert.equal(capped().length, 0);
+});
+
+test("no answer: a silent model stays out when the next one fails beside other calls", async () => {
+  const { asked, ask } = pass({
+    "a/one": () => NOTHING,
+    "b/two": (part) => (part === "part-c" ? refused("401 unauthorized") : summary),
+  });
+  assert.deepEqual(await ask("a"), ["summary"]);
+  assert.deepEqual(await ask("b", "c", "d"), ["summary", "auth", "summary"]);
+  assert.deepEqual(
+    asked.filter((call) => call.startsWith("a/one")),
+    ["a/one part-a"],
+  );
+});
+
 test("no answer: the next summarizer of the list gets its turn, and keeps it", async () => {
   const { asked, ask, capped } = pass({ "a/one": () => NOTHING, "b/two": () => summary });
   assert.deepEqual(await ask("a", "b"), ["summary", "summary"]);

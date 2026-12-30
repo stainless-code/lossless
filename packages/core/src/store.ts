@@ -1049,9 +1049,9 @@ export class LcmStore {
     );
   }
 
-  /** When a running pass last got on, of this handle or of another: it began, or it
-   * stored a summary. Undefined when none is running. */
-  runGotOnAt(): number | undefined {
+  /** When each running pass last got on, of this handle or of another: it began, or it
+   * stored a summary. */
+  runsGotOnAt(): number[] {
     const runs = this.db
       .prepare(
         `SELECT r.token, max(r.started_at, coalesce(max(s.created_at), 0)) AS at
@@ -1059,8 +1059,7 @@ export class LcmStore {
           GROUP BY r.token`,
       )
       .all() as Array<{ token: string; at: number }>;
-    const live = runs.filter((run) => this.isRunLive(run.token));
-    return live.length === 0 ? undefined : Math.max(...live.map((run) => Number(run.at)));
+    return runs.filter((run) => this.isRunLive(run.token)).map((run) => Number(run.at));
   }
 
   /** Commit a run: drop its pending rows whose child no longer resolves, then flip

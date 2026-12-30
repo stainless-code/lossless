@@ -328,11 +328,14 @@ export function makeLlm<Model>(
   const unanswered = new Set<string>();
   /** How often a model gave no answer to a text. */
   const misses = new Map<string, number>();
+  const silent = new Set<string>();
   /** Such a wait takes minutes, so a model that answered nothing else is not asked again.
-   * Only a call that runs alone can tell: a model that takes one request at a time lets
-   * the others wait, and still answers the first. */
-  const isSilent = (model: ModelRef<Model>): boolean =>
-    unanswered.has(model.key) && !answered.has(model.key);
+   * Only a call that runs alone can find that out: a model that takes one request at a
+   * time lets the others wait, and still answers the first. */
+  const isSilent = ({ key }: ModelRef<Model>, slot: Slot): boolean => {
+    if (!slot.overlapped && unanswered.has(key) && !answered.has(key)) silent.add(key);
+    return silent.has(key);
+  };
   const askAlone = (category: SummarizerFailureCategory): null => {
     if (!serial) emit({ event: "lcm", kind: "summarizer-serialized", stage, session, category });
     serial = true;
@@ -366,7 +369,7 @@ export function makeLlm<Model>(
     for (const model of order.slice()) {
       const key = model.key;
       const asked = `${key}|${userText}`;
-      if ((!slot.overlapped && isSilent(model)) || (misses.get(asked) ?? 0) > 1) continue;
+      if (isSilent(model, slot) || (misses.get(asked) ?? 0) > 1) continue;
       let answer: string | null = null;
       for (let attempt = 0; attempt < 2; attempt++) {
         try {
@@ -395,8 +398,8 @@ export function makeLlm<Model>(
               unanswered.add(key);
               misses.set(asked, (misses.get(asked) ?? 0) + 1);
               if (slot.overlapped) return askAlone(failure);
-              if (answered.has(key) && misses.get(asked) === 1) continue;
-              break;
+              if (isSilent(model, slot) || misses.get(asked) !== 1) break;
+              continue;
             }
           } else if (result.text.trim().length > 0) {
             attempts.push({ model: key, outcome: "ok" });
@@ -423,7 +426,8 @@ export function makeLlm<Model>(
       if (slot.overlapped && OVERLAP_SUSPECT.has(failure)) return askAlone(failure);
       demote(order, model);
     }
-    if (attempts.length === 0 && !order.every(isSilent)) {
+    const isOver = order.every((model) => isSilent(model, slot));
+    if (attempts.length === 0 && !isOver) {
       throw new SummarizerFailure(
         "lcm: the summarizer gave no answer to this part twice",
         "capped",
@@ -431,7 +435,7 @@ export function makeLlm<Model>(
     }
     reportFallback(attempts, null, session, emit);
     consecutive++;
-    if (consecutive >= SUMMARIZER_FAILURE_CAP || order.every(isSilent)) {
+    if (consecutive >= SUMMARIZER_FAILURE_CAP || isOver) {
       stopped = true;
       stoppedBy = failure;
       cappedSpans.set(failureKey, { at: Date.now(), category: failure });
