@@ -1,54 +1,109 @@
 # Lossless
 
-Lossless Context Management for coding agents: every message is stored verbatim,
-aged context is replaced by summaries a model can navigate, and the original text
-stays searchable. Nothing is lost, and the model sees less.
+<p align="center">
+  <img src="https://stainless-code.com/lossless/icon.svg" alt="Lossless" height="48" />
+</p>
 
-This repository holds the engine and the adapters that consume it:
+**Long sessions in Pi and OpenCode: the old part becomes short summaries, and your agent can still look up the exact words.**
 
-| Package                                            | Directory           | What it is                                                                                                   |
-| -------------------------------------------------- | ------------------- | ------------------------------------------------------------------------------------------------------------ |
-| [`pi-lossless`](packages/pi/README.md)             | `packages/pi`       | The Pi extension (`pi install npm:pi-lossless`): recall tools, cockpit, commands.                            |
-| [`opencode-lossless`](packages/opencode/README.md) | `packages/opencode` | The OpenCode v2 plugin: recall tools, lifecycle commands, DAG projection, per-session sidecar.               |
-| [`deepseek-lossless`](packages/deepseek/README.md) | `packages/deepseek` | The plugin for the DeepSeek harness (`dsh`): storing, summaries, recall tools, `/lcm`. A first version.      |
-| [`lossless-core`](packages/core/README.md)         | `packages/core`     | The engine: ingest, compaction, and retrieval behind a two-port host contract, with no agent SDK dependency. |
+A model can only read so much at once. When a session gets too long, the agent writes a summary and goes on with that, and what the summary leaves out is gone for the model. Lossless keeps every message in a file on your computer. The model gets summaries with numbers, and a search that leads back to the original.
 
-`lossless-core` is a workspace `devDependency` of the adapters, and the pack inlines
-it into `dist/index.mjs`, so each published package is one self-contained artifact.
-Only the DeepSeek adapter has a runtime dependency, the harness's schema library. The Pi
-adapter implements both host ports. The OpenCode adapter implements `ModelHost`
-and runs retrieval in a host child session, because its plugin API has no
-in-process tool-calling completion.
+**[Read the docs](https://stainless-code.com/lossless)** · [Compare](https://stainless-code.com/lossless/compare) · [Roadmap](https://stainless-code.com/lossless/roadmap) · [Changelog](https://stainless-code.com/lossless/changelog)
 
-## Where to work
+## Install
 
-| Path                             | Holds                                                                                                    |
-| -------------------------------- | -------------------------------------------------------------------------------------------------------- |
-| `packages/core/src/**`           | the engine; the port in `src/host.ts` is its only host-facing surface                                    |
-| `packages/core/test/**`          | engine tests, over port doubles rather than the Pi adapter                                               |
-| `packages/pi/src/**`             | the Pi adapter, the only Pi-aware code in the tree                                                       |
-| `packages/pi/test/**`            | adapter tests, the Pi-shaped doubles, and the end-to-end spawn                                           |
-| `packages/opencode/src/**`       | the OpenCode v2 adapter, the only OpenCode-aware code in the tree                                        |
-| `packages/opencode/test/**`      | adapter tests, the host-shaped doubles, and the host-compat guard                                        |
-| `packages/deepseek/src/**`       | the adapter for the DeepSeek harness, the only `dsh`-aware code in the tree                              |
-| `packages/deepseek/test/**`      | adapter tests on the real services of the harness, with a stand-in model                                 |
-| `apps/docs/**`                   | the documentation site (Blume), its generated pages, and the per-harness page source                     |
-| `apps/docs/content/_snippets/**` | shared guide and reference fragments; the per-harness wrappers include them                              |
-| `scripts/**`                     | repo tools: the long-context evaluation, the metrics report, the peer census, and the OpenCode live loop |
-| `.agents/**`                     | agent rules, skills and lessons                                                                          |
+| For                     | Package                                  | Install                                 | How it works there                                                          |
+| ----------------------- | ---------------------------------------- | --------------------------------------- | --------------------------------------------------------------------------- |
+| Pi                      | [`pi-lossless`](packages/pi)             | `pi install npm:pi-lossless`            | [Lossless in Pi](https://stainless-code.com/lossless/agents/pi)             |
+| OpenCode v2             | [`opencode-lossless`](packages/opencode) | `opencode plugin add opencode-lossless` | [Lossless in OpenCode](https://stainless-code.com/lossless/agents/opencode) |
+| An agent that you build | [`lossless-core`](packages/core)         | `npm install lossless-core`             | [Your first loop](https://stainless-code.com/lossless/engine/first-loop)    |
+
+## What that looks like
+
+<!-- page: start/introduction#what-that-looks-like -->
+
+In a session about a tea shop, somebody wrote this in the morning:
+
+> Staging runs on port 48213, the old shop still has 5432.
+
+By noon, the context was full. This is what the model got from then on:
+
+```txt
+[LCM session memory: earlier conversation is compacted into the summaries below. Originals are recoverable verbatim: lcm_expand_query(query, prompt) reads them from the store, lcm_grep(query) finds them.
+
+[lcm:summary #18 depth 1 span cd3d4eb4..19c79ca7]
+Goal: the new payment service.
+An order is paid in one call, in src/checkout/pay.ts.
+The new payment service needs two calls: reserve, then take.
+The tests go to staging.
+The tests use the staging database, through src/db/pool.ts.
+src/db/health.ts checks the connection before each test.
+
+[lcm:summary #19 depth 1 span b09b50f3..d8fb3b5f]
+A rule for refunds.
+Refunds are made in src/refunds/refund.ts.
+Decision: no order is refunded twice. Support is asked first.
+A test is off by one.
+The checkout test was wrong by one cent.
+Fixed: src/money/round.ts cut off half a cent.
+
+[lcm:summary #17 depth 0 span 3310c60f..3310c60f]
+It rounds now.
+```
+
+The port isn't there. Then somebody asked for it, the model searched for `staging port`, and this came back:
+
+```txt
+Found 1 match(es):
+[86b7cece] (user) #5 Staging runs on port 48213, the old shop still has 5432.
+```
+
+That is the message itself, word for word. The session was made up for this page, and Pi and Lossless are real.
+
+<!-- end -->
+
+## What it doesn't do
+
+<!-- page: start/introduction#what-it-doesnt-do -->
+
+- **It doesn't make the context larger.** The model reads as much as before, and gets the rest when it asks.
+- **It doesn't promise a smaller bill.** Summaries are requests to a model. In a long chat that was measured, they saved a little. In a session with many tools, they cost more than they saved. [What it costs](https://stainless-code.com/lossless/start/cost) has the numbers.
+- **It doesn't remember for you between sessions.** A new session starts empty. The model can [search earlier ones](https://stainless-code.com/lossless/guides/earlier-sessions), when you ask for it.
+- **It doesn't keep everything in OpenCode.** All text is there, but pictures and thinking aren't. [What is kept, and what isn't](https://stainless-code.com/lossless/concepts/what-is-kept) is the whole list.
+
+<!-- end -->
+
+## Work on Lossless
+
+`lossless-core` is a workspace `devDependency` of the two packages for agents, and the pack puts it into their `dist/index.mjs`. So each published package is one file without dependencies at runtime. The package for Pi implements both ports of the engine. The one for OpenCode implements `ModelHost`, and reads in a child session of OpenCode, because plugins there can't call a model with tools.
+
+| Path                        | Holds                                                                                                    |
+| --------------------------- | -------------------------------------------------------------------------------------------------------- |
+| `packages/core/src/**`      | the engine; the port in `src/host.ts` is its only host-facing surface                                    |
+| `packages/core/test/**`     | engine tests, over port doubles rather than the Pi adapter                                               |
+| `packages/pi/src/**`        | the Pi adapter, the only Pi-aware code in the tree                                                       |
+| `packages/pi/test/**`       | adapter tests, the Pi-shaped doubles, and the end-to-end spawn                                           |
+| `packages/opencode/src/**`  | the OpenCode v2 adapter, the only OpenCode-aware code in the tree                                        |
+| `packages/opencode/test/**` | adapter tests, the host-shaped doubles, and the host-compat guard                                        |
+| `apps/docs/**`              | the site (Blume)                                                                                         |
+| `apps/examples/**`          | the programs and recorded outputs that the pages, the READMEs and the skills print                       |
+| `scripts/**`                | repo tools: the long-context evaluation, the metrics report, the peer census, and the OpenCode live loop |
+| `docs/**`                   | [the roadmap](docs/roadmap.md), and [how the engine works inside](docs/engine.md)                        |
+| `.agents/**`                | rules, skills and lessons for agents                                                                     |
 
 Test support files under `packages/core/test/` are shared on purpose: one HOME
 guard, one pass-outcome reader, one temp-home helper, referenced by every
 package's test config.
 
-Every package declares its own needs. A library the package calls at runtime is
-a `dependencies` entry; a host package the bundle imports rather than inlines is
-a `peerDependencies` entry, and also a `devDependencies` entry so the directory
-builds and tests on its own; a workspace package it inlines is a
-`devDependencies` entry alone. The root `devDependencies` carry the toolchain its
-own scripts run.
+Every package declares what it needs itself:
 
-## Gates
+- `dependencies`: a library that it calls at runtime.
+- `peerDependencies`: a package of the agent, which the bundle imports and doesn't contain. It is in `devDependencies` as well, so that the folder builds and tests on its own.
+- `devDependencies` alone: a workspace package that the bundle contains.
+
+The `devDependencies` of the root are the tools that its own scripts run.
+
+### Checks
 
 Run these from the root. A red gate stops the next step.
 
@@ -60,34 +115,24 @@ vp check            # format and lint
 bun run pack        # all publish bundles, dist included
 bun run smoke:bun   # the packed bundles load and store on Bun
 bun run eval        # the procedural long-context ladder, on demand
+
+bun run opencode:check    # read-only: host version, config, bundle hash, store counts
+bun run opencode:smoke    # one real model call, checks that every word is kept
+bun run opencode:compact  # the compaction gate, makes real model calls
 ```
 
-`bun run pack` writes the `dist/` a live Pi session loads, so after a change
-under `packages/*/src` run it and restart Pi. A running OpenCode server reloads
-the plugin when its configured directory changes; its loop is
-`bun run opencode:check`, `bun run opencode:smoke`, and `bun run opencode:compact`
-(see [packages/opencode/README.md](packages/opencode/README.md#live-loop)).
-The docs site has its own gates:
+`bun run pack` writes the `dist/` that a live Pi session loads. So run it after a change under `packages/*/src`, and start Pi again. A running OpenCode server loads the plugin again when its folder changes.
+
+The site has checks of its own:
 
 ```bash
 cd apps/docs && bun run build && bun run validate --strict && bun run audit
 ```
 
-## Docs
+The texts between comments such as `<!-- page: … -->` in the READMEs and skills come from the site and from `apps/examples`. `bun run --filter ./apps/docs examples` writes them, and `check:content` compares them.
 
-|                                                                                                                                                       |                                                                  |
-| ----------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------- |
-| [The docs site](https://stainless-code.com/lossless/)                                                                                                 | How LCM behaves in a session, the config keys, the limits        |
-| [pi-lossless](packages/pi/README.md)                                                                                                                  | Install, the commands, and the three recall tools                |
-| [opencode-lossless](packages/opencode/README.md)                                                                                                      | Install, the commands, the four recall tools, and the live loop  |
-| [deepseek-lossless](packages/deepseek/README.md)                                                                                                      | What it costs, install, the tools and the commands               |
-| [lossless-core](packages/core/README.md)                                                                                                              | The engine's API and the ports a host supplies                   |
-| [pi/comparison.mdx](apps/docs/content/reference/pi/comparison.mdx)                                                                                    | Audited Pi peer comparison, page and source in one file          |
-| [opencode/comparison.mdx](apps/docs/content/reference/opencode/comparison.mdx)                                                                        | Audited OpenCode v2 peer comparison, page and source in one file |
-| [docs/roadmap.md](docs/roadmap.md)                                                                                                                    | Forward-looking work, evidence gates, and rejected items         |
-| [pi CHANGELOG.md](packages/pi/CHANGELOG.md), [core CHANGELOG.md](packages/core/CHANGELOG.md), [opencode CHANGELOG.md](packages/opencode/CHANGELOG.md) | Per-package version history, generated from changesets           |
-| [AGENTS.md](AGENTS.md)                                                                                                                                | Agent rules, with the skills and lessons under `.agents/`        |
+## Credits
 
-## License
+Lossless was written from the paper [Lossless Context Management](https://papers.voltropy.com/LCM) by Clint Ehrlich and Theodore Blackman, Voltropy PBC.
 
-MIT, see [LICENSE](LICENSE).
+MIT licence.

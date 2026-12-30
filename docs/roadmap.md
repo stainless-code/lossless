@@ -3,15 +3,16 @@
 Forward-looking work only. What the current release does is in the
 [README](../README.md) and on the
 [docs site](https://stainless-code.com/lossless/); behavior lives in the code,
-and the peer comparisons with their verified cells are in
-[`pi/comparison.mdx`](../apps/docs/content/reference/pi/comparison.mdx) for Pi and
-[`opencode/comparison.mdx`](../apps/docs/content/reference/opencode/comparison.mdx) for OpenCode v2. Each item below names the evidence
+and the comparison with other packages, with their versions and the day, is in
+[`compare.mdx`](../apps/docs/content/compare.mdx). Users read
+[a shorter list](https://stainless-code.com/lossless/roadmap), which
+[`parts.ts`](../apps/docs/pages/_roadmap/parts.ts) holds. Each item below names the evidence
 that would close it and what it costs. Nothing here is built before it has a
 measurement or a defect behind it.
 
 ## Paper conformance
 
-The mechanism is in [how it works](../apps/docs/content/concepts/how-it-works.mdx).
+The mechanisms are in [how the engine works inside](engine.md).
 Where this implementation departs from the paper, and what it does not claim:
 
 **Accepted deviations**
@@ -79,7 +80,7 @@ Where this implementation departs from the paper, and what it does not claim:
 3. **C2: deterministic briefs against LLM summaries.** No published peer
    benchmark establishes that runtime-written deterministic briefs match LLM DAG
    summaries (the one that exists has 1 to 4 runs per condition, author-built and
-   author-scored; see [`pi/comparison.mdx`](../apps/docs/content/reference/pi/comparison.mdx)). Protocol:
+   author-scored; see [`compare.mdx`](../apps/docs/content/compare.mdx)). Protocol:
    corpora are our own long session transcripts; arms are the host default, this
    build's LLM DAG, this build's deterministic briefs, and the
    deterministic-folding peer; metrics are recall accuracy on withheld
@@ -126,12 +127,13 @@ Where this implementation departs from the paper, and what it does not claim:
    before the claim is known.
 10. **A third consumer: DeepSeek.** OpenCode v2 shipped on its own adapter
     (`packages/opencode`); the live gate and the two host limits (a child-session
-    reader, estimated summarizer usage) are recorded in that package's README.
+    reader, estimated summarizer usage) are in
+    [the tools](../apps/docs/content/reference/tools.mdx) and
+    [the settings](../apps/docs/content/reference/opencode-settings.mdx).
     The adapter for the DeepSeek harness is in `packages/deepseek`. It had one run with a real
     model. Open are a comparison in which the harness alone compacts too, how good the
-    summaries are, and macOS and Windows. The comparison has an audited page for each shipping adapter,
-    [Pi](../apps/docs/content/reference/pi/comparison.mdx) and
-    [OpenCode v2](../apps/docs/content/reference/opencode/comparison.mdx).
+    summaries are, and macOS and Windows. [The comparison](../apps/docs/content/compare.mdx)
+    covers Pi and OpenCode on one audited page.
 11. **The gallery asset.** A `video` (mp4, hover-autoplay) or
     `image` field per the Pi packages documentation: a long session, context
     filling, the swap notification, then `lcm_expand_query` recovering verbatim
@@ -141,7 +143,7 @@ Where this implementation departs from the paper, and what it does not claim:
     earlier no-surface gate is stale; the lifecycle commands still cover
     backup, export, import, diagnose, migrate, and gc, but not the editable
     settings panel Pi has. The Pi-only surface that stays out of V2 is listed
-    in [the OpenCode comparison](../apps/docs/content/reference/opencode/comparison.mdx).
+    in [the comparison](../apps/docs/content/compare.mdx).
     A separate TUI plugin could reuse the same command core. Evidence gate: a
     live session changes one option through a TUI and persists it without a restart.
 13. **A human DAG visualizer plus console (`packages/viz`, opt-in).** A side
