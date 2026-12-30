@@ -84,7 +84,7 @@ jobs:
 
       - name: Write down which commit this is
         if: steps.gate.outputs.release != 'false'
-        run: git rev-parse HEAD > apps/docs/dist/build.txt
+        run: git rev-parse HEAD > apps/docs/dist/commit.txt
 
       - name: Upload to /lossless via FTP
         # Gate runs on workflow_run only; skipped (empty) elsewhere, so upload proceeds.
@@ -111,9 +111,9 @@ jobs:
           SITE="https://stainless-code.com/lossless"
           COMMIT="$(git rev-parse HEAD)"
           curl -sSfL -o /dev/null "$SITE/"
-          ATTEMPT=0
-          until curl -sSL "$SITE/build.txt?$COMMIT" | grep -qF "$COMMIT"; do
-            ATTEMPT=$((ATTEMPT + 1))
-            if [ "$ATTEMPT" -ge 3 ]; then exit 1; fi
+          for ATTEMPT in 1 2 3; do
+            if curl -sSfL "$SITE/commit.txt?$COMMIT" | grep -qxF "$COMMIT"; then exit 0; fi
             sleep 30
           done
+          echo "::error::$SITE/commit.txt isn't $COMMIT"
+          exit 1

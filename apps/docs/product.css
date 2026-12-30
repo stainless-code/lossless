@@ -19,7 +19,6 @@
 
 /* The row that chooses has two names here. */
 framework-picker fieldset {
-  grid-template-columns: repeat(2, 1fr) !important;
   max-width: 20rem;
 }
 

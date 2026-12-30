@@ -1,8 +1,8 @@
+import { test } from "bun:test";
 /** The sentences about a recorded output have its numbers. */
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { test } from "node:test";
 
 const read = (path: string): string =>
   readFileSync(join(import.meta.dirname, "..", path), "utf8");
