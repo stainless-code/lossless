@@ -1,0 +1,13 @@
+// #region code
+LCM metrics: 72 row(s) for this session (72 in the log).
+projections: 22 (quiet 15, reapply 5, kick 2); kick: summary-missing 2
+checkpoints: 1 written, 0 skipped, 0 failed; last #1,#2,#3,#4 (4176 chars)
+passes: 3 (stored 3, nothing 0, failed 0); 15 leaf, 2 condensed
+summary nodes: 17 stored (15 leaf, 2 condensed), 0 replaced, 0 skipped-existing; level-3 fallback 0 of 17 stored-node writes (0.0%)
+summary latency: p50 40 ms, p95 40 ms over 17 timed node(s)
+summarizer: 17 call(s), 17 estimated; 0 error(s), 0 capped
+abandoned: 0 pass(es), 0 row(s) dropped
+recall: lcm_grep 1 (hit 1)
+reader: 0 (0 answered, 0 failed, 0 timeout); avg 40 ms
+last decision: reapply at 0.232 occupancy (29692 tokens)
+// #endregion

@@ -1,0 +1,7 @@
+// #region code
+LCM: 40 messages, 19 summaries, 592 KB
+projection: pinned at cut 24 (applied at 79%)
+context: 28% of 128.0k
+thresholds: swap 70% / recut 85%
+window: 128.0k (Pi's belief, uncorrected)
+// #endregion

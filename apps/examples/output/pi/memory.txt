@@ -1,0 +1,22 @@
+// #region code
+[LCM session memory: earlier conversation is compacted into the summaries below. Originals are recoverable verbatim: lcm_expand_query(query, prompt) reads them from the store, lcm_grep(query) finds them.
+
+[lcm:summary #18 depth 1 span cb4aec88..444ea325]
+Goal: the new payment service.
+An order is paid in one call, in src/checkout/pay.ts.
+The new payment service needs two calls: reserve, then take.
+The tests go to staging.
+The tests use the staging database. Its address is in config/staging.ts.
+src/db/pool.ts reads the address once, at the start.
+
+[lcm:summary #19 depth 1 span d8fb3b5f..19c79ca7]
+A rule for refunds.
+Refunds are made in src/refunds/refund.ts.
+Decision: no order is refunded twice. Support is asked first.
+A test is off by one.
+The checkout test was wrong by one cent.
+Fixed: src/money/round.ts cut off half a cent.
+
+[lcm:summary #17 depth 0 span b09b50f3..b09b50f3]
+It rounds now.
+// #endregion
