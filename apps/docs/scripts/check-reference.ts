@@ -124,6 +124,28 @@ for (const flag of all(lifecycle, /"(--[a-z-]+)"/gu, "flags of OpenCode")) {
   has("reference/opencode-commands", flag, "flag");
 }
 
+has(
+  "reference/opencode-commands",
+  `${/GC_WARN_YOUNG_HOURS = (\d+)/u.exec(lifecycle)?.[1]} hours`,
+  "warning before a clean-up",
+);
+has(
+  "reference/opencode-commands",
+  "`0` only works together with `--session`",
+  "guard of a clean-up",
+);
+
+// Where a search can look: each scope is explained, for the model and for people.
+for (const scope of all(
+  between(source("core/src/sessions.ts"), "SEARCH_SCOPE_HELP", ";"),
+  /\b(session|sessions|all_sessions)\b/gu,
+  "scopes",
+)) {
+  has("reference/tools", `\`${scope}\``, "scope");
+  if (scope !== "session")
+    has("guides/earlier-sessions", `\`${scope}\``, "scope");
+}
+
 // Tools: a parameter has a row with a yes in the column of each agent that has it.
 const recall = source("pi/src/tools/recall.ts");
 const tools = source("opencode/src/tools.ts");

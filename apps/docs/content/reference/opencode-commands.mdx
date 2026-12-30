@@ -191,11 +191,11 @@ LCM gc: nothing eligible. 0 other sidecar(s), none older than 30 day(s).
 | Flag | What it does |
 | --- | --- |
 | `--apply` | Writes everything that was said into a file, and deletes the stores after that |
-| `--older-than <days>` | Another age than 30 days |
+| `--older-than <days>` | Another age than 30 days. `0` only works together with `--session` |
 | `--session <id>` | Only this session |
 | `--force` | Together with `--session`: also if it was used in the last 60 minutes |
 
-The session that you type it in is never deleted. [Clean up old sessions](/guides/clean-up) has the whole way.
+The session that you type it in is never deleted. If one of the others was used in the last 24 hours, the answer warns you: close every other OpenCode before you go on. [Clean up old sessions](/guides/clean-up) has the whole way.
 
 ## /lossless-migrate
 
