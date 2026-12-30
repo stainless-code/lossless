@@ -1,10 +1,202 @@
 ---
 title: Commands in Pi
 seo:
-  title: "All /lcm commands"
+  title: All /lcm commands
 description: Every subcommand of /lcm with its flags, what it prints, what it writes, and whether it calls a model. For Pi.
+search:
+  boost: 2
+  keywords: ["/lcm", "slash command", "status", "doctor", "report", "dump", "heal", "gc", "migrate", "diagnose", "backup", "export", "import", "settings"]
+related:
+  - /guides/look-inside
+  - /reference/pi-settings
+  - /reference/opencode-commands
+  - /reference/tools
 ---
 
-{/* stub */}
+All of them are parts of one command, `/lcm`. The answer appears in Pi and doesn't go to the model.
 
-This page isn't written yet.
+| Command | What it does | Writes | Asks a model |
+| --- | --- | --- | --- |
+| [`/lcm settings`](#lcm-settings) | Opens a panel with the settings | `lcm.json` | No |
+| [`/lcm status`](#lcm-status) | How full the context is, and what is replaced | | No |
+| [`/lcm doctor`](#lcm-doctor) | Checks the store and the settings | The store with `--repair` | No |
+| [`/lcm report`](#lcm-report) | What happened, and what the summaries cost | | No |
+| [`/lcm dump`](#lcm-dump) | The summaries and samples from the store | A file with `--save` | No |
+| [`/lcm diagnose`](#lcm-diagnose) | A block of text for a bug report | A file with `--save` | No |
+| [`/lcm backup`](#lcm-backup) | Copies the store | A file beside the store | No |
+| [`/lcm export`](#lcm-export) | Writes the session out as text | A file | No |
+| [`/lcm import`](#lcm-import) | Reads such a file in | The store | No |
+| [`/lcm heal`](#lcm-heal) | Shows summaries that were cut off | The store with `--apply` | With `--apply` |
+| [`/lcm gc`](#lcm-gc) | Shows stores whose session is gone | Deletes with `--apply` | No |
+| [`/lcm migrate`](#lcm-migrate) | Shows stores of an older version | Upgrades with `--apply` | No |
+
+`/lcm` alone prints one line of numbers. What changes or deletes something only shows it first, until you add `--apply`.
+
+## /lcm settings
+
+Opens the panel. The arrow keys choose and change, and each change is written into `lcm.json` at once. It needs the terminal, so it doesn't open with `pi -p`. [Settings in Pi](/reference/pi-settings) has the settings that aren't in the panel, too.
+
+## /lcm status
+
+{/* example: output/pi/status.txt */}
+
+```txt
+LCM: 40 messages, 19 summaries, 592 KB
+projection: pinned at cut 24 (applied at 79%)
+context: 28% of 128.0k
+thresholds: swap 70% / recut 85%
+window: 128.0k (Pi's belief, uncorrected)
+```
+
+{/* end */}
+
+[See what it does](/guides/look-inside#how-full-is-the-context) goes through this line by line.
+
+## /lcm doctor
+
+{/* example: output/pi/doctor.txt */}
+
+```txt
+LCM doctor: ~/.pi/agent/lcm/327fbcafc916e187.db
+…
+integrity: 11 checks, 1 finding(s)
+  coverage (info): 16 x 16 of 40 message(s) have no leaf yet
+…
+summarizer: stand-in/model · config: auto
+…
+assembly: enabled, swap: 70%, recut: 85%, keepRecent: 20000
+effective for this model: swap 70% · recut 85%
+…
+```
+
+{/* end */}
+
+`…` stands for lines that are left out here. A finding with `(info)` is no problem.
+
+| Flag | What it does |
+| --- | --- |
+| `--repair` | Puts small faults of the store right, such as an index that doesn't fit |
+
+## /lcm report
+
+Takes the numbers from the log and prints a table. It counts all sessions that are in the log, not only this one. [See what it does](/guides/look-inside#what-did-it-cost) shows the parts that matter.
+
+## /lcm dump
+
+{/* example: output/pi/dump.txt */}
+
+```txt
+LCM sidecar dump: 327fbcafc916e187.db
+store: 327fbcafc916e187.db, generation 2, 40 messages, 19 summaries, 592 KB
+history:
+3 top-level summaries cover messages cd3d4eb4 .. cb4aec88:
+#17 leaf depth 0, 4 tokens, source 10, 3310c60f .. 3310c60f
+#19 condensed depth 1, 59 tokens, source 31689, b09b50f3 .. d8fb3b5f
+#18 condensed depth 1, 72 tokens, source 31682, cd3d4eb4 .. 19c79ca7
+…
+Summary #2 (leaf, depth 0, 467 tokens)
+Quality: clipped
+Span: 444ea325 .. 444ea325
+Costs: source 7900 tokens across 1 messages; subtree 467 tokens
+Parents: #18
+
+An order is paid in one call, in src/checkout/pay.ts.
+…
+```
+
+{/* end */}
+
+| Flag | What it does |
+| --- | --- |
+| `--save <file>` | Writes it into a file that only you can read |
+| `--include-removed` | Also shows messages of a branch that you left |
+| Any words | Shows messages with these words as samples |
+
+It prints at most 16 KB, and keys are masked. The text of your session is in there, so read it before you give it to anybody.
+
+## /lcm diagnose
+
+For a [bug report](/help). It has versions, settings and numbers, and no text of your session.
+
+| Flag | What it does |
+| --- | --- |
+| `--save <file>` | Writes it into a file, because a terminal breaks long lines |
+
+It masks a lot, but the numbers of your sessions and the names of your models stay. Read it before you paste it.
+
+## /lcm backup
+
+{/* example: output/pi/backup.txt */}
+
+```txt
+LCM backup written: ~/.pi/agent/lcm/327fbcafc916e187.db.backup-2026-12-30T14-05-00-000Z
+```
+
+{/* end */}
+
+## /lcm export
+
+`/lcm export tea-shop.jsonl` writes into the folder where you started Pi. Without a name, it is called `lcm-export-` with the time.
+
+{/* example: output/pi/export.txt */}
+
+```txt
+LCM export: 12 messages + 0 summaries → ~/tea-shop/tea-shop.jsonl
+```
+
+{/* end */}
+
+## /lcm import
+
+`/lcm import tea-shop.jsonl` reads in what `/lcm export` wrote. Messages that are there already are skipped. [Take a session along](/guides/another-computer) says when to do it.
+
+{/* example: output/pi/import.txt */}
+
+```txt
+LCM import: 12 messages and 0 summaries restored; 0 rows already present.
+```
+
+{/* end */}
+
+## /lcm heal
+
+{/* example: output/pi/heal.txt */}
+
+```txt
+LCM heal dry-run: 19 candidate(s), 19 tainted, 12000 source tokens; run `/lcm heal --apply` to repair.
+```
+
+{/* end */}
+
+| Flag | What it does |
+| --- | --- |
+| `--apply` | Writes them again. This asks a model |
+| `--max-nodes <n>` | Stops after so many summaries. Without it, after 32 |
+
+[A summary was cut off](/guides/repair-summaries) explains the answer.
+
+## /lcm gc
+
+{/* example: output/pi/gc.txt */}
+
+```txt
+LCM gc dry-run: 1 removable DB(s):
+  327fbcafc916e187.db: 268 KB (session-gone)
+Run `/lcm gc --apply` to export-then-delete (backups are never touched).
+```
+
+{/* end */}
+
+With `--apply`, it writes everything that was said into a file, and deletes the stores after that. **Don't use it if your sessions aren't in `~/.pi/agent/sessions/`.** [Clean up old sessions](/guides/clean-up#if-you-moved-your-sessions) says why.
+
+## /lcm migrate
+
+{/* example: output/pi/migrate.txt */}
+
+```txt
+LCM migrate: nothing to do (1 store(s) at generation 2).
+```
+
+{/* end */}
+
+A session upgrades its own store when you open it. This does it for all at once, so that the older ones can be searched. `--apply` does the work.

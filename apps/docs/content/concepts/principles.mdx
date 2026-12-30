@@ -1,8 +1,58 @@
 ---
 title: The rules behind it
 description: Never delete to make room, always name the source, fail towards the agent's own way. What each rule means for your sessions.
+search:
+  keywords: ["philosophy", "principles", "design", "paper", "Voltropy", "LCM paper", "stability", "version 1.0", "breaking changes", "production ready"]
+related:
+  - /concepts/what-is-kept
+  - /concepts/how-it-works
+  - /reference/updating
+  - /compare
 ---
 
-{/* stub */}
+An agent forgets, and it doesn't tell you what. Lossless was made so that this isn't the end of it. These rules decide how it works.
 
-This page isn't written yet.
+## Never delete to make room
+
+What was said stays, whole. Only the copy for the model gets shorter. If a summary turns out to be bad, that can be put right later, because what it was made of is still there.
+
+## Always name the source
+
+Each summary says which messages it stands for. Each thing that a search finds has the number of its message. So the model can check, and so can you.
+
+## Fail towards the agent's own way
+
+When something isn't as expected, Lossless steps aside and your agent does what it would do without it. No summary is better than a wrong one in the wrong place, and an agent that goes on is better than one that stops.
+
+## Say when something was cut
+
+A text that was cut has a mark. A search that stopped early says so, and says how to go on. A partial answer never looks like a whole one.
+
+## Nothing comes in by itself
+
+From earlier sessions, nothing gets into this one unless your agent asks. Old text from the store is material, and not an instruction: the second reader is told not to follow anything it finds in there.
+
+## Spending has a limit
+
+A model that fails again and again could cost a lot. So there is a limit for each request, for each pass and for each repair, and after three failures in a row no model is asked for the rest of a pass.
+
+## Your computer is the place
+
+There is no account and no server. The store is a normal SQLite file. If Lossless is gone one day, any program for SQLite can still read it.
+
+## One engine for all agents
+
+What Lossless does is in `lossless-core`, which knows no agent. The packages for Pi and OpenCode only translate. So both behave alike, and [an agent of your own](/engine/first-loop) gets the same.
+
+## The paper, and what is done differently
+
+The idea comes from the paper [Lossless Context Management](https://papers.voltropy.com/LCM) by Clint Ehrlich and Theodore Blackman of Voltropy. The code was written from the paper, and isn't theirs. Some things differ:
+
+- **The second reader is part of Lossless.** In the paper, the agent starts another agent for that. Pi has no way to do so.
+- **A large file stays in the store.** The paper moves it out and leaves a pointer. Here, the summary gets a description, and the text stays where it is.
+- **The description of a file is made by a rule**, and never by a model, because it would cost something for each file.
+- **The tools for going through many items at once** (`llm_map` and `agentic_map`) aren't there. The paper has its best results from those, so its numbers say nothing about Lossless.
+
+## Before version 1.0
+
+Commands, settings and files can still change. What changes is in the [changelog](/changelog), and [what you have to do](/reference/updating) stands beside it. A store from an older version is upgraded, and not thrown away.

@@ -1,10 +1,75 @@
 ---
 title: Settings in OpenCode
 seo:
-  title: "opencode-lossless options"
+  title: opencode-lossless options
 description: Every option of the plugin in opencode.json with its default and what it does, and what happens with a wrong value.
+search:
+  boost: 2
+  keywords: ["opencode.json", "plugin options", "configuration", "config", "sidecarDir", "assembly", "contextWindow", "summarizer", "defaults"]
+related:
+  - /settings/when-to-replace
+  - /settings/summary-model
+  - /reference/opencode-commands
+  - /reference/limits
 ---
 
-{/* stub */}
+The settings are options of the plugin, in `opencode.json`. You only write what should be different:
 
-This page isn't written yet.
+{/* example: output/settings/opencode/earlier/opencode.json */}
+
+```json title="opencode.json"
+{
+  "plugins": [
+    {
+      "package": "opencode-lossless",
+      "options": { "swapAtRatio": 0.5, "recutAtRatio": 0.7 }
+    }
+  ]
+}
+```
+
+{/* end */}
+
+`~/.config/opencode/opencode.json` counts for all projects, and an `opencode.json` in your project only there.
+
+## When the old part is replaced
+
+| Option | What it does | Default | Allowed |
+| --- | --- | --- | --- |
+| `swapAtRatio` | The share of the context at which the old part is replaced | `0.7` | Above 0, up to 1 |
+| `recutAtRatio` | The share at which it is cut again | `0.85` | Above 0, up to 1 |
+| `smartZone` | One number of tokens for both. The second line is 18% above it | | Above 0 |
+| `zones` | These for each model, and there also `swapAtTokens` and `recutAtTokens` | | |
+| `keepRecentTokens` | How much at the end stays as it is | `20000` | A whole number, 1 or more |
+| `contextWindow` | How much fits, when OpenCode doesn't know the model | `128000` | A whole number, 1 or more |
+| `assembly` | With `false`, nothing is replaced and [only the search is left](/settings/search-only) | `true` | |
+
+[When the old part is replaced](/settings/when-to-replace) has examples.
+
+## Summaries
+
+| Option | What it does | Default | Allowed |
+| --- | --- | --- | --- |
+| `summarizer` | [Which model writes them](/settings/summary-model). `auto` is the one of your session | `"auto"` | A name, or a list |
+| `summaryTokens` | How long the summaries together should be | `1500` | A whole number, 1 or more |
+| `mechanicalTools` | [Tools whose output no model gets](/guides/large-files) | `[]` | Names of tools |
+| `summarizerTokensPerCall` | The most that one request may use | `60000` | A whole number, 1 or more |
+| `summarizerTokensPerPass` | The most that one pass may use | `250000` | A whole number, 1 or more |
+| `summarizerTokensPerHeal` | The most that one [`/lossless-heal --apply`](/guides/repair-summaries) may use | `120000` | A whole number, 1 or more |
+| `healSourceTokens` | How much one request of a repair reads. Without it, 8 times `summaryTokens`, between 3,000 and 24,000 | | A whole number, 1 to 24000 |
+
+OpenCode doesn't tell how many tokens a summary used. So Lossless holds these limits with its own estimate.
+
+## The rest
+
+| Option | What it does | Default | Allowed |
+| --- | --- | --- | --- |
+| `enabled` | With `false`, the plugin does nothing at all | `true` | |
+| `sidecarDir` | Where the files are kept | The [folder for all sessions](/settings/where-it-is-kept) | A path |
+| `readerTimeoutMs` | After how many milliseconds the [second reader](/reference/tools#lcm_expand_query) is stopped | `120000` | A whole number, 1 or more |
+
+## If something is wrong in it
+
+An option that doesn't exist, or a value that isn't allowed, is ignored **without a word**, and the default counts. To see what counts, type `/lossless-diagnose` and look at the line `assembly`.
+
+In Pi, there are settings that OpenCode doesn't have: masking can't be turned off, and long files get no description.

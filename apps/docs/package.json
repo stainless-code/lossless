@@ -3,11 +3,13 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "api": "bun scripts/write-api.ts",
     "audit": "blume audit --fail-on error --skip html_too_large",
     "build": "blume build && bun scripts/write-addresses.ts && bun scripts/write-agent-pages.ts",
     "check": "blume check",
     "check:addresses": "bun scripts/check-addresses.ts",
     "check:content": "bun scripts/check-content.ts",
+    "check:reference": "bun scripts/check-reference.ts",
     "check:recording": "node ../examples/record.ts --check",
     "dev": "blume dev",
     "examples": "bun scripts/examples.ts",

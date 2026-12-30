@@ -1,0 +1,106 @@
+---
+/**
+ * The two requests around a replacement, from the recorded session: how much of the context
+ * each part fills. The page says the same in words, for whoever doesn't see it.
+ */
+import recording from "../../pages/_home/recording.json";
+
+const { moments, rows, summaries, window } = recording;
+const sizeOf = (id: string): number => rows.find((row) => row.id === id)!.tokens;
+
+const strips = (["full", "replaced"] as const).map((name) => {
+  const moment = moments[name];
+  const parts = [
+    ...moment.summaries.map((id) => ({
+      kind: "summary",
+      tokens: summaries.find((summary) => summary.id === id)!.tokens,
+    })),
+    ...moment.rows.map((id) => ({ kind: "message", tokens: sizeOf(id) })),
+  ];
+  // What isn't a message: the instructions of the agent, and its tools.
+  const rest = moment.tokens - parts.reduce((sum, { tokens }) => sum + tokens, 0);
+  return {
+    name: name === "full" ? "Before" : "After",
+    full: Math.round((moment.tokens / window) * 100),
+    parts: [{ kind: "own", tokens: rest }, ...parts],
+    free: window - moment.tokens,
+  };
+});
+---
+
+<figure class="before-after not-prose">
+  {
+    strips.map(({ free, full, name, parts }) => (
+      <div class="strip">
+        <p>
+          <b>{name}</b> {full}% full
+        </p>
+        <div aria-hidden="true" class="bar">
+          {parts.map(({ kind, tokens }) => (
+            <i class={kind} style={`flex-grow:${tokens}`} />
+          ))}
+          <i class="free" style={`flex-grow:${free}`} />
+        </div>
+      </div>
+    ))
+  }
+  <figcaption>
+    <span><i class="own"></i>Instructions and tools</span>
+    <span><i class="message"></i>Messages</span>
+    <span><i class="summary"></i>Summaries</span>
+    <span><i class="free"></i>Free</span>
+  </figcaption>
+</figure>
+
+<style>
+  .before-after {
+    border: 1px solid var(--blume-border);
+    border-radius: 12px;
+    display: grid;
+    gap: 1rem;
+    margin: 1.5rem 0;
+    padding: 1.25rem;
+  }
+  p {
+    font-size: 0.875rem;
+    margin: 0 0 0.4rem;
+  }
+  .bar {
+    display: flex;
+    gap: 2px;
+    height: 2.25rem;
+  }
+  i {
+    border-radius: 2px;
+    display: block;
+    min-width: 3px;
+  }
+  .message {
+    background: color-mix(in srgb, currentColor 45%, transparent);
+  }
+  .own {
+    background: color-mix(in srgb, currentColor 18%, transparent);
+  }
+  .summary {
+    background: var(--sc-mark);
+    min-width: 6px;
+  }
+  .free {
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, currentColor 18%, transparent);
+  }
+  figcaption {
+    display: flex;
+    flex-wrap: wrap;
+    font-size: 0.8125rem;
+    gap: 0.4rem 1.25rem;
+  }
+  figcaption span {
+    align-items: center;
+    display: flex;
+    gap: 0.4rem;
+  }
+  figcaption i {
+    height: 0.75rem;
+    width: 0.75rem;
+  }
+</style>

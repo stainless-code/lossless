@@ -1,10 +1,127 @@
 ---
 title: The tools of the model
 seo:
-  title: "lcm_grep, lcm_describe, lcm_expand, lcm_expand_query"
+  title: lcm_grep, lcm_describe, lcm_expand, lcm_expand_query
 description: The four tools that Lossless gives the model, every parameter, which agent has which, and what each answer looks like.
+search:
+  boost: 2
+  keywords: ["lcm_grep", "lcm_describe", "lcm_expand", "lcm_expand_query", "parameters", "tool", "scope", "include_removed", "pattern", "regex"]
+related:
+  - /guides/find-something
+  - /guides/earlier-sessions
+  - /concepts/summaries
+  - /engine/tools
 ---
 
-{/* stub */}
+These are for the model, and you can't call them yourself. But you can tell your agent to use one, and with what: "Use `lcm_grep` with `role: user`."
 
-This page isn't written yet.
+| Tool | What it does | Pi | OpenCode |
+| --- | --- | --- | --- |
+| [`lcm_grep`](#lcm_grep) | Finds messages | Yes | Yes |
+| [`lcm_describe`](#lcm_describe) | Shows a summary and what it was made of | Yes | Yes |
+| [`lcm_expand_query`](#lcm_expand_query) | Has a second reader answer a question | Yes | Yes, except with `assembly: false` |
+| [`lcm_expand`](#lcm_expand) | Reads the original into the session | Only the second reader | Yes |
+
+## lcm_grep
+
+{/* example: output/pi/search.txt */}
+
+```txt
+Found 1 match(es):
+[86b7cece] (user) #5 Staging runs on port 48213, the old shop still has 5432.
+```
+
+{/* end */}
+
+In front stands the number of the message, then who wrote it, and then the summary that covers it. Of a long message, the first 400 characters are shown.
+
+| Parameter | What it does | Pi | OpenCode |
+| --- | --- | --- | --- |
+| `query` | Words. All of them have to be in the message. Also `"a phrase"`, `OR`, and `begin*` | Yes | Yes |
+| `scope` | `session`, `sessions` or `all_sessions`. [Earlier sessions](/guides/earlier-sessions) has the difference | Yes | Yes |
+| `role` | Only messages from `user`, `assistant`, `toolResult` or `custom` | Yes | Yes |
+| `tool_name` | Only what this tool gave back | Yes | Yes |
+| `date_start`, `date_end` | Only messages from this time, as a number in milliseconds | Yes | Yes |
+| `limit` | How many at once. 20 if it isn't given | Yes, up to 50 | Yes |
+| `offset` | Leaves out so many, for the next page | Yes | |
+| `summary_id` | Only messages that this summary covers | Yes | |
+| `include_removed` | Also messages of a branch that you left | Yes | |
+| `pattern` | A regular expression instead of `query`, for signs that aren't words | Yes | |
+| `case_sensitive` | Capital letters count in a `pattern` | Yes | |
+| `after` | Goes on with a `pattern` search that ran out of time | Yes | |
+
+In Pi, messages from before the install carry the day on which Lossless read them, so `date_start` and `date_end` don't find them by their real one.
+
+## lcm_describe
+
+Shows what a summary says, from which message to which it reaches, which others it was made of, and how much reading the original would cost. Its one parameter is `id`, the number after `#`.
+
+{/* example: output/engine/ask.txt */}
+
+```txt
+lcm_grep {"query":"staging port"}
+Found 1 match(es):
+[m7] (assistant) #1 Staging runs on port 48213.
+
+lcm_describe {"id":1}
+Summary #1 (leaf, depth 0, 8 tokens)
+Quality: clean
+Span: m0 .. m8
+Costs: source 2911 tokens across 9 messages; subtree 8 tokens
+
+A summary of 12245 characters.
+
+lcm_expand {"entry_id":"m7"}
+[m7] (assistant) chars 0..27 of 27
+
+Staging runs on port 48213.
+
+lcm_grep {"query":"staging port","scope":"sessions"}
+Session monday: Found 1 match(es):
+[m7] (assistant) #1 Staging runs on port 48213.
+```
+
+{/* end */}
+
+This output is from [a program of its own](/engine/tools). The second block is the answer of `lcm_describe`.
+
+## lcm_expand_query
+
+A second reader searches and reads, with a context of its own. Only its answer comes into your session.
+
+{/* example: output/pi/earlier-reading.txt */}
+
+```txt
+Read a past session's history (session 327fbcafc916e187) in 2 step(s) (24 of 10000 tokens).
+<recovered_findings session="327fbcafc916e187">
+Port 48213. The old shop still has 5432. (86b7cece)
+</recovered_findings>
+```
+
+{/* end */}
+
+| Parameter | What it does | Pi | OpenCode |
+| --- | --- | --- | --- |
+| `query` | What to search for | Yes | Yes |
+| `prompt` | What to find out, and in which form | Yes | Yes |
+| `summary_id` | Reads the messages of this summary | Yes | Yes |
+| `entry_id` | Reads this one message | Yes | Yes |
+| `max_tokens` | How much it may read, 500 to 40,000. Without it, 10,000 | Yes | Yes |
+| `session` | Reads in an earlier session | Yes | |
+
+`summary_id` and `entry_id` don't go together. In Pi, the reader has six requests. In OpenCode, it is a small session of its own, and is stopped after two minutes.
+
+## lcm_expand
+
+Reads messages directly into the session, so what it reads takes up room there. For a lot of text, `lcm_expand_query` is better.
+
+| Parameter | What it does |
+| --- | --- |
+| `id` | Lists the messages of this summary |
+| `entry_id` | Reads this one message |
+| `anchor` | Together with `id`: begins around this message |
+| `offset`, `limit` | From which message on, and how many |
+| `char_offset`, `max_chars` | From which character on, and how many. At most 20,000 at once |
+| `session` | Reads in an earlier session, by the number from `lcm_grep` |
+
+In Pi, your agent doesn't have this tool. The second reader has it, without `session`.

@@ -1,8 +1,41 @@
 ---
 title: API of lossless-core
+seo:
+  title: "lossless-core API: every type and function"
+sidebar:
+  label: API of the engine
 description: Every type and function of the engine, generated from the source, for when the pages about building don't say enough.
+search:
+  keywords: ["api", "types", "functions", "signatures", "lossless-core", "typescript", "reference"]
+related:
+  - /engine/first-loop
+  - /engine/your-model
+  - /engine/when-to-replace
+  - /reference/imports
 ---
 
-{/* stub */}
+Everything that you can import from `lossless-core` 0.1.6, with the comments of its source. Those are written for the people who work on it, so begin with [Lossless in your own agent](/engine/first-loop).
 
-This page isn't written yet.
+| Page | What is on it |
+| --- | --- |
+| [Keeping messages](/reference/api/store) | The store, and putting messages into it |
+| [Writing summaries](/reference/api/summaries) | Your model, a pass, and repairs |
+| [Deciding what to send](/reference/api/sending) | When the old part is replaced, and with what |
+| [Finding and reading](/reference/api/finding) | Search, the second reader, and earlier sessions |
+| [Masking keys](/reference/api/masking) | What is replaced on the way to a model |
+| [Files and copies](/reference/api/files) | One file for each session, exports, and old files |
+| [Reports and tests](/reference/api/reports) | The log, the reports, and the test with hidden facts |
+
+## What most programs need
+
+| Name | For |
+| --- | --- |
+| `LcmStore` | The file with the messages and summaries |
+| `ingestEntries` | Puts messages into it |
+| `ModelHost`, `makeLlm` | [Your model](/engine/your-model), for summaries |
+| `runCompaction` | Writes the summaries |
+| `applyContextPolicy` | [Decides what to send](/engine/when-to-replace) |
+| `grepAnswer`, `describeAnswer`, `expandAnswer` | [The answers of the tools](/engine/tools) |
+| `Reader`, `runRetrieval` | [A second reader](/engine/your-model#a-second-reader) |
+| `redactSecrets` | Masks known kinds of keys |
+| `runEval` | [Tests the memory](/engine/test) |
