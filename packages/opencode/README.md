@@ -48,10 +48,13 @@ the last compaction, and puts a store that an older version filled in the wrong 
 ```
 
 `/lossless-gc` deletes a sidecar only when the OpenCode database it asks once had the session
-and no longer does. A sidecar carries the mark of its database from the next time its session is
-used. One without a mark, with the mark of another database, or of a database that was moved or
-copied stays, so old leftovers do not go away by themselves. Delete one with
-`/lossless-gc --session <id> --force --apply`.
+and no longer does, and it writes an export of each one first. A sidecar carries the mark of its
+database from the next time its session is used. One without a mark, with the mark of another
+database, or of a database that was moved or copied stays, so old leftovers do not go away by
+themselves. If no other OpenCode uses the folder, delete one with
+`/lossless-gc --session <id> --force --apply`. The sidecar of a session that OpenCode still has
+stays in any case. A session that is in two databases which share one folder can lose its sidecar
+when you delete it in one of them; the export has all its messages.
 
 The model gets recall tools: `lcm_grep` (search this session, `scope`
 reaches past sessions, `role`, `date_start`, `date_end`, and `tool_name`

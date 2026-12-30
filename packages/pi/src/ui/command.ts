@@ -14,7 +14,7 @@ import { basename, dirname, join, resolve } from "node:path";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { errorText, lcmHomePath, lcmStoreDirs } from "lossless-core";
 import { LcmStore, SCHEMA_VERSION } from "lossless-core";
-import { exportTranscript } from "lossless-core";
+import { exportTranscript, writeWholeFile } from "lossless-core";
 import { importTranscript, parseExport } from "lossless-core";
 import { buildReport, collectMetricsEvents, depthStats } from "lossless-core";
 import { checkIntegrity, repairIntegrity } from "lossless-core";
@@ -450,16 +450,24 @@ export function registerLcmCommand(
           `lcm-export-gc-${new Date().toISOString().replace(/[:.]/g, "-")}`,
         );
         let removed = 0;
+        const stayed: string[] = [];
         for (const c of candidates) {
           try {
             // A session can come back while the others are exported.
             const now = dbFootprint(c.path);
-            if (!now || storeFate(now, Date.now()).kind !== "removable") continue;
+            if (!now) throw new Error("the store cannot be read any more");
+            const fate = storeFate(now, Date.now());
+            if (fate.kind !== "removable") {
+              stayed.push(
+                `  ${c.name}: ${fate.kind === "kept" ? fate.why : "its session is in use again"}`,
+              );
+              continue;
+            }
             const candidateStore = new LcmStore(c.path);
             const part = exportTranscript(candidateStore).toJSONL();
             candidateStore.close();
             const exportTarget = `${exportBase}-${basename(c.name, ".db")}.jsonl`;
-            writeFileSync(exportTarget, `${part}\n`, { mode: 0o600, flag: "wx" });
+            writeWholeFile(exportTarget, `${part}\n`);
             unlinkSync(c.path);
             for (const rest of ["-wal", "-shm"]) rmSync(`${c.path}${rest}`, { force: true });
             removed++;
@@ -479,6 +487,7 @@ export function registerLcmCommand(
               db: c.path,
               error: errorText(error),
             });
+            stayed.push(`  ${c.name}: ${errorText(error)}`);
           }
         }
         const exported =
@@ -486,8 +495,8 @@ export function registerLcmCommand(
             ? ""
             : `\nEach one is exported to ${exportBase}-<store>.jsonl. \`/lcm import <file>\` in a new session brings back its messages and summaries, but not the longer texts behind the summaries, their file lists, the marks on removed messages, the token ratio and the session it belonged to.`;
         ctx.ui.notify(
-          `LCM gc: removed ${removed} of ${candidates.length} DB(s).${exported}`,
-          "info",
+          `LCM gc: removed ${removed} of ${candidates.length} DB(s).${exported}${stayed.length === 0 ? "" : `\nNot deleted:\n${stayed.join("\n")}`}`,
+          stayed.length === 0 ? "info" : "warning",
         );
         return;
       }
