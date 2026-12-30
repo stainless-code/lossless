@@ -15,6 +15,7 @@
     "intent:validate": "intent validate",
     "lint:ci": "vp lint --quiet",
     "test": "vp test",
+    "test:bun": "bunx --bun vp test run",
     "test:coverage": "vp test --coverage --coverage.reporter=lcov",
     "coverage:codemap": "codemap ingest-coverage coverage/lcov.info && node -e \"fs.rmSync('coverage',{recursive:true,force:true})\"",
     "opencode:check": "bun scripts/opencode-live.ts",

@@ -67,13 +67,15 @@ export function dbFootprint(path: string): DbFootprint | undefined {
   try {
     const { size, mtimeMs } = statSync(path);
     if (!statSync(path).isFile()) return undefined;
-    // What a session writes stays in the log beside the store for a while.
-    const log = statSync(`${path}-wal`, { throwIfNoEntry: false })?.mtimeMs ?? 0;
+    // What a session writes stays in the log beside the store for a while. An empty
+    // log says nothing: a build of SQLite that keeps it leaves one after a mere look,
+    // and so does a disk without room for more.
+    const log = statSync(`${path}-wal`, { throwIfNoEntry: false });
     return {
       path,
       name: basename(path),
       sizeBytes: size,
-      modifiedAt: Math.max(mtimeMs, log),
+      modifiedAt: Math.max(mtimeMs, log !== undefined && log.size > 0 ? log.mtimeMs : 0),
     };
   } catch {
     return undefined;

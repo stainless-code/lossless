@@ -55,6 +55,13 @@ function ingest(store: LcmStore, span: readonly CompactionSpanEntry[]): void {
   );
 }
 
+/** Apple's SQLite, which Bun uses on a Mac, cannot open a closed store this way: it has
+ * no log beside it. The source falls back to the other one there. */
+const READ_ONLY =
+  process.versions["bun"] !== undefined && process.platform === "darwin"
+    ? { queryOnly: true }
+    : { readOnly: true };
+
 test("quality: a v1 store refuses a read-only open, then migrates and backfills verdicts", () => {
   const dir = mkdtempSync(join(tmpdir(), "lcm-quality-migrate-"));
   const path = join(dir, "store.db");
@@ -118,7 +125,7 @@ test("quality: a v1 store refuses a read-only open, then migrates and backfills 
     old.close();
 
     assert.throws(
-      () => new LcmStore(path, { readOnly: true }),
+      () => new LcmStore(path, READ_ONLY),
       (error: unknown) => error instanceof StaleStoreError && error.generation === 1,
       "a read-only open refuses a store older than the quality generation",
     );
@@ -138,7 +145,7 @@ test("quality: a v1 store refuses a read-only open, then migrates and backfills 
     assert.equal(again.getSummary(2)?.quality, "derived");
     again.close();
 
-    const read = new LcmStore(path, { readOnly: true });
+    const read = new LcmStore(path, READ_ONLY);
     assert.equal(read.generation, 2);
     assert.equal(read.getSummary(4)?.quality, "derived");
     read.close();
