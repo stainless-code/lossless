@@ -1,0 +1,7 @@
+// #region code
+| turns | needles | passes | depth | summaries | verbatim | covered | readable | projection | recall | failed | surface tok | answered |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 100 | 20 | 5 | 0 | 5 | 20 | 20 | 20 | 3 | 17 | 0 | 1556 | yes |
+| 400 | 20 | 17 | 0 | 17 | 20 | 20 | 20 | 4 | 16 | 0 | 5292 | yes |
+| 1000 | 20 | 42 | 0 | 42 | 20 | 20 | 20 | 4 | 16 | 0 | 13080 | yes |
+// #endregion

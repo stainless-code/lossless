@@ -1,8 +1,66 @@
 ---
 title: Test your agent's memory
+sidebar:
+  label: Test it
 description: Write a session of any length with facts you know, run it through your setup, and see whether each one is found again. Without a model.
+search:
+  keywords: ["runEval", "generateContext", "needle", "benchmark", "eval", "test", "formatEvalTable", "recall"]
+related:
+  - /engine/tools
+  - /concepts/what-is-kept
+  - /engine/when-to-replace
+  - /reference/api
 ---
 
-{/* stub */}
+Whether a memory works shows when somebody asks for something from long ago. Lossless has a test for that. It writes a session, hides facts in it, has it summarized, and looks for each fact again. No model is asked, and it takes a second or two.
 
-This page isn't written yet.
+{/* example: engine/facts.ts */}
+
+```ts title="facts.ts"
+import { formatEvalTable, runEval } from "lossless-core";
+
+const results = [];
+for (const turns of [100, 400, 1000]) {
+  const session = { seed: 1, turns, needles: 20, fillerChars: 300 };
+  results.push(await runEval(session, { passes: 100, record: false }));
+}
+if (results.some(({ failed }) => failed > 0)) throw new Error("A fact wasn't found again");
+console.log(formatEvalTable(results));
+```
+
+{/* end */}
+
+| Messages | Facts | In the store | Still in what is sent | Found by a search | Not found |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 100 | 20 | 20 | 3 | 17 | 0 |
+| 400 | 20 | 20 | 4 | 16 | 0 |
+| 1000 | 20 | 20 | 4 | 16 | 0 |
+
+These are some of the columns that the program prints. In all three sessions, most facts are gone from what the model gets, and a search finds each of them.
+
+## What the numbers don't say
+
+- **Nothing about your model.** The test knows which word to search for. A real model has to think of it.
+- **Nothing about the summaries.** A stand-in writes them, badly on purpose, so that the search has to do the work.
+- **A fact in the middle of a long message counts as not found.** The test only looks at what a search shows, and that is the first 400 characters. So keep `fillerChars` at 300 or below. A real agent reads on with `lcm_expand`.
+
+## Test your own setup
+
+`generateContext` gives you the same session without running it, with a list of the facts. Send it through your own loop, then ask your agent for them:
+
+```ts
+import { generateContext } from "lossless-core";
+
+const { entries, needles } = generateContext({
+  seed: 1,
+  turns: 400,
+  needles: 20,
+  fillerChars: 300,
+});
+// Put `entries` through your loop, then ask for needles[7].id.
+// The right answer has needles[7].value in it.
+```
+
+The same `seed` gives the same session each time. So when a result changes, your setup has changed, and not the test.
+
+Do try what happens when your program stops in the middle of a pass, too. The store throws away what wasn't finished, and the next pass writes it again.

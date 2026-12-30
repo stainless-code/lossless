@@ -1,0 +1,8 @@
+{
+  "plugins": [
+    {
+      "package": "opencode-lossless",
+      "options": { "sidecarDir": "/Users/ada/lossless" }
+    }
+  ]
+}

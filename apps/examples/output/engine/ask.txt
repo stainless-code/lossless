@@ -1,0 +1,22 @@
+// #region code
+lcm_grep {"query":"staging port"}
+Found 1 match(es):
+[m7] (assistant) #1 Staging runs on port 48213.
+
+lcm_describe {"id":1}
+Summary #1 (leaf, depth 0, 8 tokens)
+Quality: clean
+Span: m0 .. m8
+Costs: source 2911 tokens across 9 messages; subtree 8 tokens
+
+A summary of 12245 characters.
+
+lcm_expand {"entry_id":"m7"}
+[m7] (assistant) chars 0..27 of 27
+
+Staging runs on port 48213.
+
+lcm_grep {"query":"staging port","scope":"sessions"}
+Session monday: Found 1 match(es):
+[m7] (assistant) #1 Staging runs on port 48213.
+// #endregion

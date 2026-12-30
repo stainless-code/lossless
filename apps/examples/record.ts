@@ -9,9 +9,9 @@
  * and this must never touch the sessions of whoever starts it.
  */
 import { execFileSync } from "node:child_process";
-import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
-import { homedir } from "node:os";
-import { dirname, join } from "node:path";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
+import { basename, dirname, join } from "node:path";
 
 import { LcmStore } from "../../packages/core/dist/index.mjs";
 import type { Moment, Recording, Row, Summary } from "../docs/pages/_home/recording.ts";
@@ -296,11 +296,34 @@ async function recordOpenCode(program: string): Promise<void> {
 }
 
 const hook = join(here, "session/this-checkout.mjs");
-const run = (path: string): string =>
-  execFileSync(process.execPath, ["--import", hook, join(here, path)], { encoding: "utf8" });
-output("engine/small-loop.txt", run("engine/small-loop.ts"));
+/** In a folder of its own, because some of them write a store. */
+function run(path: string): string {
+  const cwd = mkdtempSync(join(tmpdir(), "lossless-engine-"));
+  try {
+    return execFileSync(process.execPath, ["--import", hook, join(here, path)], {
+      cwd,
+      encoding: "utf8",
+    });
+  } finally {
+    rmSync(cwd, { recursive: true, force: true });
+  }
+}
+for (const name of ["small-loop", "first-loop", "turns", "ask", "facts"]) {
+  output(`engine/${name}.txt`, run(`engine/${name}.ts`));
+}
+run("engine/check.ts");
 output("masked.txt", masked());
 output("settings/lines.txt", run("settings/check.ts"));
+/** The pages show each one under the name of the file that a reader has to change. */
+for (const [agent, name] of [
+  ["pi", "lcm.json"],
+  ["opencode", "opencode.json"],
+] as const) {
+  for (const file of readdirSync(join(here, "settings", agent))) {
+    const text = readFileSync(join(here, "settings", agent, file), "utf8");
+    files.set(join(here, "output/settings", agent, basename(file, ".json"), name), text);
+  }
+}
 
 const versions = {
   pi: versionOf("pi/node_modules/@earendil-works/pi-coding-agent"),
@@ -313,11 +336,14 @@ const [session, alone, lossless, file] = await Promise.all([
   recordOldPart(true),
   recordLargeFile(),
   program ? recordOpenCode(program) : undefined,
+]);
+// Not all at once: when the computer is busy, summaries come back in another order.
+await Promise.all([
   recordInPi(output),
-  recordCost().then((table) => output("cost.txt", table)),
   recordSearches(output),
   program ? recordInOpenCode(program, output) : undefined,
 ]);
+await recordCost(output);
 const recording: Recording = {
   versions,
   window: WINDOW,

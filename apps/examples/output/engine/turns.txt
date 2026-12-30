@@ -1,0 +1,10 @@
+// #region code
+messages  outcome  sent  tokens
+1         quiet    1        370
+33        kick     33    11,872
+35        swap     12     4,196
+37        reapply  14     4,937
+61        kick     38    13,832
+63        swap     12     4,269
+65        reapply  14     5,011
+// #endregion

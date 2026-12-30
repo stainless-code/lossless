@@ -53,29 +53,6 @@ test("cost, and what is still without a summary", () => {
   assert.ok(guide.includes(`${left} messages in Pi, or ${leftThere} in OpenCode`));
 });
 
-test("what one session cost", () => {
-  const cost = read("content/start/cost.mdx");
-  const table = output("cost");
-  const row = (name: string): [number, number] => {
-    const [alone, lossless] = found(table, new RegExp(`${name} +([\\d,]+) +([\\d,]+)`, "u"));
-    const number = (value = ""): number => Number(value.replaceAll(",", ""));
-    return [number(alone), number(lossless)];
-  };
-  const sent = row("all requests");
-  const fresh = row("fresh ones");
-  const read_ = row("tokens read for summaries");
-  // Text from the cache costs a tenth, and summaries are read without one.
-  const [alone, lossless] = ([0, 1] as const).map(
-    (side) => fresh[side] + (sent[side] - fresh[side]) / 10 + read_[side],
-  ) as [number, number];
-  assert.ok(cost.includes(`about ${Math.round((lossless / alone - 1) * 100)}% **more**`));
-  const [messages, size] = found(
-    output("pi/status"),
-    /LCM: (\d+) messages, \d+ summaries, (\d+ KB)/u,
-  );
-  assert.ok(cost.includes(`${messages} messages`) && cost.includes(`took ${size}`));
-});
-
 /** The numbers of every row, in any order of the rows. */
 const rowsOf = (text: string, apart: RegExp): string[] =>
   text
@@ -88,13 +65,57 @@ const rowsOf = (text: string, apart: RegExp): string[] =>
     )
     .filter(Boolean)
     .toSorted();
+const tablesIn = (page: string): string[] =>
+  [...read(`content/${page}.mdx`).matchAll(/^\|.*---:.*\|\n((?:^\|.*\n)+)/gmu)].map(
+    ([, rows = ""]) => rows,
+  );
 
 test("tables have the recorded numbers", () => {
   for (const [page, recorded] of [
-    ["start/cost", "cost"],
-    ["settings/when-to-replace", "settings/lines"],
+    ["start/cost", ["cost-chat", "cost-tools"]],
+    ["settings/when-to-replace", ["settings/lines"]],
   ] as const) {
-    const [table] = found(read(`content/${page}.mdx`), /(?:^\|.*---:.*\|\n)((?:^\|.*\n)+)/mu);
-    assert.deepEqual(rowsOf(table ?? "", /\s*\|\s*/u), rowsOf(output(recorded), /\s{2,}/u), page);
+    assert.deepEqual(
+      tablesIn(page).map((table) => rowsOf(table, /\s*\|\s*/u)),
+      recorded.map((name) => rowsOf(output(name), /\s{2,}/u)),
+      page,
+    );
   }
+});
+
+test("what the sessions cost", () => {
+  const cost = read("content/start/cost.mdx");
+  const shareOf = (name: string): number => {
+    const row = (line: string): number[] =>
+      found(output(name), new RegExp(`${line} +([\\d,]+) +([\\d,]+)`, "u")).map((value) =>
+        Number(value.replaceAll(",", "")),
+      );
+    const [sent, fresh, read_] = [
+      row("all requests"),
+      row("fresh ones"),
+      row("tokens read for summaries"),
+    ] as const;
+    // Text from the cache costs a tenth, and summaries are read without one.
+    const [alone, lossless] = [0, 1].map(
+      (side) => fresh[side]! + (sent[side]! - fresh[side]!) / 10 + read_[side]!,
+    );
+    return Math.round((lossless! / alone! - 1) * 100);
+  };
+  assert.ok(cost.includes(`about ${-shareOf("cost-chat")}% **less**`));
+  assert.ok(cost.includes(`about ${shareOf("cost-tools")}% **more**`));
+  const [messages, size] = found(
+    output("pi/status"),
+    /LCM: (\d+) messages, \d+ summaries, (\d+ KB)/u,
+  );
+  assert.ok(cost.includes(`${messages} messages`) && cost.includes(`took ${size}`));
+});
+
+test("how many facts are found again", () => {
+  const recorded = output("engine/facts")
+    .split("\n")
+    .map((line) => line.split(" | "))
+    .filter(([first = ""]) => /^\| \d/u.test(first))
+    // Messages, facts, in the store, in what is sent, found by a search, not found.
+    .map((cells) => [0, 1, 5, 8, 9, 10].map((at) => cells[at]!.replace("| ", "")).join(" "));
+  assert.deepEqual(rowsOf(tablesIn("engine/test")[0]!, /\s*\|\s*/u), recorded.toSorted());
 });

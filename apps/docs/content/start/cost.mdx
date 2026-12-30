@@ -15,9 +15,29 @@ related:
 
 Lossless is free, with an MIT licence. But it asks a model to write summaries, and you pay for that model.
 
-## One session, twice
+## Two sessions, each played twice
 
-The same session of 30 steps ran in Pi 1.12.0, once alone and once with `pi-lossless` 0.1.7. Each step reads four files and ends with an answer. The context holds 128,000 tokens, and all settings are the ones that you get.
+Both ran in Pi 1.12.0, once alone and once with `pi-lossless` 0.1.7. The context holds 128,000 tokens, and all settings are the ones that you get.
+
+**Sent** is all the text of all requests together. Most of it is the same as in the request before, and many providers charge less for that, because they have it in a cache. **Fresh** is the rest, which they can't have there.
+
+### A long chat
+
+100 questions with long answers. Each one is a single request.
+
+| 100 requests | Pi alone | Lossless |
+| --- | ---: | ---: |
+| Tokens sent, all requests | 5,300,000 | 5,100,000 |
+| Of these, fresh ones | 170,000 | 170,000 |
+| Largest request | 110,000 | 90,000 |
+| Requests for summaries | 2 | 22 |
+| Tokens read for summaries | 89,000 | 69,000 |
+
+If text from the cache costs a tenth, the input cost about 5% **less** with Lossless.
+
+### Work with many tools
+
+30 steps, and in each one the agent reads four files before it answers.
 
 | 150 requests | Pi alone | Lossless |
 | --- | ---: | ---: |
@@ -27,17 +47,15 @@ The same session of 30 steps ran in Pi 1.12.0, once alone and once with `pi-loss
 | Requests for summaries | 4 | 58 |
 | Tokens read for summaries | 55,000 | 250,000 |
 
-**Sent** is all the text of all requests together. Most of it is the same as in the request before, and many providers charge less for that, because they have it in a cache. **Fresh** is the rest, which they can't have there.
+Counted in the same way, the input cost about 14% **more** with Lossless. It writes a summary for every few files, where Pi writes one for many.
 
-So Lossless sent a little less, and asked for summaries far more often: it writes many small ones where Pi writes a few large ones. If text from the cache costs a tenth, the input of this session cost about 14% **more** with Lossless.
+### Read that with care
 
-Read that with care:
-
-- It is one session, made up, and tokens are counted as four characters each.
-- A stand-in took the place of a paid model, with short answers.
+- Both sessions are made up, and tokens are counted as four characters each.
+- A stand-in took the place of a paid model, with short summaries.
 - How often the agent looks something up isn't in it, because nobody asked.
 
-What you get for it isn't a smaller bill. It is that nothing you wrote is out of reach.
+What you get isn't a smaller bill. It is that nothing you wrote is out of reach.
 
 ## Which requests there are
 

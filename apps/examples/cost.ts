@@ -1,14 +1,18 @@
-import { textOf } from "./session/model.ts";
-import type { Request } from "./session/model.ts";
 /**
- * The same long session with Pi alone and with Lossless: how much text goes to the model?
+ * Two long sessions, each with Pi alone and with Lossless: how much text goes to the model?
  * The stand-in writes short answers and short summaries, so this compares the two, and
  * isn't what somebody would pay.
  */
+import { textOf } from "./session/model.ts";
+import type { Request } from "./session/model.ts";
 import { startPi, makeHome } from "./session/pi.ts";
 import { writeSteps } from "./session/project.ts";
 
 const STEPS = 30;
+/** One request each. */
+const TOPICS = 100;
+const tools = Array.from({ length: STEPS }, (_, step) => `Step ${step}. Read the next files.`);
+const chat = Array.from({ length: TOPICS }, (_, topic) => `Topic ${topic}. What should it do?`);
 
 interface Cost {
   requests: number;
@@ -36,12 +40,12 @@ function freshIn(requests: readonly Request[]): number {
   );
 }
 
-async function play(lossless: boolean): Promise<Cost> {
+async function play(says: readonly string[], lossless: boolean): Promise<Cost> {
   const place = makeHome();
   writeSteps(place.project, STEPS);
   const pi = await startPi(place, { lossless });
   try {
-    for (let step = 0; step < STEPS; step++) await pi.say(`Step ${step}. Read the next files.`);
+    for (const text of says) await pi.say(text);
     const session = pi.model.requests.filter(({ kind }) => kind === "session");
     const summaries = pi.model.requests.filter(({ kind }) => kind === "summary");
     return {
@@ -61,8 +65,8 @@ async function play(lossless: boolean): Promise<Cost> {
 /** Rounded, because a pass can end one request earlier or later. */
 const round = (value: number): string => Number(value.toPrecision(2)).toLocaleString("en-US");
 
-export async function recordCost(): Promise<string> {
-  const [alone, lossless] = await Promise.all([play(false), play(true)]);
+async function compare(says: readonly string[]): Promise<string> {
+  const [alone, lossless] = await Promise.all([play(says, false), play(says, true)]);
   const row = (name: string, key: keyof Cost): string =>
     [name.padEnd(30), round(alone[key]).padStart(12), round(lossless[key]).padStart(12)].join("");
   return [
@@ -75,4 +79,11 @@ export async function recordCost(): Promise<string> {
   ].join("\n");
 }
 
-if (import.meta.main) console.log(await recordCost());
+/** A chat has one request for each message, and work with tools has many. */
+export async function recordCost(output: (path: string, text: string) => void): Promise<void> {
+  const [talk, work] = await Promise.all([compare(chat), compare(tools)]);
+  output("cost-chat.txt", talk);
+  output("cost-tools.txt", work);
+}
+
+if (import.meta.main) await recordCost((path, text) => console.log(`${path}\n${text}\n`));

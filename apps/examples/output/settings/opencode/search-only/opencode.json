@@ -1,0 +1,8 @@
+{
+  "plugins": [
+    {
+      "package": "opencode-lossless",
+      "options": { "assembly": false }
+    }
+  ]
+}
