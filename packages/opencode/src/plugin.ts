@@ -155,14 +155,16 @@ export async function setupOpencodeLossless(
   const followUndo = async (
     sessionID: string,
     change: (store: LcmStore, history: readonly SessionMessageInfo[]) => Record<string, number>,
-  ): Promise<void> => {
+  ): Promise<boolean> => {
     try {
       const row = change(sidecarOf(sessionID), await ctx.session.context({ sessionID }));
       if (Object.values(row).some((count) => count > 0)) {
         record({ ts: Date.now(), session: sessionID, kind: "branch-removed", ...row });
       }
+      return true;
     } catch (error) {
       failMirror(sessionID, error);
+      return false;
     }
   };
   const revertEvent = (sessionID: string, type: string, data: { readonly to?: unknown }): void => {
@@ -186,9 +188,11 @@ export async function setupOpencodeLossless(
     if (reader.isReader(sessionID) || restored.has(sessionID)) return;
     restored.add(sessionID);
     if ((sidecars.peek(sessionID)?.removedMessageCount() ?? 0) === 0) return;
-    await followUndo(sessionID, (store, history) => ({
+    const isDone = await followUndo(sessionID, (store, history) => ({
       restored: restoreListed(store, sessionID, history),
     }));
+    // The next request tries again.
+    if (!isDone) restored.delete(sessionID);
   };
   const checkpoint = options.assembly
     ? createCheckpointWriter({ ctx, options, sidecars, windowOf })
