@@ -3,8 +3,104 @@ title: The agent forgot something
 seo:
   title: "Get lost context back after compaction"
 description: The plan, a port or an error message is gone from the context. What you type, how the model finds it, and how to get the exact words.
+search:
+  boost: 3
+  keywords: ["lcm_grep", "lcm_expand_query", "lost context", "forgot", "after compaction", "recall", "search history", "exact words", "OR", "phrase"]
+related:
+  - /guides/earlier-sessions
+  - /guides/look-inside
+  - /concepts/summaries
+  - /reference/tools
 ---
 
-{/* stub */}
+Nothing is lost. The model just doesn't have it in front of it. Tell it to look:
 
-This page isn't written yet.
+```text
+Look it up in our session: which port did we give staging, and why?
+```
+
+It has a tool for that, `lcm_grep`, and gets the message itself back, word for word:
+
+{/* example: output/pi/search.txt */}
+
+```txt
+Found 1 match(es):
+[86b7cece] (user) #5 Staging runs on port 48213, the old shop still has 5432.
+```
+
+{/* end */}
+
+`#5` is the summary that stands in place of this message.
+
+## If it answers without looking
+
+A model often thinks that it knows. Then be more direct:
+
+- Name the tool: "Use `lcm_grep`, I need the exact words."
+- Give it the words to search for: "Search for `staging port`."
+- Say that it was earlier: "It came up this morning."
+
+## Two words find more than a sentence
+
+All words of a search have to be in the same message. So the words that were really used find it, and a whole question doesn't. These searches ran in the session of the tea shop:
+
+{/* example: output/pi/searches.txt */}
+
+```txt
+staging port
+  [327fbcaf] (user) Staging runs on port 48213, the old shop still has 5432.
+which port did we choose for staging
+  No matches for "which port did we choose for staging" in session history.
+"old shop"
+  [327fbcaf] (user) Staging runs on port 48213, the old shop still has 5432.
+staging OR refund
+  [327fbcaf] (user) Staging runs on port 48213, the old shop still has 5432.
+  [cd3d4eb4] (user) Never refund an order twice. Ask support first.
+refund*
+  [cd3d4eb4] (user) Never refund an order twice. Ask support first.
+```
+
+{/* end */}
+
+| You write | It finds |
+| --- | --- |
+| `staging port` | Messages with both words, in any order |
+| `"old shop"` | These words next to each other |
+| `staging OR refund` | Messages with one of them, or both |
+| `refund*` | Everything that begins like this, such as "refunds" |
+
+You don't have to search yourself. It helps to know this when you see your agent search for a whole sentence and find nothing.
+
+## When one message isn't enough
+
+The reason for a decision is often spread over many messages. For that there is `lcm_expand_query`: a second reader goes through the old messages and comes back with a short answer, and with the numbers of the messages that it is from.
+
+```text
+Use lcm_expand_query: why did we choose this payment service, and what did we rule out?
+```
+
+This costs a few requests to your model. The pages it reads don't fill your context, only the answer does.
+
+## If it was in a branch that you left
+
+<Frameworks />
+
+<View title="Pi">
+
+When you go back in Pi and continue from an earlier message, what came after it is kept. A search leaves it out, and says so when there is something. Ask your agent to search again "with `include_removed`".
+
+Pi can also search by a pattern, for signs that aren't words, such as `->` or `foo.bar(`: "Use `lcm_grep` with the pattern `foo\.bar\(`."
+
+</View>
+
+<View title="OpenCode">
+
+When you undo messages in OpenCode, Lossless doesn't notice. They stay in its file, and a search still finds them. So if your agent comes back with a plan that you gave up, say that it doesn't count.
+
+</View>
+
+## If it still finds nothing
+
+- It may have been in another session. [Search earlier sessions](/guides/earlier-sessions).
+- In OpenCode, what was said before Lossless was installed may be missing.
+- It may have been a picture. [What is kept, and what isn't](/concepts/what-is-kept) has the list.

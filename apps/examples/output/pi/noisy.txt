@@ -1,0 +1,12 @@
+// #region code
+[lcm:truncated]
+[toolResult]
+// src/checkout/pay.ts
+export function loadPrice(price: Price, shop: Shop): Result {
+  const found = shop.prices.find(({ id }) => id === price.id);
+  if (!found) return { ok: false, reason: "no price 1000" };
+  return { ok: true, price: { ...found, ...price, shop: shop.id } };
+}
+
+export function save…
+// #endregion

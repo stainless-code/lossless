@@ -1,5 +1,5 @@
 /** The situations of the guides, each played in the real program in a home of its own. */
-import { readdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { grepView, LcmStore, redactSecrets } from "../../packages/core/dist/index.mjs";
@@ -7,12 +7,19 @@ import { turns } from "./session/conversation.ts";
 import { textOf } from "./session/model.ts";
 import { startOpenCode } from "./session/opencode.ts";
 import { makeHome, startPi } from "./session/pi.ts";
+import type { Home } from "./session/pi.ts";
 import { makeStable } from "./session/text.ts";
 
 type Output = (path: string, text: string) => void;
 
+function openStore({ home }: Home): LcmStore {
+  const folder = join(home, ".pi/agent/lcm");
+  const name = readdirSync(folder).find((file) => file.endsWith(".db"))!;
+  return new LcmStore(join(folder, name), { queryOnly: true });
+}
+
 export async function recordInPi(output: Output): Promise<void> {
-  await Promise.all([recordCare(output), recordFailure(output)]);
+  await Promise.all([recordCare(output), recordFailure(output), recordNoisy(output)]);
 }
 
 /** Back up, take along, clean up. */
@@ -80,6 +87,28 @@ async function recordFailure(output: Output): Promise<void> {
   }
 }
 
+/** What a summary has in the place of a tool that no model has to read. */
+async function recordNoisy(output: Output): Promise<void> {
+  const place = makeHome();
+  const stable = makeStable(place);
+  mkdirSync(join(place.home, ".pi/agent"), { recursive: true });
+  writeFileSync(join(place.home, ".pi/agent/lcm.json"), '{ "mechanicalTools": ["read"] }');
+  const pi = await startPi(place, { lossless: true });
+  try {
+    for (const { user } of turns) await pi.say(user);
+  } finally {
+    await pi.stop();
+  }
+  const store = openStore(place);
+  const skipped = store
+    .allSummaries()
+    .find(({ text }) => /^\[lcm:truncated\]\n[\s\S]*\[toolResult\]/u.test(text));
+  store.close();
+  place.remove();
+  if (!skipped) throw new Error("Pi: every summary was written by a model");
+  output("pi/noisy.txt", `${stable(skipped.text.slice(0, 330))}…`);
+}
+
 /** What finds something and what doesn't. The search is the one behind `lcm_grep`. */
 export async function recordSearches(output: Output): Promise<void> {
   const place = makeHome();
@@ -89,9 +118,7 @@ export async function recordSearches(output: Output): Promise<void> {
   } finally {
     await pi.stop();
   }
-  const folder = join(place.home, ".pi/agent/lcm");
-  const name = readdirSync(folder).find((file) => file.endsWith(".db"))!;
-  const store = new LcmStore(join(folder, name), { queryOnly: true });
+  const store = openStore(place);
   const stable = makeStable(place);
   const lines = [
     "staging port",
