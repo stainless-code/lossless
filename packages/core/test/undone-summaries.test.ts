@@ -210,6 +210,19 @@ test("undone: an outdated summary takes along what is built on it, at any height
   s.store.close();
 });
 
+test("undone: an outdated parent does not keep a pass from making a new one", async () => {
+  const s = session(8, { targetTokens: 8, leafChunkTokens: 800 });
+  await s.pass(...range(0, 7));
+  const parents = () => s.store.readyFrontier("e0", "e7").map((node) => node.kind);
+  assert.deepEqual(parents(), ["condensed"]);
+  s.undo(3);
+  await s.pass(0, 1, 2, 4, 5, 6, 7);
+  assert.deepEqual(parents(), ["condensed"]);
+  assert.deepEqual(s.told(7), [0, 1, 2, 4, 5, 6, 7]);
+  assert.deepEqual(s.uncovered(7), []);
+  s.store.close();
+});
+
 test.each([1, 2, 3, 4])(
   "undone: after any row of steps, nothing undone is told and nothing is lost (%s)",
   async (seed) => {

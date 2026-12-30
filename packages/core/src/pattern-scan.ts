@@ -118,8 +118,8 @@ export function needsOwnProcess(pattern: CompiledPattern): boolean {
 
 /** How far to go on behind an empty match: over a whole character, below as well. Between the halves of
  * an emoji a pattern with the `u` flag would step back, and find the same place again. */
-function stepAt(text: string, index: number): number {
-  return (text.codePointAt(index) ?? 0) > 0xffff ? 2 : 1;
+function stepAt(pattern: RegExp, text: string, index: number): number {
+  return pattern.unicode && (text.codePointAt(index) ?? 0) > 0xffff ? 2 : 1;
 }
 
 /** Says "0 0" when it begins, then a line for each text: where its first match is, as
@@ -139,7 +139,7 @@ for (const text of texts) {
   while (matches < most && (match = pattern.exec(text)) !== null) {
     if (first < 0) writeSync(1, (first = match.index) + " ");
     matches++;
-    if (match[0].length === 0) pattern.lastIndex += text.codePointAt(pattern.lastIndex) > 0xffff ? 2 : 1;
+    if (match[0].length === 0) pattern.lastIndex += pattern.unicode && text.codePointAt(pattern.lastIndex) > 0xffff ? 2 : 1;
   }
   writeSync(1, (first < 0 ? "-1 " : "") + matches + "\\n");
 }`;
@@ -261,7 +261,7 @@ export function scanRows(rows: Iterable<ScannedRow>, opts: PatternScanOptions): 
         if (match === null) break;
         if (found.first < 0) found.first = match.index;
         found.matches++;
-        if (match[0].length === 0) pattern.lastIndex += stepAt(window, pattern.lastIndex);
+        if (match[0].length === 0) pattern.lastIndex += stepAt(pattern, window, pattern.lastIndex);
         if (now() >= deadlineAt) return cutShort(row, found);
       }
       take(row, found);

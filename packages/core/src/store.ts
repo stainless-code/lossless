@@ -220,7 +220,7 @@ export interface PassStore extends IngestStore {
   frontier(firstEntryId: string, lastEntryId: string): SummaryNode[];
   frontierAcross(firstEntryId: string, lastEntryId: string): SummaryNode[];
   getSummary(id: number): SummaryNode | undefined;
-  /** Whether a parent over exactly this span exists. There can be only one. */
+  /** Whether a parent over exactly this span exists that counts. There can be only one. */
   hasParentOver(firstEntryId: string, lastEntryId: string): boolean;
   parentSummaryIds(summaryId: number): number[];
   fileIdsForSummaries(ids: readonly number[]): string[];
@@ -1579,9 +1579,11 @@ export class LcmStore {
 
   hasParentOver(firstEntryId: string, lastEntryId: string, run?: string): boolean {
     const row = this.stmts.summarySpanId.get(firstEntryId, lastEntryId, "condensed") as
-      | { status: string; run: string | null }
+      | { id: number; status: string; run: string | null }
       | undefined;
-    return row !== undefined && (row.status === "committed" || row.run === run);
+    if (row === undefined) return false;
+    // An outdated one makes room for the new one. See `insertSummary`.
+    return row.status === "committed" ? !this.isStale(Number(row.id)) : row.run === run;
   }
 
   /** For each message row that these summaries hold, the place of the first one
