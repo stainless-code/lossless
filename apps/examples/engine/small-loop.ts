@@ -12,7 +12,11 @@ import {
 } from "lossless-core";
 import type { IngestibleEntry, ModelHost } from "lossless-core";
 
-const model = { key: "stand-in/small", reasoning: false, model: "small" };
+const model = {
+  key: "stand-in/small",
+  reasoning: false,
+  model: "small",
+};
 const host: ModelHost<string> = {
   notices: { kind: "none" },
   session: () => model,
@@ -25,15 +29,18 @@ const host: ModelHost<string> = {
   }),
 };
 
-const messages: IngestibleEntry[] = Array.from({ length: 60 }, (_, n) => ({
-  entryId: `m${n}`,
-  role: n % 2 ? "assistant" : "user",
-  text:
-    n === 7
-      ? "Staging runs on port 48213."
-      : `Message ${n}. ${"More words. ".repeat(120)}`,
-  timestamp: n,
-}));
+const messages: IngestibleEntry[] = Array.from(
+  { length: 60 },
+  (_, n) => ({
+    entryId: `m${n}`,
+    role: n % 2 ? "assistant" : "user",
+    text:
+      n === 7
+        ? "Staging runs on port 48213."
+        : `Message ${n}. ${"More words. ".repeat(120)}`,
+    timestamp: n,
+  }),
+);
 const old = messages.slice(0, 50);
 const recent = messages.slice(50);
 const [first, last] = [old[0]!.entryId, old.at(-1)!.entryId];
@@ -56,19 +63,28 @@ await runCompaction(store.forRun(token), { span: old }, llm);
 store.commitRun(token);
 
 const summaries = store.frontier(first, last);
-const { applied } = renderableFrontier(summaries, 1500, redactSecrets);
+const { applied } = renderableFrontier(
+  summaries,
+  1500,
+  redactSecrets,
+);
 const send = [buildSynthetic(applied), ...recent];
 
-const hit = grepView(store, redactSecrets, { query: "staging port" });
+const hit = grepView(store, redactSecrets, {
+  query: "staging port",
+});
 // #endregion
 
 const tokens = (texts: readonly string[]): number =>
   texts.reduce((sum, text) => sum + estimateTokens(text), 0);
 const before = tokens(messages.map(({ text }) => text));
 const after = tokens(
-  send.map((message) => ("text" in message ? message.text : message.content)),
+  send.map((message) =>
+    "text" in message ? message.text : message.content,
+  ),
 );
-if (!hit.text.includes("48213")) throw new Error(`Nothing found: ${hit.text}`);
+if (!hit.text.includes("48213"))
+  throw new Error(`Nothing found: ${hit.text}`);
 console.log(
   `${before.toLocaleString("en-US")} tokens became ${after.toLocaleString("en-US")}`,
 );

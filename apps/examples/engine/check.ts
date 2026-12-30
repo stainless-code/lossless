@@ -14,8 +14,11 @@ import {
 import { openaiHost, openaiReader } from "./openai.ts";
 import { messageAt } from "./stand-in.ts";
 
-let answers: { status?: number; finish_reason?: string; message?: object }[] =
-  [];
+let answers: {
+  status?: number;
+  finish_reason?: string;
+  message?: object;
+}[] = [];
 const bodies: {
   model: string;
   messages: { role: string; content: string }[];
@@ -25,12 +28,18 @@ const server = createServer(async (request, response) => {
   for await (const part of request) body += String(part);
   bodies.push(JSON.parse(body));
   const { status = 200, ...choice } = answers.shift()!;
-  response.writeHead(status, { "content-type": "application/json" });
+  response.writeHead(status, {
+    "content-type": "application/json",
+  });
   response.end(
-    JSON.stringify({ choices: [{ finish_reason: "stop", ...choice }] }),
+    JSON.stringify({
+      choices: [{ finish_reason: "stop", ...choice }],
+    }),
   );
 });
-await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
+await new Promise<void>((done) =>
+  server.listen(0, "127.0.0.1", done),
+);
 const { port } = server.address() as AddressInfo;
 const provider = {
   url: `http://127.0.0.1:${port}/v1`,
@@ -40,11 +49,19 @@ const provider = {
 
 const host = openaiHost(provider);
 const ask = () =>
-  host.complete(host.session()!, { prompt: "Summarize.", maxTokens: 100 });
+  host.complete(host.session()!, {
+    prompt: "Summarize.",
+    maxTokens: 100,
+  });
 answers = [{ message: { content: "Short." } }];
 assert.equal((await ask()).outcome, "answer");
-answers = [{ finish_reason: "length", message: { content: "Cut o" } }];
-assert.partialDeepStrictEqual(await ask(), { outcome: "failed", capped: true });
+answers = [
+  { finish_reason: "length", message: { content: "Cut o" } },
+];
+assert.partialDeepStrictEqual(await ask(), {
+  outcome: "failed",
+  capped: true,
+});
 answers = [{ status: 500 }];
 assert.partialDeepStrictEqual(await ask(), {
   outcome: "failed",
@@ -64,7 +81,10 @@ const llm = makeLlm(
   { summarizer: ["openai/first", "openai/second"] },
   { session: "s1", span, sink: () => {} },
 )!;
-assert.equal(await llm("Summarize.", "Text", 100), "From the second.");
+assert.equal(
+  await llm("Summarize.", "Text", 100),
+  "From the second.",
+);
 assert.deepEqual(
   bodies.map(({ model }) => model),
   ["first", "first", "second"],
@@ -77,7 +97,10 @@ ingestEntries(
 );
 const read = {
   id: "1",
-  function: { name: "lcm_grep", arguments: '{"query":"staging port"}' },
+  function: {
+    name: "lcm_grep",
+    arguments: '{"query":"staging port"}',
+  },
 };
 answers = [
   { message: { tool_calls: [read] } },

@@ -10,7 +10,11 @@ export default defineConfig({
     sortPackageJson: true,
     ignorePatterns: ["apps/docs/content/**", "**/*.astro"],
     // The site shares files with the other tools of Stainless Code, and its pages print the examples.
-    overrides: [{ files: ["apps/**"], options: { printWidth: 80 } }],
+    overrides: [
+      { files: ["apps/**"], options: { printWidth: 80 } },
+      // As wide as the box on a page.
+      { files: ["apps/examples/engine/**"], options: { printWidth: 68 } },
+    ],
   },
   lint: {
     options: {

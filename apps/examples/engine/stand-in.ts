@@ -1,7 +1,11 @@
 /** A model that needs no key, and a session to try things with. */
 import type { IngestibleEntry, ModelHost } from "lossless-core";
 
-const model = { key: "stand-in/small", reasoning: false, model: "small" };
+const model = {
+  key: "stand-in/small",
+  reasoning: false,
+  model: "small",
+};
 
 export const standIn: ModelHost<string> = {
   notices: { kind: "none" },
