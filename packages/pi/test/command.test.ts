@@ -90,8 +90,13 @@ function goneSession(env: Env, name: string, text: string): string {
   return path;
 }
 
-function seedTruncatedSummary(store: LcmStore, entryId: string, text: string): void {
-  ingestEntries(store, [{ entryId, role: "user", text, timestamp: 1 }]);
+function seedTruncatedSummary(
+  store: LcmStore,
+  entryId: string,
+  text: string,
+  role: "user" | "toolResult" = "user",
+): void {
+  ingestEntries(store, [{ entryId, role, text, timestamp: 1 }]);
   const message = store.messageByEntryId(entryId);
   assert.ok(message, `missing seeded message ${entryId}`);
   store.insertSummary({
@@ -860,6 +865,24 @@ test("command: heal dry-runs the truncated candidates and makes no model call", 
       "LCM heal dry-run: 1 candidate(s), 1 tainted, 12000 source tokens; run `/lcm heal --apply` to repair.",
     );
     assert.equal(liveStore.allSummaries()[0]?.text, "[lcm:truncated]\nmechanical");
+  } finally {
+    liveStore.close();
+    env.restore();
+  }
+});
+
+test("command: heal --apply asks no model for what mechanicalTools cut on purpose", async () => {
+  const { env, liveStore, handler, notifications } = bootstrap({
+    config: { mechanicalTools: ["read"] },
+    model: { provider: "test", id: "test-model" },
+  });
+  try {
+    seedTruncatedSummary(liveStore, "e0", `tool read {}\n${"z".repeat(700)}`, "toolResult");
+    const left = " Left out 1 summary that mechanicalTools made short on purpose.";
+    await handler("heal");
+    assert.ok(notifications.at(-1)!.endsWith(`nothing to repair.${left}`), notifications.at(-1));
+    await handler("heal --apply");
+    assert.ok(notifications.at(-1)!.endsWith(`0 model call(s).${left}`), notifications.at(-1));
   } finally {
     liveStore.close();
     env.restore();

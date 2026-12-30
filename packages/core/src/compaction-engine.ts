@@ -28,11 +28,7 @@ import {
   type EscalationResult,
   type LlmComplete,
 } from "./summarize.ts";
-import {
-  isMechanicalToolMessage,
-  mechanicalToolNameOf,
-  normalizeMechanicalTools,
-} from "./util/summarizer-config.ts";
+import { mechanicalMessageIds, normalizeMechanicalTools } from "./util/summarizer-config.ts";
 
 const LEAF_CHUNK_TOKENS = 3000;
 /** Deepest condensed node the DAG may grow. With MAX_DAG_FANOUT children this
@@ -1051,41 +1047,6 @@ function adjacentRuns(frontier: readonly SummaryNode[]): SummaryNode[][] {
 /** Mechanical by verdict, or by the stored truncate marker old rows keep. */
 function isMechanicalNode(node: SummaryNode): boolean {
   return node.quality === "mechanical" || node.text.startsWith(TRUNCATED_SUMMARY_PREFIX);
-}
-
-/** A direct tool-name hit, or an unnamed toolResult right after a listed row,
- * which is how Pi stores a result whose own text names no tool. A result that
- * names another tool closes the scope, the same rule toolScopeMessageIds uses,
- * so only a result with no tool of its own follows the listed row. */
-function mechanicalMessageIds(
-  messages: readonly StoredMessage[],
-  tools: readonly string[],
-  payloadByEntry?: ReadonlyMap<string, string | undefined>,
-): Set<number> {
-  const ids = new Set<number>();
-  if (tools.length === 0) return ids;
-  let prevDirectListed = false;
-  for (const m of messages) {
-    const payload = payloadByEntry?.get(m.entryId) ?? m.payload;
-    const direct = isMechanicalToolMessage({ text: m.text, payload, role: m.role }, tools);
-    if (direct) {
-      ids.add(m.id);
-      prevDirectListed = true;
-      continue;
-    }
-    if (m.role === "toolResult" && prevDirectListed) {
-      const own = mechanicalToolNameOf({ text: m.text, payload, role: m.role });
-      if (own !== undefined) {
-        prevDirectListed = false;
-        continue;
-      }
-      ids.add(m.id);
-      prevDirectListed = false;
-      continue;
-    }
-    prevDirectListed = false;
-  }
-  return ids;
 }
 
 /** Split a chunk so a noisy result isolates from the prose around it. */

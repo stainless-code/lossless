@@ -5,6 +5,7 @@
 
 import { scaledBudget } from "../estimate-tokens.ts";
 import { SUMMARIZER_CALL_TOKENS, SUMMARIZER_PASS_TOKENS, type SummarizerConfig } from "../llm.ts";
+import type { StoredMessage } from "../store.ts";
 
 /** Tokens one bounded repair run may spend across all of its calls. A heal
  * re-derives nodes a pass already paid for, so it carries its own budget. */
@@ -133,6 +134,41 @@ export function isMechanicalToolMessage(
   if (name === undefined) return false;
   const allowed = tools.some((entry) => entry.trim().toLowerCase() === name);
   return allowed;
+}
+
+/** A direct tool-name hit, or an unnamed toolResult right after a listed row,
+ * which is how Pi stores a result whose own text names no tool. A result that
+ * names another tool closes the scope, the same rule toolScopeMessageIds uses,
+ * so only a result with no tool of its own follows the listed row. */
+export function mechanicalMessageIds(
+  messages: readonly StoredMessage[],
+  tools: readonly string[],
+  payloadByEntry?: ReadonlyMap<string, string | undefined>,
+): Set<number> {
+  const ids = new Set<number>();
+  if (tools.length === 0) return ids;
+  let prevDirectListed = false;
+  for (const m of messages) {
+    const payload = payloadByEntry?.get(m.entryId) ?? m.payload;
+    const direct = isMechanicalToolMessage({ text: m.text, payload, role: m.role }, tools);
+    if (direct) {
+      ids.add(m.id);
+      prevDirectListed = true;
+      continue;
+    }
+    if (m.role === "toolResult" && prevDirectListed) {
+      const own = mechanicalToolNameOf({ text: m.text, payload, role: m.role });
+      if (own !== undefined) {
+        prevDirectListed = false;
+        continue;
+      }
+      ids.add(m.id);
+      prevDirectListed = false;
+      continue;
+    }
+    prevDirectListed = false;
+  }
+  return ids;
 }
 
 /** The engine config for these options. An unresolved budget keeps the core

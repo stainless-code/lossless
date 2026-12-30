@@ -11,6 +11,7 @@ import {
 import type { HealStore, SummaryNode, SummaryQuality, SummarySources } from "./store.ts";
 import { TRUNCATED_SUMMARY_PREFIX } from "./store.ts";
 import { summarizeWithEscalation, type LlmComplete } from "./summarize.ts";
+import { mechanicalMessageIds, normalizeMechanicalTools } from "./util/summarizer-config.ts";
 
 /** The mechanical marker shared with the store migration and import fallback.
  * Detection prefers the quality verdict and keeps this as the legacy signal. */
@@ -64,6 +65,9 @@ export interface HealInput {
   maxCalls?: number;
   /** Estimated tokens this run may spend. The provider's own budget still runs. */
   maxTokens?: number;
+  /** Tools whose output is cut by a rule on purpose. It never goes to the model,
+   * and a summary that is short only for that reason is left as it is. */
+  mechanicalTools?: readonly string[];
   /** Report the plan and make no model call. */
   dryRun?: boolean;
   /** Masks text on its way to the model and into the replacement node. */
@@ -128,6 +132,8 @@ export interface HealCounts {
   skipped: number;
   changed: number;
   notAttempted: number;
+  /** Short on purpose under `mechanicalTools`, so no candidates. */
+  leftOut: number;
 }
 
 export interface HealOutcome {
@@ -158,6 +164,7 @@ interface HealPlan {
   parents: Map<number, number[]>;
   sources: Map<number, SummarySources>;
   tokens: Map<number, number>;
+  onPurpose: OnPurpose;
 }
 
 interface CallBudget {
@@ -243,7 +250,7 @@ export async function runHeal(
   const prefix = input.truncatedPrefix ?? HEAL_TRUNCATED_PREFIX;
   const dryRun = input.dryRun === true;
 
-  const plan = buildPlan(store, prefix);
+  const plan = buildPlan(store, prefix, normalizeMechanicalTools(input.mechanicalTools));
 
   emit({
     event: "lcm",
@@ -290,6 +297,7 @@ export async function runHeal(
         skipped: 0,
         changed: 0,
         notAttempted: 0,
+        leftOut: plan.onPurpose.nodes.size,
       },
     };
     reportComplete(emit, session, outcome);
@@ -469,7 +477,13 @@ export async function runHeal(
     }
 
     const sources = plan.sources.get(candidate.id) ?? store.summarySources(candidate.id);
-    const source = sourceFor(store, current, sources, { maxChars, redact, emit, session });
+    const source = sourceFor(store, current, sources, {
+      maxChars,
+      redact,
+      emit,
+      session,
+      onPurpose: plan.onPurpose,
+    });
     if (source.kind === "missing") {
       failed.push(candidate.id);
       record({
@@ -674,14 +688,73 @@ export async function runHeal(
       skipped: skipped.length,
       changed: changedIds.length,
       notAttempted: notAttempted.length,
+      leftOut: plan.onPurpose.nodes.size,
     },
   };
   reportComplete(emit, session, outcome);
   return outcome;
 }
 
-function buildPlan(store: HealStore, prefix: string): HealPlan {
-  const seeds = store.taintedSummaries(prefix);
+/** What `mechanicalTools` means for a repair. */
+interface OnPurpose {
+  /** Summaries that a pass made shorter by that rule, and that need nothing. */
+  nodes: ReadonlySet<number>;
+  /** Those among them that hold nothing but output of the named tools. */
+  output: ReadonlySet<number>;
+  /** The messages with that output. No model gets to read them. */
+  messages: ReadonlySet<number>;
+}
+
+function shortOnPurpose(
+  store: HealStore,
+  tainted: readonly SummaryNode[],
+  prefix: string,
+  tools: readonly string[],
+): OnPurpose {
+  const nodes = new Set<number>();
+  const output = new Set<number>();
+  const messages = new Set<number>();
+  if (tools.length === 0) return { nodes, output, messages };
+  // Children first.
+  for (const node of tainted.toSorted((a, b) => a.depth - b.depth)) {
+    const sources = store.summarySources(node.id);
+    const failed = isMechanicalText(node, prefix);
+    if (node.kind === "condensed") {
+      const { summaries } = sources;
+      if (failed && summaries.length > 0 && summaries.every((id) => output.has(id))) {
+        nodes.add(node.id);
+        output.add(node.id);
+      }
+      continue;
+    }
+    // A result can name its tool only in the message before it.
+    const before = Math.min(...sources.messages) - 1;
+    const rows = store.messagesByIds([before, ...sources.messages]);
+    const cut = mechanicalMessageIds(rows, tools);
+    const rest = rows.filter((row) => row.id !== before && !cut.has(row.id));
+    for (const id of sources.messages) if (cut.has(id)) messages.add(id);
+    if (failed && rest.length === 0 && rows.length > 0) output.add(node.id);
+    // Next to ordinary messages the output was left out, and a model wrote about
+    // the rest. A pass that also had to cut one of those could not read it all.
+    const readAll = rest.every((row) => row.text.length <= PASS_ROW_CHARS);
+    if (failed ? output.has(node.id) : rest.length < sources.messages.length && readAll) {
+      nodes.add(node.id);
+    }
+  }
+  return { nodes, output, messages };
+}
+
+/** What a pass reads of one message by default. */
+const PASS_ROW_CHARS = HEAL_LEAF_CHUNK_TOKENS * CHARS_PER_TOKEN;
+
+function isMechanicalText(node: SummaryNode, prefix: string): boolean {
+  return node.quality === "mechanical" || (prefix.length > 0 && node.text.startsWith(prefix));
+}
+
+function buildPlan(store: HealStore, prefix: string, tools: readonly string[]): HealPlan {
+  const all = store.taintedSummaries(prefix);
+  const onPurpose = shortOnPurpose(store, all, prefix, tools);
+  const seeds = all.filter((node) => !onPurpose.nodes.has(node.id));
   const tainted = new Set(seeds.map((node) => node.id));
   const nodes = new Map<number, SummaryNode>();
   const parentSets = new Map<number, Set<number>>();
@@ -753,8 +826,7 @@ function buildPlan(store: HealStore, prefix: string): HealPlan {
       nodeKind: node.kind,
       depth: node.depth,
       quality: node.quality,
-      mechanical:
-        node.quality === "mechanical" || (prefix.length > 0 && node.text.startsWith(prefix)),
+      mechanical: isMechanicalText(node, prefix),
       tainted: tainted.has(id),
       parents: ancestorIds,
     });
@@ -765,7 +837,7 @@ function buildPlan(store: HealStore, prefix: string): HealPlan {
   candidates.sort(
     (a, b) => a.depth - b.depth || qualityRank(a.quality) - qualityRank(b.quality) || a.id - b.id,
   );
-  return { candidates, tainted, parents, sources, tokens };
+  return { candidates, tainted, parents, sources, tokens, onPurpose };
 }
 
 /** A leaf reads the exact message rows its provenance names, with the file
@@ -784,6 +856,7 @@ function sourceFor(
     redact: (text: string) => string;
     emit: MetricsSink;
     session?: string;
+    onPurpose: OnPurpose;
   },
 ): HealSource {
   const items: Array<{ role: string; text: string; entryId: string }> = [];
@@ -794,8 +867,9 @@ function sourceFor(
     for (const childId of sources.summaries) {
       const child = store.getSummary(childId);
       if (!child) return { kind: "missing", reason: "source-missing" };
+      if (opts.onPurpose.output.has(childId)) continue;
       items.push({ role: "summary", text: opts.redact(child.text), entryId: child.firstEntryId });
-      if (!isCleanSummary(child)) sourceQuality = "derived";
+      if (!isCleanSummary(child) && !opts.onPurpose.nodes.has(childId)) sourceQuality = "derived";
     }
   } else {
     if (sources.messages.length === 0) return { kind: "missing", reason: "no-source" };
@@ -806,6 +880,7 @@ function sourceFor(
     const refs = store.filesForMessages(messages.map((message) => message.id));
     const refByMessage = new Map(refs.map((ref) => [ref.messageId, ref]));
     for (const message of messages) {
+      if (opts.onPurpose.messages.has(message.id)) continue;
       const ref = refByMessage.get(message.id);
       items.push({
         role: message.role,
@@ -1104,6 +1179,7 @@ function reportComplete(
     skipped: outcome.counts.skipped,
     changedCount: outcome.counts.changed,
     notAttempted: outcome.counts.notAttempted,
+    leftOut: outcome.counts.leftOut,
     calls: outcome.calls,
     tokens: outcome.tokens,
     sourceTokens: outcome.sourceTokens,
@@ -1136,4 +1212,11 @@ function clipForHeal(
     keptChars: maxChars,
     droppedChars: dropped,
   };
+}
+
+/** The end of a sentence about a repair, for the summaries it did not count. */
+export function leftOutNote({ leftOut }: HealCounts): string {
+  if (leftOut === 0) return "";
+  const which = leftOut === 1 ? "summary" : "summaries";
+  return ` Left out ${leftOut} ${which} that mechanicalTools made short on purpose.`;
 }

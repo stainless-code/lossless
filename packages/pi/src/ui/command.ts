@@ -32,7 +32,7 @@ import { effectiveThresholds, mergeZone, type CommitState } from "lossless-core"
 import { describeSummarizerChain, resolveModels } from "lossless-core";
 import { fmtTokens } from "lossless-core";
 import { buildDiagnoseBundle, readSessionFormat } from "lossless-core";
-import { makeLlm, runHeal } from "lossless-core";
+import { leftOutNote, makeLlm, runHeal } from "lossless-core";
 import { makeRedact } from "lossless-core";
 import { storeGeneration } from "lossless-core";
 import { sessionFactLines } from "lossless-core";
@@ -171,16 +171,17 @@ const healDryRunLlm: LlmComplete = Object.assign(
 );
 
 function healNotice(outcome: HealOutcome): string {
+  const left = leftOutNote(outcome.counts);
   if (outcome.dryRun) {
     return outcome.counts.candidates === 0
-      ? "LCM heal dry-run: no truncated summaries or stale ancestors; nothing to repair."
-      : `LCM heal dry-run: ${outcome.counts.candidates} candidate(s), ${outcome.counts.tainted} tainted, ${outcome.sourceTokens} source tokens; run \`/lcm heal --apply\` to repair.`;
+      ? `LCM heal dry-run: no truncated summaries or stale ancestors; nothing to repair.${left}`
+      : `LCM heal dry-run: ${outcome.counts.candidates} candidate(s), ${outcome.counts.tainted} tainted, ${outcome.sourceTokens} source tokens; run \`/lcm heal --apply\` to repair.${left}`;
   }
   const stop = outcome.stop === "done" ? "" : ` (stopped: ${outcome.stop})`;
   const changed = outcome.counts.changed === 0 ? "" : `, changed ${outcome.counts.changed}`;
   const blockedSource =
     outcome.counts.blockedSource === 0 ? "" : ` (${outcome.counts.blockedSource} source)`;
-  return `LCM heal: repaired ${outcome.counts.repaired} clean, improved ${outcome.counts.improved}, failed ${outcome.counts.failed}, blocked ${outcome.counts.blocked}${blockedSource}${changed}, remaining ${outcome.counts.notAttempted}; ${outcome.calls} model call(s)${stop}.`;
+  return `LCM heal: repaired ${outcome.counts.repaired} clean, improved ${outcome.counts.improved}, failed ${outcome.counts.failed}, blocked ${outcome.counts.blocked}${blockedSource}${changed}, remaining ${outcome.counts.notAttempted}; ${outcome.calls} model call(s)${stop}.${left}`;
 }
 
 export function registerLcmCommand(
@@ -577,6 +578,9 @@ export function registerLcmCommand(
         const redact = makeRedact(deps.getConfig);
         const maxNodeInput = maxNodes.kind === "value" ? { maxNodes: maxNodes.value } : {};
         const budgetInput = {
+          ...(config.mechanicalTools === undefined
+            ? {}
+            : { mechanicalTools: config.mechanicalTools }),
           maxTokens: healTokens,
           targetTokens: budgets.targetTokens,
           callBudgetTokens: budgets.callBudgetTokens,
