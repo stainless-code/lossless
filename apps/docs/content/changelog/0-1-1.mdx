@@ -1,0 +1,33 @@
+---
+title: Lossless 0.1.1
+seo:
+  title: Lossless 0.1.1, what changed
+description: "Lossless works in OpenCode v2, and summaries that were cut off can be written again."
+type: changelog
+slug: changelog/0-1-1
+date: 2026-10-24
+changelog:
+  version: 0.1.1
+---
+
+## New
+
+- **Lossless works in OpenCode v2.** It keeps messages, replaces the old part, and has eleven commands and four tools.
+- **Summaries that were cut off can be written again** with `/lcm heal` or `/lossless-heal`. Without `--apply`, it only looks.
+- **Each summary remembers how good it is**: written by a model, shortened, or cut by a rule.
+
+## Fixed
+
+- **A new store can be read by you only from the first moment.** An older one that others could read is put right when it is opened.
+
+## Look at this before you update
+
+- Stores get another form. Each session does that by itself when you open it, and [`/lcm migrate`](/reference/pi-commands#lcm-migrate) does it for all.
+
+## Packages
+
+| For | Package | Version |
+| --- | --- | --- |
+| Pi | `pi-lossless` | [0.1.1](https://github.com/stainless-code/lossless/releases/tag/pi-lossless%400.1.1) |
+| OpenCode | `opencode-lossless` | [0.1.1](https://github.com/stainless-code/lossless/releases/tag/opencode-lossless%400.1.1) |
+| Your own agent | `lossless-core` | [0.1.1](https://github.com/stainless-code/lossless/releases/tag/lossless-core%400.1.1) |

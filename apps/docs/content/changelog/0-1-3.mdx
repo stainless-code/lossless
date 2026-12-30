@@ -1,0 +1,35 @@
+---
+title: Lossless 0.1.3
+seo:
+  title: Lossless 0.1.3, what changed
+description: "OpenCode keeps all sessions in one folder, searches have filters, and noisy tools can skip the model."
+type: changelog
+slug: changelog/0-1-3
+date: 2026-11-06
+changelog:
+  version: 0.1.3
+---
+
+## New
+
+- **Tools that only make noise can skip the model.** Name them in [`mechanicalTools`](/guides/large-files#a-tool-that-nobody-has-to-read), and their output costs no summary.
+- **Searches can be narrowed** by who wrote something, by date, and by tool.
+- **`/lcm dump` and `/lossless-dump` show what is in the store,** without changing it.
+
+## Fixed
+
+- **Summaries work at providers that want whole numbers.** They refused them, because a limit was sent as a fraction, such as 5543.5 tokens.
+- **Reading in a damaged file changes nothing.** Lossless compares each file with its message first.
+- **`/lossless-gc` leaves sessions alone that another OpenCode is using.**
+
+## Look at this before you update
+
+- In OpenCode, the files are in one folder for all projects, and not in `.lossless` in each project. Lossless moves nothing. [Update to a new version](/reference/updating#opencode-from-before-013) says how to take them along, or how to keep the old folder.
+
+## Packages
+
+| For | Package | Version |
+| --- | --- | --- |
+| Pi | `pi-lossless` | [0.1.3](https://github.com/stainless-code/lossless/releases/tag/pi-lossless%400.1.3) |
+| OpenCode | `opencode-lossless` | [0.1.3](https://github.com/stainless-code/lossless/releases/tag/opencode-lossless%400.1.3) |
+| Your own agent | `lossless-core` | [0.1.3](https://github.com/stainless-code/lossless/releases/tag/lossless-core%400.1.3) |

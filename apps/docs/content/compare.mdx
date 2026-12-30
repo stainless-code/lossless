@@ -3,8 +3,72 @@ title: Lossless next to your agent's own compaction
 seo:
   title: "Lossless next to the compaction of Pi and OpenCode"
 description: What Pi and OpenCode do by themselves when a session gets too long, and what is different with Lossless. Checked in the published code of each package.
+search:
+  boost: 2
+  keywords: ["alternatives", "vs", "comparison", "pi-fold", "ds4-context-engine", "pi-blackhole", "pi-smart-compact", "magic-context", "/compact", "compaction plugin"]
+related:
+  - /start/introduction
+  - /start/cost
+  - /concepts/what-is-kept
+  - /settings/search-only
 ---
 
-{/* stub */}
+You may not need Lossless. Pi and OpenCode both make room by themselves, and for many sessions that is enough. So this page begins with what you have already.
 
-This page isn't written yet.
+Everything here was read on 30 December 2026, in the versions that are named. These packages change quickly.
+
+## What your agent does by itself
+
+| | Pi 1.12.0 | OpenCode 2.7.0 | With Lossless |
+| --- | --- | --- | --- |
+| When it makes room | When about 16,000 tokens are left | When the context is nearly full | At 70%, in the background |
+| What the model gets | One summary, and the last 20,000 tokens or so | One summary, and the last part | A few summaries with numbers, and the last 20,000 tokens or so |
+| When it happens again | The old summary goes into the new one | The old summary goes into the new one | Small summaries stay, and larger ones are made of them |
+| The old messages | Stay in Pi's session file | Stay in OpenCode's data | Stay there, and in a store with a search |
+| How the model gets back to them | It isn't told where they are | It has no tool for that | With tools for searching and reading |
+| Requests for summaries | Few, and long ones | Few, and long ones | [More, and short ones](/start/cost) |
+
+**Stay with what you have** if your sessions are short, or if you begin a new one for each task. The best summary is the one that you don't need.
+
+**Lossless is for you** if a detail from this morning matters in the afternoon, and you don't want to paste it again.
+
+You can also have [only the search](/settings/search-only), and leave the rest to your agent.
+
+## Other packages for Pi
+
+These also take over what happens when the context is full, and let the model get back to what was there before. Take only one of them at a time, Lossless included: two would both change the same request.
+
+| | Lossless | pi-fold | ds4-context-engine | pi-blackhole | pi-smart-compact |
+| --- | --- | --- | --- | --- | --- |
+| Version | 0.1.7 | 4.4.4 | 0.5.3 | 0.6.2 | 11.2.0 |
+| What stands in for the old part | Summaries of summaries | Short briefs, and the oldest are put together | Summaries of parts | One block with goals, files, commits and notes | One summary with rules, decisions and open work |
+| Who writes it | A model | Rules, and your agent if it wants to | A model | Rules. A model writes notes beside it | A model, and code checks it |
+| How the model gets back | Search, read, or a second reader | Opens a brief: a part of it, or all of it | Search, and read by lines | Search, and open by number | Search and read what tools gave back |
+| Where the originals are | In a store of its own, and in Pi's file | In Pi's file | In Pi's file, with an index beside it | In Pi's file | In Pi's file |
+| Earlier sessions | Search in this project or in all | No search | Search in this project | No search for the model | The sessions that this one came from |
+| Known keys are masked for the model | Yes | No | Not at first, there is a setting | No | Yes |
+
+**What the others do better:** pi-fold and pi-blackhole need no model for what stands in for the old part, so that part of it costs nothing. pi-fold has published measurements of its own cost. pi-smart-compact checks what the model wrote against the session. ds4-context-engine can do many more things, such as reading files in parts.
+
+## Another package for OpenCode
+
+| | Lossless | Magic Context |
+| --- | --- | --- |
+| Package | `opencode-lossless` 0.1.5 | `@cortexkit/opencode-magic-context` 0.49.182 |
+| What stands in for the old part | Summaries of summaries | Summaries of parts, and memories of the project |
+| Who writes it | The model of your session, or one that you name | A model that you have to name |
+| How the model gets back | Search, read, or a second reader | Search, and open a part or a message |
+| Search by meaning | No, only by words | Yes, with a small model on your computer |
+| Earlier sessions | Only when the model searches | Memories come into each new session by themselves |
+| Known keys are masked for the model | Yes | No, only in its log |
+| Works in | Pi and OpenCode, each by itself | Pi, OpenCode and OMP, with one memory for all |
+
+**What Magic Context does better:** it remembers a project over many sessions, and finds things by meaning. **What Lossless does differently:** nothing comes into a session unless the model asks for it, and there is no second model to set up.
+
+## How this was checked
+
+The published packages were downloaded from npm and read, without running them. Nothing here is from a test of one against the other, so no line says which one gives better answers. "No" means that nothing for it was found in the code.
+
+What Pi and OpenCode do was looked up in Pi's own documentation, and in the requests of both programs while [the sessions of these pages](/agents/pi) were recorded.
+
+If something is wrong or out of date, [say so on GitHub](https://github.com/stainless-code/lossless/issues), and it is put right.

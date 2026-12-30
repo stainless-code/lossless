@@ -224,6 +224,15 @@ for (const [folder, name] of [
   if (!row?.includes(` ${version} `)) problems.push(`/reference/imports: ${name} is ${version}`);
 }
 
+// Each version of the engine has a page in the changelog.
+for (const version of all(source("core/CHANGELOG.md"), /^## (\d+\.\d+\.\d+)$/gmu, "versions")) {
+  checked += 1;
+  const name = `changelog/${version.replaceAll(".", "-")}`;
+  if (!existsSync(join(import.meta.dirname, `../content/${name}.mdx`))) {
+    problems.push(`lossless-core ${version} has no page /${name}`);
+  }
+}
+
 if (problems.length > 0) {
   console.error(problems.map((line) => `check-reference: ${line}`).join("\n"));
   process.exit(1);

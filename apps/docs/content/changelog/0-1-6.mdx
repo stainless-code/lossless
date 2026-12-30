@@ -1,0 +1,28 @@
+---
+title: Lossless 0.1.6
+seo:
+  title: Lossless 0.1.6, what changed
+description: "Summaries are ready sooner, because up to four are written at once. And a pass that never ended does end."
+type: changelog
+slug: changelog/0-1-6
+date: 2026-12-29
+changelog:
+  version: 0.1.6
+---
+
+## Improved
+
+- **Up to four summaries are written at once.** If your provider says that this is too much, Lossless goes on with one after the other. The limits for tokens stay, but one pass can go over its limit by up to four requests.
+
+## Fixed
+
+- **A pass always comes to an end.** Before, it could go on forever when two of them worked on the same session.
+- **OpenCode counts what is really sent,** when there is no number from the provider. Before, a session could look full again right after its old part was replaced.
+
+## Packages
+
+| For | Package | Version |
+| --- | --- | --- |
+| Pi | `pi-lossless` | [0.1.7](https://github.com/stainless-code/lossless/releases/tag/pi-lossless%400.1.7) |
+| OpenCode | `opencode-lossless` | [0.1.5](https://github.com/stainless-code/lossless/releases/tag/opencode-lossless%400.1.5) |
+| Your own agent | `lossless-core` | [0.1.6](https://github.com/stainless-code/lossless/releases/tag/lossless-core%400.1.6) |

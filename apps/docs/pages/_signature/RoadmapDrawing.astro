@@ -1,0 +1,158 @@
+---
+/**
+ * The drawing of /roadmap: the strip of paper from the home page, with one line for each
+ * part. What works is printed, what is being made has a light, and ideas are only an
+ * outline. Each line is a link to its text, and works without scripts.
+ */
+import { STATES } from "../_roadmap/parts.ts";
+import type { Part } from "../_roadmap/parts.ts";
+
+interface Props {
+  parts: readonly Part[];
+}
+
+const { parts } = Astro.props;
+const STEP = 52;
+const TOP = 34;
+const WIDTH = 300;
+const height = TOP + parts.length * STEP + 34;
+/** The width of the bars of a printed line: like a text, and the same each time. */
+const barsOf = (part: Part): { x: number; width: number }[] => {
+  let x = 44;
+  return part.question.split(" ").flatMap((word) => {
+    const width = word.length * 5;
+    const bar = { x, width };
+    x += width + 6;
+    return x < WIDTH - 10 ? [bar] : [];
+  });
+};
+/** Torn off below, because it goes on. */
+const torn = Array.from({ length: 13 }, (_, at) => `L${320 - at * 25} ${height - (at % 2 ? 4 : 14)}`);
+---
+
+<svg
+  aria-label="The parts of Lossless, on a strip of paper"
+  class="strip"
+  role="group"
+  viewBox={`0 0 520 ${height}`}
+>
+  <path class="paper" d={`M20 8H320V${height - 14}${torn.join("")}L20 ${height - 14}Z`}></path>
+  {
+    parts.map((part, index) => {
+      const y = TOP + index * STEP;
+      return (
+        <a
+          aria-label={`${part.name}, ${STATES[part.state].group.toLowerCase()}: ${part.question}`}
+          class={part.state}
+          href={`#${part.id}`}
+        >
+          <rect class="line" height={STEP - 10} rx="5" width={WIDTH - 24} x="32" y={y} />
+          {barsOf(part).map(({ x, width }) => (
+            <rect class="bar" height="8" rx="2" width={width} x={x} y={y + 17} />
+          ))}
+          <path class="lead" d={`M320 ${y + 21}h28`} />
+          <circle class="lamp" cx="353" cy={y + 21} r="4.5" />
+          <text x="368" y={y + 27}>
+            {part.name}
+          </text>
+        </a>
+      );
+    })
+  }
+</svg>
+
+<style>
+  .strip {
+    --sheet: #fbfaf6;
+    --print: #2a2a28;
+    display: block;
+    width: 100%;
+    max-width: 32.5rem;
+    height: auto;
+    margin-inline: auto;
+  }
+
+  :global([data-theme="dark"]) .strip {
+    --sheet: #d9d7d0;
+  }
+
+  .paper {
+    fill: var(--sheet);
+    filter: drop-shadow(0 6px 10px rgb(0 0 0 / 0.22));
+  }
+
+  .line {
+    fill: transparent;
+  }
+
+  .bar {
+    fill: var(--print);
+    opacity: 0.78;
+  }
+
+  .lead {
+    fill: none;
+    stroke: var(--sc-rule);
+    stroke-width: 1.5;
+  }
+
+  .lamp {
+    fill: var(--blume-accent);
+  }
+
+  text {
+    fill: var(--sc-ink);
+    font-size: 17px;
+    font-weight: 650;
+    letter-spacing: -0.02em;
+  }
+
+  .made .lamp {
+    fill: var(--sc-paper);
+    stroke: var(--blume-accent);
+    stroke-width: 2.5;
+  }
+
+  .idea .line {
+    stroke: #7a7a74;
+    stroke-dasharray: 5 5;
+    stroke-width: 1.4;
+  }
+
+  .idea .bar {
+    fill: none;
+    stroke: #7a7a74;
+    stroke-width: 1;
+  }
+
+  .idea .lamp {
+    fill: none;
+    stroke: var(--sc-label);
+    stroke-width: 1.5;
+  }
+
+  .idea text {
+    fill: var(--sc-label-strong);
+  }
+
+  a:hover text,
+  a:focus-visible text {
+    text-decoration: underline;
+    text-underline-offset: 0.3em;
+  }
+
+  a:hover .line {
+    fill: rgb(122 87 242 / 0.14);
+  }
+
+  a:focus-visible {
+    outline: none;
+  }
+
+  a:focus-visible .line {
+    fill: rgb(122 87 242 / 0.14);
+    stroke: #5a35d2;
+    stroke-dasharray: none;
+    stroke-width: 3;
+  }
+</style>

@@ -1,0 +1,128 @@
+---
+/** The logo in steel, in four looks. The pictures are renders of the drawing in 3D. */
+import { withBase } from "blume/components/islands/base-path.ts";
+
+const finishes = [
+  ["engraved", "Engraved"],
+  ["black", "Black steel"],
+  ["milled", "Milled"],
+  ["tinted", "Colored steel"],
+] as const;
+---
+
+<div class="stage" data-pictures={withBase("/brand/steel")} data-stage>
+  <div class="view">
+    <img
+      alt="The Lossless logo in steel"
+      data-poster
+      height="1200"
+      src={withBase("/brand/steel/stage-engraved.webp")}
+      width="1200"
+    />
+  </div>
+  <div class="controls">
+    <div aria-label="Finish" class="finishes" role="group">
+      {
+        finishes.map(([finish, name]) => (
+          <button
+            aria-pressed={finish === "engraved" ? "true" : "false"}
+            data-finish={finish}
+            type="button"
+          >
+            {name}
+          </button>
+        ))
+      }
+    </div>
+  </div>
+</div>
+
+<style>
+  .view {
+    position: relative;
+    height: min(62vw, 34rem);
+  }
+
+  img {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    filter: drop-shadow(0 34px 26px rgb(0 0 0 / 0.29))
+      drop-shadow(0 6px 6px rgb(0 0 0 / 0.17));
+  }
+
+  img {
+    object-fit: contain;
+  }
+
+  .controls {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    margin-top: 1rem;
+  }
+
+  .finishes {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 2px;
+    padding: 3px;
+    border-radius: 0.75rem;
+    background: var(--sc-well);
+    box-shadow: var(--sc-well-shadow);
+  }
+
+  .finishes button {
+    min-height: 2.5rem;
+    padding-inline: 0.875rem;
+    border-radius: 0.5625rem;
+    color: var(--sc-label-strong);
+    font-size: 0.9375rem;
+    font-weight: 600;
+  }
+
+  .finishes button:hover {
+    color: var(--sc-ink);
+  }
+
+  .finishes button[aria-pressed="true"] {
+    background: var(--sc-ink);
+    color: var(--sc-paper);
+  }
+
+  @media (max-width: 47rem) {
+    .view {
+      height: 84vw;
+    }
+
+    .finishes {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      width: 100%;
+    }
+
+  }
+</style>
+
+<script>
+  document.addEventListener("astro:page-load", () => {
+    const root = document.querySelector<HTMLElement>("[data-stage]");
+    const picture = root?.querySelector<HTMLImageElement>("[data-poster]");
+    if (!root || !picture) return;
+    const show = (finish: string): void => {
+      for (const button of root.querySelectorAll<HTMLElement>("[data-finish]")) {
+        button.setAttribute("aria-pressed", String(button.dataset.finish === finish));
+      }
+      picture.src = `${root.dataset.pictures}/stage-${finish}.webp`;
+    };
+    root.addEventListener("click", ({ target }) => {
+      const button = target instanceof Element && target.closest<HTMLElement>("[data-finish]");
+      if (button) show(button.dataset.finish ?? "engraved");
+    });
+    // A steel plate for a light page, a black one for a dark page.
+    if (document.documentElement.dataset.theme === "dark") show("black");
+  });
+</script>
