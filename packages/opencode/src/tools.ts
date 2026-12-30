@@ -44,7 +44,7 @@ export function registerRecallTools(editor: ToolEditor, deps: RecallDeps): void 
     name: "lcm_grep",
     options: { codemode: false },
     description:
-      "Full-text search over the stored session history. Each hit names the summary (#N) that covers it, which lcm_expand reads. `scope` widens the search: session (default) reads this session, while sessions and all_sessions read the other sessions' sidecars in this sidecar directory. OpenCode keeps one global sidecar directory, so sessions and all_sessions are equivalent today and no project index is kept. A past-session hit is a labelled pointer, [lcm:session <id>], and lcm_expand({session, entry_id}) reads it.",
+      "Full-text search over the stored session history. Each hit names the summary (#N) that covers it, which lcm_expand reads. `scope` widens the search: session (default) reads this session, while sessions and all_sessions read the other sessions' sidecars in this sidecar directory. OpenCode keeps one global sidecar directory, so sessions and all_sessions are equivalent today and no project index is kept. A past-session hit is a labelled pointer, [lcm:session <id>], and lcm_expand({session, entry_id}) reads it. Messages that were undone are left out unless include_removed is set.",
     input: {
       type: "object",
       properties: {
@@ -53,6 +53,10 @@ export function registerRecallTools(editor: ToolEditor, deps: RecallDeps): void 
           description: "FTS5 query: quoted phrases, AND/OR, prefix*",
         },
         limit: { type: "integer", description: "Hits to return" },
+        include_removed: {
+          type: "boolean",
+          description: "Also return messages that were undone, marked [removed]",
+        },
         role: {
           type: "string",
           enum: ["user", "assistant", "toolResult", "custom"],
