@@ -39,6 +39,10 @@ jobs:
       - name: Setup
         uses: ./.github/actions/setup
 
+      # It checks types, too, and the programs in apps/examples import the built engine.
+      - name: Build the packages
+        run: bun run pack
+
       - name: Run lint
         run: bun run lint:ci
 
