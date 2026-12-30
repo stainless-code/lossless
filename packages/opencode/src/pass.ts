@@ -45,6 +45,23 @@ export interface PassOptions {
   /** Checked before the pass starts. `generate.text` takes no signal, so a call
    * already running cannot be cancelled. */
   readonly signal?: AbortSignal;
+  /** How long to wait for a running pass that stores nothing new. */
+  readonly stalledMs?: number;
+}
+
+/** A model that does not answer holds a pass up for many minutes, since the host waits
+ * five for each call. A pass that stores nothing new for this long does not keep
+ * others from starting. */
+const STALLED_MS = 30_000;
+const LOOK_EVERY_MS = 100;
+
+/** Whether a pass of this session is running and gets on. Two of them side by side ask
+ * for the same summaries, and somebody pays twice. The store knows of every pass, also
+ * of one that a reloaded plugin or another process has started. */
+export function isPassGettingOn(store: LcmStore, stalledMs = STALLED_MS): boolean {
+  const at = store.runGotOnAt();
+  // A time far in the future comes from a clock that was set back since.
+  return at !== undefined && Math.abs(Date.now() - at) < stalledMs;
 }
 
 /** What one pass saw the model answer. The engine's ladder turns a dead or
@@ -123,6 +140,28 @@ export async function runLosslessPass(
   if (llm === null) throw new Error("lcm: no summarizer model is available for this pass");
 
   const store = deps.store(sessionID);
+  if (isPassGettingOn(store, opts.stalledMs)) {
+    // The next request starts one again if something is still missing then.
+    if (stage === "async") {
+      record({ outcome: "nothing", answers: 0, reason: "pass-running" });
+      return { kind: "nothing", reason: "pass-running", ingested: 0 };
+    }
+    // After it, the engine does only what is missing.
+    const from = Date.now();
+    while (isPassGettingOn(store, opts.stalledMs)) {
+      await new Promise((resolve) => setTimeout(resolve, LOOK_EVERY_MS));
+    }
+    sink({
+      event: "lcm",
+      kind: "compaction-awaited",
+      session: sessionID,
+      elapsedMs: Date.now() - from,
+      timedOut: store.hasLiveRun(),
+    });
+  }
+  // Nothing is awaited between that look and this line, so no other pass of this
+  // process gets in between. And a pass that others wait for never waits itself: it
+  // has its run from here on, and nothing below looks for another one.
   const { token } = store.openRun({ session: sessionID });
   try {
     const outcome = await runCompaction(

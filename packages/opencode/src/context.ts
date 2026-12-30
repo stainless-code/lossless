@@ -51,7 +51,7 @@ import { followHistory } from "./history.ts";
 import type { ModelRef, OpencodeContext, SessionContextEvent } from "./host.ts";
 import { storedEntries, type StoredCheckpoint, type StoredEntries } from "./map.ts";
 import { appendMetricRow } from "./metrics.ts";
-import { runLosslessPass } from "./pass.ts";
+import { isPassGettingOn, runLosslessPass } from "./pass.ts";
 import type { Sidecars } from "./sidecars.ts";
 import { summarizerConfig, type SummarizerOptions } from "./summarizer.ts";
 
@@ -446,7 +446,8 @@ export function createContextProjector(deps: ProjectorDeps): Projector {
         const boundary = result.waitingFrom;
         const now = Date.now();
         const reason =
-          state.passInFlight || !inOrder
+          // Also one that the compaction hook or a command has started.
+          state.passInFlight || !inOrder || isPassGettingOn(store)
             ? "kick-in-flight"
             : shouldKickBoundary(state.failedBoundaries.get(boundary), now)
               ? "summary-missing"

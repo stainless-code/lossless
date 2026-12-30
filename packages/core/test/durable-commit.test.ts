@@ -449,3 +449,37 @@ test("a run does not count another live run's pending span as its own", () => {
   s.close();
   rmSync(f.dir, { recursive: true, force: true });
 });
+
+test("runs: a running pass tells when it last got on, a dead one tells nothing", () => {
+  const path = join(mkdtempSync(join(tmpdir(), "lcm-got-on-")), "s.db");
+  const store = new LcmStore(path);
+  const other = new LcmStore(path);
+  assert.equal(store.runGotOnAt(), undefined);
+  const raw = new DatabaseSync(path);
+  // The writer of this one is gone.
+  raw
+    .prepare("INSERT INTO runs (token, pid, session, started_at) VALUES ('dead', ?, 's', ?)")
+    .run(2 ** 30, Date.now());
+  assert.equal(store.runGotOnAt(), undefined);
+
+  const { token } = other.openRun({ session: "s" });
+  const at = Date.now() + 1000;
+  raw.prepare("UPDATE runs SET started_at = ? WHERE token = ?").run(at, token);
+  assert.equal(store.runGotOnAt(), at, "its beginning, before it has stored anything");
+  store.insertMessage({ entryId: "a", role: "user", text: "a", tokens: 1, timestamp: 1 });
+  other.insertSummary({
+    kind: "leaf",
+    text: "about a",
+    tokens: 1,
+    depth: 0,
+    firstEntryId: "a",
+    lastEntryId: "a",
+    messageIds: [1],
+    run: token,
+  });
+  raw.prepare("UPDATE summaries SET created_at = ?").run(at + 4000);
+  assert.equal(store.runGotOnAt(), at + 4000);
+  other.commitRun(token);
+  assert.equal(store.runGotOnAt(), undefined);
+  for (const handle of [raw, other, store]) handle.close();
+});
