@@ -9,14 +9,14 @@ import {
 } from "node:fs";
 import { basename, dirname, join } from "node:path";
 
-import { lcmHomePath } from "./home-paths.ts";
+import { lcmFilePath } from "./home-paths.ts";
 import type { SummaryQuality } from "./store.ts";
 
 const MAX_BYTES = 5 * 1024 * 1024;
 const MAX_GENERATIONS = 12;
 
 export function metricsPath(): string {
-  return lcmHomePath("lcm", "metrics.jsonl");
+  return lcmFilePath("lcm", "metrics.jsonl");
 }
 
 /** The metrics log, oldest generation first, so a window longer than one

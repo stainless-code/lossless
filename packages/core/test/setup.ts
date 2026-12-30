@@ -11,6 +11,8 @@ import { isUnderTempDir, lcmHomePath } from "../src/home-paths.ts";
 
 const home = mkdtempSync(join(tmpdir(), "lcm-test-home-"));
 process.env.HOME = home;
+// Set when the tests run from inside a Pi session.
+delete process.env.PI_CODING_AGENT_DIR;
 process.env.LCM_TEST_GUARD = "1";
 
 // The path the extension would write, not the env var: a driver that caches

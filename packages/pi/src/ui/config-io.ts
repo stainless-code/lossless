@@ -9,7 +9,7 @@ import {
 } from "node:fs";
 import { dirname } from "node:path";
 
-import { HEAL_SOURCE_MAX_TOKENS, lcmHomePath } from "lossless-core";
+import { HEAL_SOURCE_MAX_TOKENS, lcmFilePath } from "lossless-core";
 import type { ZoneThresholds } from "lossless-core";
 
 export interface LcmConfig {
@@ -111,7 +111,7 @@ export function staleReason(
 }
 
 export function lcmConfigPath(): string {
-  return lcmHomePath("lcm.json");
+  return lcmFilePath("lcm.json");
 }
 
 export function lcmConfigBackupPath(path: string = lcmConfigPath()): string {

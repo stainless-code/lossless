@@ -1,6 +1,6 @@
-import { realpathSync } from "node:fs";
+import { existsSync, realpathSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
-import { join, sep } from "node:path";
+import { join, resolve, sep } from "node:path";
 
 const GUARD_FLAG = "LCM_TEST_GUARD";
 /** Escape hatch for a live session that carries a test signal for another
@@ -30,11 +30,41 @@ export function isUnderTempDir(path: string): boolean {
   return bases.some((base) => contains(base, path));
 }
 
+/** Pi's own folder, which `--agent-dir` and `PI_CODING_AGENT_DIR` move. Read on
+ * every call, because Pi sets the variable while it starts. */
+function agentDir(): string {
+  const moved = process.env.PI_CODING_AGENT_DIR;
+  if (!moved) return defaultAgentDir();
+  return moved === "~" || moved.startsWith("~/") ? join(homedir(), moved.slice(1)) : resolve(moved);
+}
+
+function defaultAgentDir(): string {
+  return join(homedir(), ".pi", "agent");
+}
+
 /** Every path this extension touches under the user's home resolves here, so one
  * guard covers them all instead of one per call site. A test run refuses a path
  * outside its temp home rather than touching the real config. */
 export function lcmHomePath(...segments: string[]): string {
-  const path = join(homedir(), ".pi", "agent", ...segments);
+  return guarded(join(agentDir(), ...segments));
+}
+
+/** Where a file is, for one that an older version may have written: those used
+ * the default folder even when Pi's was moved. A file that is only there stays
+ * in use. */
+export function lcmFilePath(...segments: string[]): string {
+  const path = lcmHomePath(...segments);
+  const old = join(defaultAgentDir(), ...segments);
+  return old !== path && !existsSync(path) && existsSync(old) ? guarded(old) : path;
+}
+
+/** The folders that hold stores: Pi's own, and the default one when Pi's was
+ * moved. */
+export function lcmStoreDirs(): string[] {
+  return [...new Set([lcmHomePath("lcm"), guarded(join(defaultAgentDir(), "lcm"))])];
+}
+
+function guarded(path: string): string {
   const signal = testRunSignal();
   if (signal === undefined || process.env[ALLOW_REAL_HOME_FLAG] === "1") return path;
   if (isUnderTempDir(path)) return path;
