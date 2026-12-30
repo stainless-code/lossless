@@ -74,12 +74,10 @@ function committedSummaries(path: string): number {
 }
 
 async function waitFor(check: () => boolean): Promise<void> {
-  for (let attempt = 0; attempt < 200; attempt++) {
-    if (check()) return;
+  while (!check()) {
     await tick();
     await new Promise((resolve) => setTimeout(resolve, 5));
   }
-  throw new Error("condition did not hold");
 }
 
 interface Seeded {

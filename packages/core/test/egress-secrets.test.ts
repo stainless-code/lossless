@@ -440,13 +440,14 @@ test("redaction: a megabyte takes no longer for being hostile", () => {
     `://a:${megabyte("#x")}`,
     `key${megabyte(" ")}`,
   );
+  // The time of the processor, not of the clock: a busy machine can stop any run.
   const limit = 500;
   const took = (text: string) => {
-    const started = performance.now();
+    const started = process.cpuUsage();
     redactSecrets(text);
-    return performance.now() - started;
+    const { user, system } = process.cpuUsage(started);
+    return (user + system) / 1_000;
   };
-  // A busy machine can stop any single run, so a slow one gets a second try.
   const slow = texts.filter((text) => took(text) > limit && took(text) > limit);
   assert.deepEqual(
     slow.map((text) => text.slice(0, 40)),
