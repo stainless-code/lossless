@@ -2,7 +2,13 @@ import assert from "node:assert/strict";
 
 import { test } from "vite-plus/test";
 
-import { ingestEntries, LcmStore, runCompaction } from "../src/index.ts";
+import {
+  ingestEntries,
+  LcmStore,
+  repairIntegrity,
+  runCompaction,
+  type SummaryNode,
+} from "../src/index.ts";
 
 const textOf = (i: number) => `mark${i}. ${"word ".repeat(300)}`;
 const marksIn = (text: string) =>
@@ -11,7 +17,7 @@ const range = (from: number, to: number) =>
   Array.from({ length: to - from + 1 }, (_, i) => from + i);
 
 /** A store of `count` messages, and a summarizer that repeats the marks it is given. */
-function session(count: number) {
+function session(count: number, { targetTokens = 400, leafChunkTokens = 3_000 } = {}) {
   const store = new LcmStore(":memory:");
   const add = (from: number, to: number) =>
     ingestEntries(
@@ -31,11 +37,13 @@ function session(count: number) {
     async pass(...ids: number[]): Promise<number[]> {
       const asked: number[] = [];
       const span = ids.map((i) => ({ entryId: `e${i}`, role: "user" as const, text: textOf(i) }));
-      await runCompaction(store, { span, targetTokens: 400 }, async (...request) => {
+      const summarize = async (...request: unknown[]) => {
         const marks = marksIn(JSON.stringify(request));
         asked.push(...marks);
         return `about ${marks.map((mark) => `mark${mark}`).join(" ")}`;
-      });
+      };
+      const opts = { leafChunkTokens, maxChunks: 200 };
+      await runCompaction(store, { span, targetTokens }, summarize, opts);
       return [...new Set(asked)].sort((a, b) => a - b);
     },
     undo: (...ids: number[]) =>
@@ -160,3 +168,132 @@ test("undone: a summary that counts for nothing makes room for one with the same
   assert.deepEqual(s.uncovered(3), [1, 2]);
   s.store.close();
 });
+
+test("undone: an outdated summary takes along what is built on it, at any height", () => {
+  const s = session(8);
+  const row = (i: number) => s.store.messageByEntryId(`e${i}`)!.id;
+  const about = (ids: readonly number[]) => `about ${ids.map((i) => `mark${i}`).join(" ")}`;
+  const insert = (depth: number, ids: number[], children: number[] = [], run?: string) =>
+    s.store.insertSummary({
+      kind: depth === 0 ? "leaf" : "condensed",
+      text: about(ids),
+      tokens: 5,
+      depth,
+      firstEntryId: `e${ids[0]}`,
+      lastEntryId: `e${ids.at(-1)}`,
+      ...(depth === 0 ? { messageIds: ids.map(row) } : { childSummaryIds: children }),
+      ...(run === undefined ? {} : { run }),
+    }).id;
+  const [a, b, c] = [insert(0, range(0, 3)), insert(0, [4, 5]), insert(0, [6, 7])];
+  const lower = insert(1, range(0, 5), [a, b]);
+  insert(2, range(0, 7), [lower, c]);
+  assert.deepEqual(s.told(7), range(0, 7));
+
+  s.undo(1, 2);
+  assert.deepEqual(s.told(7), [4, 5, 6, 7]);
+  const { token } = s.store.openRun({ session: "s" });
+  insert(0, [0, 3], [], token);
+  assert.deepEqual(s.told(7), [4, 5, 6, 7], "nor while the pass still runs");
+  s.store.commitRun(token);
+  const now = () => [s.told(7), s.uncovered(7)];
+  assert.deepEqual(now(), [[0, 3, 4, 5, 6, 7], []]);
+  s.redo(1, 2);
+  assert.deepEqual(now(), [
+    [0, 3, 4, 5, 6, 7],
+    [1, 2],
+  ]);
+  s.undo(1, 2);
+  assert.deepEqual(now(), [[0, 3, 4, 5, 6, 7], []]);
+  repairIntegrity(s.store);
+  assert.deepEqual(now(), [[0, 3, 4, 5, 6, 7], []]);
+  assert.deepEqual(s.store.integritySnapshot().orphanChildParents, []);
+  s.store.close();
+});
+
+test.each([1, 2, 3, 4])(
+  "undone: after any row of steps, nothing undone is told and nothing is lost (%s)",
+  async (seed) => {
+    let state = seed;
+    const next = (below: number): number => {
+      state = (Math.imul(state, 1_103_515_245) + 12_345) & 0x7fffffff;
+      return (state >> 8) % below;
+    };
+    let count = 120;
+    // Small pieces and a low target make a high tree of summaries.
+    const s = session(count, { targetTokens: 60, leafChunkTokens: 800 });
+    const { store } = s;
+    const gone = new Set<number>();
+    const live = (ids: readonly number[]) => ids.filter((i) => !gone.has(i));
+    const covered = (node: SummaryNode) => store.coveredMessageIds(node.id).map((id) => id - 1);
+    const isOutdated = (node: SummaryNode) => covered(node).some((i) => gone.has(i));
+
+    /** Another pass at the same time, or a caller of the store, writes one again. */
+    const writeAgain = (): void => {
+      const all = store.allSummaries();
+      const hasItsEnds = (node: SummaryNode) =>
+        [node.firstEntryId, node.lastEntryId].every((id) => !gone.has(Number(id.slice(1))));
+      const old = all.filter((node) => isOutdated(node) && hasItsEnds(node));
+      const node = old[next(Math.max(1, old.length))];
+      if (node === undefined) return;
+      const own = live(covered(node));
+      const children = store
+        .childSummaryIds(node.id)
+        .flatMap((id) => all.find((other) => other.id === id) ?? [])
+        .filter((child) => !isOutdated(child));
+      const told = node.kind === "leaf" ? own : children.flatMap((child) => marksIn(child.text));
+      if (told.length === 0) return;
+      store.insertSummary({
+        kind: node.kind,
+        text: `about ${told.map((i) => `mark${i}`).join(" ")}`,
+        tokens: 5,
+        depth: node.depth,
+        firstEntryId: node.firstEntryId,
+        lastEntryId: node.lastEntryId,
+        ...(node.kind === "leaf"
+          ? { messageIds: own.map((i) => i + 1) }
+          : { childSummaryIds: children.map((child) => child.id) }),
+      });
+      again++;
+    };
+    let again = 0;
+    let height = 0;
+
+    for (let step = 0; step < 60; step++) {
+      const what = next(10);
+      const some = live(range(0, count - 1))
+        .slice(next(count))
+        .slice(0, 1 + next(12));
+      if (what < 3) {
+        s.undo(...some);
+        for (const i of some) gone.add(i);
+      } else if (what === 3) {
+        const back = [...gone].filter(() => next(2) === 0);
+        s.redo(...back);
+        for (const i of back) gone.delete(i);
+      } else if (what < 6) {
+        await s.pass(...live(range(0, next(3) === 0 ? next(count) : count - 1)));
+      } else if (what === 6) {
+        s.add(count, count + 9);
+        count += 10;
+      } else if (what === 7) repairIntegrity(store);
+      else writeAgain();
+
+      const told = new Set(s.told(count - 1));
+      assert.deepEqual(
+        [...told].filter((i) => gone.has(i)),
+        [],
+        `step ${step} tells what was undone`,
+      );
+      const open = new Set(s.uncovered(count - 1));
+      assert.deepEqual(
+        live(range(0, count - 1)).filter((i) => !told.has(i) && !open.has(i)),
+        [],
+        `step ${step} loses a message`,
+      );
+      assert.deepEqual(store.integritySnapshot().orphanChildParents, []);
+      height = Math.max(height, ...store.allSummaries().map((node) => node.depth));
+    }
+    assert.ok(again > 0 && height > 2, `wrote ${again} again, in a tree of ${height}`);
+    store.close();
+  },
+);

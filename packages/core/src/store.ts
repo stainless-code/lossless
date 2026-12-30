@@ -646,6 +646,7 @@ export class LcmStore {
     summarySpanId: StatementSync;
     updateSummaryText: StatementSync;
     deleteSummary: StatementSync;
+    deleteWithParents: StatementSync;
     setSummaryThorough: StatementSync;
     coveredMessageIds: StatementSync;
     coveringLeafOf: StatementSync;
@@ -908,6 +909,13 @@ export class LcmStore {
         "UPDATE summaries SET text = ?, tokens = ?, quality = COALESCE(?, quality) WHERE id = ?",
       ),
       deleteSummary: prep("DELETE FROM summaries WHERE id = ?"),
+      deleteWithParents: prep(
+        `WITH RECURSIVE built_on(id) AS (
+           SELECT ? UNION
+           SELECT p.summary_id FROM built_on
+             CROSS JOIN provenance p ON p.child_type = 'summary' AND p.child_id = built_on.id)
+         DELETE FROM summaries WHERE id IN (SELECT id FROM built_on)`,
+      ),
       setSummaryThorough: prep(
         "UPDATE summaries SET thorough_text = ?, thorough_tokens = ? WHERE id = ?",
       ),
@@ -1242,9 +1250,11 @@ export class LcmStore {
           return this.insertSummary(s);
         }
         // Its messages have changed: some were taken back. It counts for nothing, and
-        // it would keep the new one out for good.
+        // it would keep the new one out for good. Everything built on it goes with it.
+        // Without this link in between, a parent would no longer be known to tell
+        // about those messages, and count again. Its other children take its place.
         if (existing.status === "committed" && this.isStale(Number(existing.id))) {
-          this.stmts.deleteSummary.run(Number(existing.id));
+          this.stmts.deleteWithParents.run(Number(existing.id));
           return this.insertSummary(s);
         }
         const own =
