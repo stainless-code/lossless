@@ -105,8 +105,9 @@ names the session file, the folder around that file can be read and is still the
 same one, the file is not in it, and nobody used the store in the last 24 hours. It
 names each store with the reason why it can go, or why it is kept in doubt. A folder
 that cannot be read stops the command, and nothing is deleted. A store that no session
-has opened since version 0.1.6 names no session, so it is always kept. Delete its
-file by hand if you do not need it.
+has opened since version 0.1.7 names no session, so it is always kept. Delete its
+file by hand if you do not need it. A session without a file, as with `--no-session`,
+has nothing to look for: its store goes after 30 days without use.
 
 In doubt, a store stays for good. These are always in doubt:
 
@@ -130,7 +131,7 @@ stored bytes, secrets included.
 ## Config (`~/.pi/agent/lcm.json`)
 
 With `--agent-dir` or `PI_CODING_AGENT_DIR`, stores, metrics and `lcm.json` live in
-that folder instead of `~/.pi/agent`. Versions up to 0.1.6 always used the default
+that folder instead of `~/.pi/agent`. Versions up to 0.1.7 always used the default
 folder: a file that is only there stays in use.
 
 ```json
