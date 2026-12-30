@@ -1,4 +1,5 @@
 import {
+  contextChars,
   renderSummaries,
   tailKeyOf,
   type AlignedEntry,
@@ -14,6 +15,7 @@ import type {
 } from "./commit-policy.ts";
 import { estimateTokens } from "./estimate-tokens.ts";
 import { fmtTokens } from "./format.ts";
+import { isIngestible } from "./ingest.ts";
 import type { LcmMetricRecord } from "./metrics.ts";
 import type { SummaryNode } from "./store.ts";
 
@@ -78,10 +80,12 @@ export type ContextPolicyResult = ContextPolicyBase &
         outcome: "kick";
         reason: "summary-missing";
         aged: NonEmpty<AlignedEntry>;
-        /** The span this kick is about, in the order the store resolves one. The
-         * adapter keys its latch on it, so the latch and the coverage check
-         * cannot disagree about which boundary is missing. */
+        /** The span this kick is about, in the order the store resolves one. */
         span: { firstEntryId: string; lastEntryId: string };
+        /** The oldest entry no replacement stands for yet. The adapter keys its
+         * latch on it: the end of the span moves with every turn, so a latch
+         * keyed there would allow a new pass per turn for as long as passes fail. */
+        waitingFrom: string;
         messages?: AssemblyMsg[];
       }
   );
@@ -97,15 +101,10 @@ export interface ContextPolicyDeps {
   cutIndexFor: (msgs: readonly AssemblyMsg[], keepRecentTokens: number) => number | null;
   cutMayReplace: (previous: CommitState | null, newCutCount: number) => boolean;
   frontier: (firstEntryId: string, lastEntryId: string) => SummaryNode[];
-  /** The aged set's own ends as a span: branch order, and only entries the store
-   * holds. Pi's context array is not branch order (it hoists the newest
-   * compaction entry to the front), and a span whose ends are inverted resolves
-   * to nothing, so this answers with the end pair a store query can use. Null
-   * when the store holds none of the aged entries, which is a state rather than
-   * a kick. */
-  spanBounds: (
-    aged: NonEmpty<AlignedEntry>,
-  ) => { firstEntryId: string; lastEntryId: string } | null;
+  /** Where the store holds each entry, without the ones it does not hold. Pi's
+   * context array is not branch order (it hoists the newest compaction entry to
+   * the front), so what a summary's span covers is decided by these rows. */
+  rowsOf: (entryIds: readonly string[]) => ReadonlyMap<string, number>;
   buildSynthetic: (summaries: readonly RenderableSummary[]) => CommitState["synthetic"];
   /** The mask node text passes through on its way to a model. The store keeps
    * the bytes, so every read seam takes this rather than storing a masked
@@ -225,31 +224,47 @@ export function applyContextPolicy(
   if (keptCount > ctxEntries.length) return bail("tail-exceeds-entries");
   const aged = nonEmpty(ctxEntries.slice(0, ctxEntries.length - keptCount));
   if (!aged) return bail("aged-empty");
-  // slice of Pi's context array, which puts a compaction entry ahead of the
-  // entries it follows, and a span read off that slice covers nothing at all.
-  const bounds = deps.spanBounds(aged);
-  if (!bounds) return bail("aged-unstored");
+  const span = spanOf(aged, deps.rowsOf);
+  if (!span) return bail("aged-unstored");
 
-  // The boundary is covered when the frontier's newest node ends exactly at the
-  // span's last entry; anything else means the DAG has not reached it.
-  const frontier = deps.frontier(bounds.firstEntryId, bounds.lastEntryId);
-  const summary = frontier[frontier.length - 1];
-  if (!summary || summary.lastEntryId !== bounds.lastEntryId) {
-    return {
-      ...base,
-      outcome: "kick",
-      reason: "summary-missing",
-      aged,
-      span: bounds,
-      ...(pinned ? { messages: pinnedProjection(pinned, rawMessages) } : {}),
-    };
+  // Everything before this is replaced already.
+  const from = appliedCut ?? 0;
+  const kick = (): ContextPolicyResult => ({
+    ...base,
+    outcome: "kick",
+    reason: "summary-missing",
+    aged,
+    span,
+    waitingFrom: (aged[aged.length - cut + from] ?? aged[0]).entryId,
+    ...(pinned ? { messages: pinnedProjection(pinned, rawMessages) } : {}),
+  });
+
+  const ready = readyRun(
+    ctxEntries,
+    aged.length,
+    deps.frontier(span.firstEntryId, span.lastEntryId),
+    deps.rowsOf,
+  );
+  const summary = ready?.nodes[ready.nodes.length - 1];
+  const readyCut = ready ? ready.count - aged.length + cut : 0;
+  // The standing replacement ends here already, so a pass has nothing to add.
+  if (cut === from && readyCut < cut) return bail("nothing-to-age");
+  if (!ready || !summary) return kick();
+  // Every replacement costs the provider's cached prefix once, so a run that
+  // stops short has to cover at least half of what is waiting. Raw history past
+  // the re-cut line takes any run, because the next request may not fit.
+  if (readyCut < cut) {
+    if (readyCut <= from) return kick();
+    const replaced = contextChars(rawMessages.slice(from, readyCut));
+    const waiting = contextChars(rawMessages.slice(from, cut));
+    if (replaced * 2 < waiting && (pinned || input.occupancy < recut)) return kick();
   }
 
   // The projection is the frontier itself. A node that does not fit loses
   // text, never its id: evicting the oldest node dropped every pointer it
   // carried, and the model cannot name what it cannot see.
   const { applied, renderedTokens } = renderableFrontier(
-    frontier,
+    ready.nodes,
     input.summaryTokens,
     deps.redact,
   );
@@ -261,7 +276,9 @@ export function applyContextPolicy(
       renderedTokens,
       budgetTokens: input.summaryTokens,
     });
-    return bail("projection-over-budget");
+    // A pass over what became old since also condenses these; without anything
+    // new it has nothing to work on.
+    return readyCut < cut ? kick() : bail("projection-over-budget");
   }
 
   const appliedAtOccupancy = round3(input.occupancy);
@@ -270,8 +287,8 @@ export function applyContextPolicy(
     event: "lcm",
     kind: "swap-applied",
     summaryId: summary.id,
-    cutCount: cut,
-    distinctBoundary: appliedCut === null || appliedCut !== cut,
+    cutCount: readyCut,
+    distinctBoundary: appliedCut === null || appliedCut !== readyCut,
     appliedAtOccupancy,
     nodes: applied.length,
     stubbed: applied.filter((n) => n.tier === "stub").length,
@@ -282,16 +299,67 @@ export function applyContextPolicy(
   return {
     ...base,
     commitState: {
-      cutCount: cut,
+      cutCount: readyCut,
       synthetic,
       summaryId: summary.id,
       applied,
       appliedAtOccupancy,
-      tailKey: tailKeyOf(rawMessages[cut]),
+      tailKey: tailKeyOf(rawMessages[readyCut]),
     },
     outcome: "swap",
-    messages: [synthetic, ...rawMessages.slice(cut)],
+    messages: [synthetic, ...rawMessages.slice(readyCut)],
   };
+}
+
+/** The aged entries' own ends in the store's order, or null when it holds none. */
+function spanOf(
+  aged: readonly AlignedEntry[],
+  rowsOf: ContextPolicyDeps["rowsOf"],
+): { firstEntryId: string; lastEntryId: string } | null {
+  const ids = [...rowsOf(aged.map((entry) => entry.entryId))]
+    .sort(([, a], [, b]) => a - b)
+    .map(([entryId]) => entryId);
+  const first = ids[0];
+  const last = ids[ids.length - 1];
+  return first && last ? { firstEntryId: first, lastEntryId: last } : null;
+}
+
+/** The longest run of ready summaries that can replace the start of the context,
+ * and how many of its entries that is, at most `limit`. The old part grows with
+ * every turn, so summaries usually end a little before it does. A run is usable
+ * when it covers every entry up to its end and none behind it: nothing is
+ * missing between the summaries and the rest, and nothing is sent twice. */
+function readyRun(
+  entries: readonly AlignedEntry[],
+  limit: number,
+  frontier: readonly SummaryNode[],
+  rowsOf: ContextPolicyDeps["rowsOf"],
+): { nodes: readonly SummaryNode[]; count: number } | null {
+  const entryRows = rowsOf(entries.map((entry) => entry.entryId));
+  const ends = rowsOf(frontier.flatMap((node) => [node.firstEntryId, node.lastEntryId]));
+  const spans = frontier.map((node) => ({
+    first: ends.get(node.firstEntryId) ?? Number.POSITIVE_INFINITY,
+    last: ends.get(node.lastEntryId) ?? Number.NEGATIVE_INFINITY,
+  }));
+  // The node that covers each entry. An entry with nothing to store needs none.
+  const nodeOf = entries.map((entry) => {
+    const row = entryRows.get(entry.entryId);
+    if (row === undefined) return isIngestible(entry) ? Number.POSITIVE_INFINITY : -1;
+    const node = spans.findIndex((span) => span.first <= row && row <= span.last);
+    return node < 0 ? Number.POSITIVE_INFINITY : node;
+  });
+  for (let used = frontier.length; used > 0; used--) {
+    const open = nodeOf.findIndex((node) => node >= used);
+    const count = open < 0 ? limit : Math.min(open, limit);
+    const sentTwice = nodeOf.slice(count).some((node) => node >= 0 && node < used);
+    const end = frontier[used - 1]?.lastEntryId;
+    // A host message can be stored as several rows, and a summary can end
+    // between two of them.
+    const endsWhole = entries.slice(0, count).some((entry) => entry.entryId === end);
+    const orphansResult = count < limit && entries[count]?.role === "toolResult";
+    if (!sentTwice && endsWhole && !orphansResult) return { nodes: frontier.slice(0, used), count };
+  }
+  return null;
 }
 
 function pinnedProjection(state: CommitState, rawMessages: readonly AssemblyMsg[]): AssemblyMsg[] {

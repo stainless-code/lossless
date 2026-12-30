@@ -554,6 +554,7 @@ export class LcmStore {
     messagePage: StatementSync;
     uncoveredInSpan: StatementSync;
     spanBounds: StatementSync;
+    rowsOf: StatementSync;
     frontier: StatementSync;
     allMessages: StatementSync;
     allSummaries: StatementSync;
@@ -779,6 +780,9 @@ export class LcmStore {
          SELECT (SELECT entry_id FROM messages WHERE rowid = span.lo) AS first,
                 (SELECT entry_id FROM messages WHERE rowid = span.hi) AS last
            FROM span`,
+      ),
+      rowsOf: prep(
+        "SELECT entry_id, rowid AS row FROM messages WHERE entry_id IN (SELECT value FROM json_each(?))",
       ),
       uncoveredInSpan: prep(
         `SELECT id, entry_id, role, text, tokens, timestamp FROM messages m
@@ -1221,6 +1225,15 @@ export class LcmStore {
       | undefined;
     if (!row?.first || !row.last) return null;
     return { firstEntryId: row.first, lastEntryId: row.last };
+  }
+
+  /** The row of every entry the store holds. Rows are appended in branch order. */
+  rowsOf(entryIds: readonly string[]): Map<string, number> {
+    const rows = this.stmts.rowsOf.all(JSON.stringify(entryIds)) as Array<{
+      entry_id: string;
+      row: number;
+    }>;
+    return new Map(rows.map((r) => [String(r.entry_id), Number(r.row)]));
   }
 
   uncoveredMessagesInSpan(

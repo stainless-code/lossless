@@ -42,7 +42,6 @@ import {
   type ContextPolicyResult,
   type FailedBoundary,
   type LcmStore,
-  type SummaryNode,
   type ThresholdConfig,
   type WindowOf,
 } from "lossless-core";
@@ -82,8 +81,6 @@ interface SessionState {
   failedBoundaries: Map<string, FailedBoundary>;
   /** The one pass this session may run at a time. A second kick is dropped. */
   passInFlight: Promise<void> | null;
-  /** The span the in-flight pass is filling, kept for the failure latch. */
-  pendingSpan: { firstEntryId: string; lastEntryId: string } | null;
 }
 
 export interface ProjectorDeps {
@@ -139,7 +136,6 @@ export function createContextProjector(deps: ProjectorDeps): Projector {
         checkpoint: "",
         failedBoundaries: new Map(),
         passInFlight: null,
-        pendingSpan: null,
       };
       states.set(sessionID, state);
     }
@@ -183,10 +179,9 @@ export function createContextProjector(deps: ProjectorDeps): Projector {
     state: SessionState,
     model: ModelRef,
     aged: readonly AlignedEntry[],
-    span: { firstEntryId: string; lastEntryId: string },
+    boundary: string,
     previousSummary: string | undefined,
   ): void {
-    state.pendingSpan = span;
     const passInFlight = pass(
       {
         store: (id) => deps.sidecars.for(id),
@@ -212,7 +207,6 @@ export function createContextProjector(deps: ProjectorDeps): Projector {
       .catch(() => {
         // The pass was abandoned; the boundary keeps its failed latch so a
         // later request backs off instead of paying for the same failure.
-        const boundary = state.pendingSpan?.lastEntryId ?? span.lastEntryId;
         const current = state.failedBoundaries.get(boundary);
         state.failedBoundaries.set(boundary, {
           attempts: current?.attempts ?? 1,
@@ -221,24 +215,8 @@ export function createContextProjector(deps: ProjectorDeps): Projector {
       })
       .finally(() => {
         state.passInFlight = null;
-        state.pendingSpan = null;
       });
     state.passInFlight = passInFlight;
-  }
-
-  function frontier(
-    sessionID: string,
-    state: SessionState,
-    firstEntryId: string,
-    lastEntryId: string,
-  ): SummaryNode[] {
-    const store = deps.sidecars.peek(sessionID);
-    if (!store) return [];
-    const nodes = store.frontier(firstEntryId, lastEntryId);
-    if (nodes[nodes.length - 1]?.lastEntryId === lastEntryId) {
-      state.failedBoundaries.delete(lastEntryId);
-    }
-    return nodes;
   }
 
   async function project(event: SessionContextEvent): Promise<void> {
@@ -367,9 +345,8 @@ export function createContextProjector(deps: ProjectorDeps): Projector {
         cutIndexFor,
         cutMayReplace,
         frontier: (firstEntryId, lastEntryId) =>
-          frontier(sessionID, state, firstEntryId, lastEntryId),
-        spanBounds: (aged) =>
-          deps.sidecars.peek(sessionID)?.spanBounds(aged.map((entry) => entry.entryId)) ?? null,
+          deps.sidecars.peek(sessionID)?.frontier(firstEntryId, lastEntryId) ?? [],
+        rowsOf: (entryIds) => deps.sidecars.peek(sessionID)?.rowsOf(entryIds) ?? new Map(),
         buildSynthetic,
         redact,
       },
@@ -391,6 +368,7 @@ export function createContextProjector(deps: ProjectorDeps): Projector {
     state.pinnedModelKey = result.pinnedModelKey;
     state.pinnedWindow = result.pinnedWindow;
     state.clampNotified = result.clampNotified;
+    if (result.outcome === "swap") state.failedBoundaries.clear();
 
     const summaryIds = result.commitState?.applied.map((summary) => summary.id) ?? [];
 
@@ -440,7 +418,7 @@ export function createContextProjector(deps: ProjectorDeps): Projector {
         return;
       case "kick": {
         if (result.messages) applyProjection(event, state, groups);
-        const boundary = result.span.lastEntryId;
+        const boundary = result.waitingFrom;
         const now = Date.now();
         const reason = state.passInFlight
           ? "kick-in-flight"
@@ -461,7 +439,7 @@ export function createContextProjector(deps: ProjectorDeps): Projector {
           attempts: (latch?.attempts ?? 0) + 1,
           lastAt: now,
         });
-        schedulePass(sessionID, state, event.model, result.aged, result.span, head);
+        schedulePass(sessionID, state, event.model, result.aged, boundary, head);
         return;
       }
     }

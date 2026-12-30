@@ -264,7 +264,12 @@ refused rather than quietly printing the block.
 - **Async regime**: past the swap point, the `context` hook swaps the aged
   head for a summary pointer between turns. Swaps are commit-batched, the
   projection stays byte-identical (pure appends, provider-cache-safe) until
-  the recut line, then one monotonic re-cut.
+  the recut line, then one monotonic re-cut. Each turn makes a little more of
+  the session old, so summaries usually end a little before the old part does.
+  They replace exactly the messages they cover, and what became old since stays
+  as it is until the next cut. Ready summaries wait for one more pass only when
+  they cover less than half of what is old and not yet replaced. Three passes
+  that lead to no replacement pause the next one for ten minutes.
 - **Blocking regime**: at Pi's own compaction limit, LCM replaces default
   compaction with escalated DAG summaries. It never cancels, and on failure it
   falls back to the Pi default.

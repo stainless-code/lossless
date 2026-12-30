@@ -22,8 +22,10 @@ import type { ModelHost, Reader } from "lossless-core";
 - **Ingest.** Every message lands in SQLite with its entry id, role, timestamp,
   and any file handle the host attached.
 - **Compaction.** When occupancy crosses a swap ratio, a pass summarizes spans
-  into leaf and condensed nodes and leaves a pointer in their place. Nothing is
-  deleted: the store still holds the verbatim text.
+  into leaf and condensed nodes and leaves a pointer in their place. Ready
+  summaries replace exactly the messages they cover, even when more has become
+  old since the pass started. Nothing is deleted: the store still holds the
+  verbatim text.
 - **Retrieval.** A reader answers a question by calling `lcm_grep`,
   `lcm_describe`, and `lcm_expand`, so the answer cites what was read.
 - **Repair.** `runHeal` re-derives a mechanically truncated summary and its

@@ -178,7 +178,78 @@ function lastAction(dir: string): { action: string; reason?: string; cutCount?: 
   };
 }
 
+/** A plain chat, one request per turn, with an answer of about 100 tokens each. */
+async function chat(turns: number, answer: () => Promise<{ text: string }>) {
+  const dir = mkdtempSync(join(tmpdir(), "opencode-lossless-chat-"));
+  const host = fakeHost(
+    { sidecarDir: dir, contextWindow: 4000, keepRecentTokens: 600, summaryTokens: 300 },
+    { generate: { text: answer } },
+  );
+  const history = host.history;
+  const cleanup = await setupOpencodeLossless(host.ctx, host.options);
+  const sent: unknown[][] = [];
+  try {
+    for (let turn = 0; turn < turns; turn++) {
+      const text = `question ${turn}`;
+      host.sessionHooks.prompt?.({
+        sessionID: SESSION,
+        messageID: `msg_u${turn}`,
+        prompt: { text },
+      });
+      history.push({ id: `msg_u${turn}`, type: "user", text });
+      const request = event(
+        history.map((message) => ({
+          id: message.id,
+          role: message.type,
+          content: [{ type: "text", text: message.text ?? `answer ${"x".repeat(400)}` }],
+        })),
+      );
+      await host.sessionHooks.context?.(request);
+      sent.push(request.messages);
+      const reply = `answer ${"x".repeat(400)}`;
+      history.push({
+        id: `msg_a${turn}`,
+        type: "assistant",
+        content: [{ type: "text", text: reply }],
+        tokens: { input: Math.ceil(JSON.stringify(request.messages).length / 4) },
+      });
+      host.events.push({
+        id: `evt_${turn}`,
+        type: "session.text.ended",
+        data: { sessionID: SESSION, assistantMessageID: `msg_a${turn}`, ordinal: 0, text: reply },
+      });
+      for (let i = 0; i < 5; i++) await new Promise((resolve) => setTimeout(resolve, 1));
+    }
+  } finally {
+    await cleanup();
+  }
+  const rows = readFileSync(join(dir, "metrics.jsonl"), "utf8")
+    .trim()
+    .split("\n")
+    .map((line) => JSON.parse(line) as { kind: string; action?: string; outcome?: string });
+  return { sent, rows };
+}
+
 describe("async pass", () => {
+  it("replaces the old part of a plain chat, one request per turn", async () => {
+    let calls = 0;
+    const { sent, rows } = await chat(60, () =>
+      Promise.resolve({ text: `the summary ${++calls}` }),
+    );
+    const swaps = rows.filter((row) => row.kind === "projection" && row.action === "swap");
+    expect(swaps).toHaveLength(2);
+    const fronts = new Set(sent.map((messages) => JSON.stringify(messages[0])));
+    expect(fronts.size).toBe(3);
+    expect(JSON.stringify(sent[59]).length / 4).toBeLessThan(0.86 * 4000);
+    expect(calls).toBeLessThan(10);
+  });
+
+  it("stops asking a summarizer that never answers, however many turns follow", async () => {
+    const { rows } = await chat(60, () => Promise.reject(new Error("no model")));
+    const failed = rows.filter((row) => row.kind === "pass" && row.outcome === "failed");
+    expect(failed).toHaveLength(3);
+  });
+
   it("starts one pass per boundary and applies its frontier on the next request", async () => {
     const seeded = await setup();
     try {
