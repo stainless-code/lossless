@@ -368,7 +368,8 @@ export function createContextProjector(deps: ProjectorDeps): Projector {
         nextAction,
         cutIndexFor,
         cutMayReplace,
-        frontier: (_first, lastEntryId) => (inOrder ? store.frontier(firstRow, lastEntryId) : []),
+        frontier: (_first, lastEntryId) =>
+          inOrder ? store.readyFrontier(firstRow, lastEntryId) : [],
         rowsOf: (entryIds) => store.rowsOf(entryIds),
         holders: (nodes) => store.holders(nodes),
         buildSynthetic,
