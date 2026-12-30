@@ -133,7 +133,9 @@ A damaged file is refused, and the answer says which line is wrong.
 
 ## What you have then
 
-The model of the new session can search everything that was said. It doesn't have it in its context, so it won't know about it by itself. Begin with something like this:
+A search in the new session finds what was said, and leaves out what you had taken back. Only a file from an older version doesn't say what that was, and then the answer of the import tells you.
+
+The model doesn't have the old messages in its context, so it won't know about them by itself. Begin with something like this:
 
 ```text
 This continues an earlier session. Search it for the plan, and tell me where we were.
