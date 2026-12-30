@@ -31,9 +31,12 @@ export interface PatternScanOutcome {
   rows: number;
   /** Matching rows in front of the offset. */
   skipped: number;
+  /** The row the time ran out in, before it had a match. It is not among `rows`. */
+  cutEntryId?: string;
   partialRows: number;
   more: boolean;
   stopped: PatternStop;
+  /** The last row that was searched. */
   lastRowId?: number;
   lastEntryId?: string;
 }
@@ -47,7 +50,8 @@ export interface PatternScanOptions {
   perRowChars: number;
   deadlineAt: number;
   now: () => number;
-  /** Match in a process of its own. Bun needs that, and does it by default. */
+  /** Match in a process of its own. Bun needs that for some patterns, and does it
+   * by default. */
   ownProcess?: boolean;
 }
 
@@ -62,6 +66,10 @@ export const PATTERN_ROW_CHARS = 200_000;
 export const PATTERN_DEADLINE_MS = 1_000;
 
 export const PATTERN_PAGE_ROWS = 200;
+
+/** Text that one process gets to match, after a first small page. Its start costs
+ * as much as megabytes of text, and more at once only costs memory. */
+export const PATTERN_PROCESS_CHARS = 16_000_000;
 
 /** Matches counted in one row before the scan moves on. A row that mentions a
  * path a thousand times is one hit line, and counting the thousandth costs the
@@ -84,21 +92,39 @@ function withinTime(timeout: number, work: () => void): boolean {
 interface RowMatches {
   first: number;
   matches: number;
-  /** The time ran out in this row, so there can be more. */
-  cut?: boolean;
 }
 
 /** Bun ends only some patterns when a time is set, `.*.*.*b` for one runs on. So
  * there another process matches, and it is killed when the time is over. */
-const NEEDS_PROCESS = process.versions.bun !== undefined;
+const RUNS_ON_BUN = process.versions.bun !== undefined;
 
-/** Without repetition a pattern reads a text once, and needs no guard. */
-const CAN_BE_SLOW = /[*+?{]|\\[1-9k]/;
+/** How many steps a pattern may need at one place of a text without that process. */
+const FEW_STEPS = 1_000;
 
+/** Whether a pattern can keep a text busy for long. One that repeats nothing goes
+ * through itself once for each way to choose at its `?` and `|`, so the number of
+ * steps has a bound. Whatever else has these signs in it only looks slower. */
+export function canBeSlow(source: string): boolean {
+  if (/[*+{]|\\[1-9k]/.test(source)) return true;
+  // The question mark of `(?:` and of a look around is no choice.
+  const choices = source.replace(/\(\?<?[:=!]/g, "(").match(/[?|]/g)?.length ?? 0;
+  return source.length * 2 ** choices > FEW_STEPS;
+}
+
+export function needsOwnProcess(pattern: CompiledPattern): boolean {
+  return RUNS_ON_BUN && canBeSlow(pattern.source);
+}
+
+/** Says "0 0" when it begins, then a line for each text. A second thread ends it
+ * soon after its time, also when nobody is left who could kill it. */
 const MATCH_IN_PROCESS = `
 const { readFileSync, writeSync } = require("node:fs");
-const { source, flags, texts, most } = JSON.parse(readFileSync(0, "utf8"));
+const { Worker } = require("node:worker_threads");
+const { source, flags, texts, most, ms } = JSON.parse(readFileSync(0, "utf8"));
+const end = "setTimeout(() => process.kill(process.pid, 'SIGKILL'), " + (ms + 500) + ")";
+new Worker(end, { eval: true }).unref();
 const pattern = new RegExp(source, flags);
+writeSync(1, "0 0\\n");
 for (const text of texts) {
   pattern.lastIndex = 0;
   let first = -1, matches = 0, match;
@@ -110,29 +136,37 @@ for (const text of texts) {
   writeSync(1, first + " " + matches + "\\n");
 }`;
 
-/** The matches of each text, up to the one that took too long. A program that
- * holds Bun acts as Bun when it is told to. It runs in its own folder and knows
- * nothing of ours, so that no settings of a project load code into it. */
-function matchInProcess(pattern: CompiledPattern, texts: string[], ms: number): RowMatches[] {
+/** The matches of each text, up to the one that took too long. Undefined when the
+ * time was over before the first one. A program that holds Bun acts as Bun when it
+ * is told to. It runs in its own folder and knows nothing of ours, so that no
+ * settings of a project load code into it. */
+function matchInProcess(
+  pattern: CompiledPattern,
+  texts: string[],
+  ms: number,
+): RowMatches[] | undefined {
   const { stdout, error, status } = spawnSync(process.execPath, ["-e", MATCH_IN_PROCESS], {
     input: JSON.stringify({
       source: pattern.source,
       flags: pattern.flags,
       texts,
       most: MAX_MATCHES_PER_ROW,
+      ms,
     }),
     cwd: dirname(process.execPath),
     env: { BUN_BE_BUN: "1", SystemRoot: process.env.SystemRoot },
     stdio: ["pipe", "pipe", "ignore"],
     timeout: ms,
     killSignal: "SIGKILL",
+    maxBuffer: Number.POSITIVE_INFINITY,
     encoding: "utf8",
   });
   const late = (error as NodeJS.ErrnoException | undefined)?.code === "ETIMEDOUT";
   if (!late && status !== 0) {
     throw new Error("the pattern could not be run in a process of its own; pass query instead");
   }
-  const lines = stdout.split("\n").slice(0, -1);
+  const [begun, ...lines] = stdout.split("\n").slice(0, -1);
+  if (begun === undefined) return undefined;
   return lines.map((line) => {
     const [first, matches] = line.split(" ").map(Number);
     return { first: first!, matches: matches! };
@@ -141,64 +175,76 @@ function matchInProcess(pattern: CompiledPattern, texts: string[], ms: number): 
 
 export function scanRows(rows: Iterable<ScannedRow>, opts: PatternScanOptions): PatternScanOutcome {
   const { pattern, offset, limit, perRowChars, deadlineAt, now } = opts;
-  const hits: PatternHit[] = [];
-  let skipped = 0;
-  let scanned = 0;
-  let partialRows = 0;
-  let more = false;
-  let stopped: PatternStop = "end";
-  let last: ScannedRow | undefined;
+  const outcome: PatternScanOutcome = {
+    hits: [],
+    rows: 0,
+    skipped: 0,
+    partialRows: 0,
+    more: false,
+    stopped: "end",
+  };
   const windowOf = ({ text }: ScannedRow) =>
     text.length > perRowChars ? text.slice(0, perRowChars) : text;
-  const matchHere = (window: string): RowMatches => {
-    pattern.lastIndex = 0;
-    const found: RowMatches = { first: -1, matches: 0 };
-    while (found.matches < MAX_MATCHES_PER_ROW) {
-      if (now() >= deadlineAt) return { ...found, cut: true };
-      const match = pattern.exec(window);
-      if (match === null) break;
-      if (found.first < 0) found.first = match.index;
-      found.matches++;
-      if (match[0].length === 0) pattern.lastIndex++;
+  /** Count a row as searched. */
+  const take = (row: ScannedRow, { first, matches }: RowMatches): void => {
+    const partial = row.text.length > perRowChars;
+    outcome.rows++;
+    outcome.lastRowId = row.rowid;
+    outcome.lastEntryId = row.entryId;
+    if (partial) outcome.partialRows++;
+    if (first < 0) return;
+    if (outcome.skipped < offset) outcome.skipped++;
+    else if (outcome.hits.length < limit) {
+      const scannedChars = Math.min(row.text.length, perRowChars);
+      outcome.hits.push({ row, matches, at: first, partial, scannedChars });
+    } else {
+      outcome.more = true;
+      outcome.stopped = "page";
     }
-    return found;
   };
-  const scan = (list: Iterable<ScannedRow>, matchOf: (window: string) => RowMatches): void => {
-    for (const row of list) {
-      scanned++;
-      last = row;
-      const window = windowOf(row);
-      const partial = window.length < row.text.length;
-      if (partial) partialRows++;
-      const { first, matches, cut } = matchOf(window);
-      if (first >= 0) {
-        // A hit found before the clock ran out is a hit: the row's partial result
-        // stands, and the partial marker on it says the scan was cut.
-        if (skipped < offset) skipped++;
-        else if (hits.length >= limit) more = true;
-        else hits.push({ row, matches, at: first, partial, scannedChars: window.length });
-      }
-      if (cut) stopped = "deadline";
-      else if (more) stopped = "page";
-      if (stopped !== "end") break;
-    }
+  // A row that the clock cut short counts when it has a hit, since the row is what
+  // a caller gets. Without one it was not searched, and the caller hears its name.
+  const cutShort = (row: ScannedRow | undefined, found: RowMatches): void => {
+    if (row !== undefined && found.first >= 0) take(row, found);
+    else if (row !== undefined) outcome.cutEntryId = row.entryId;
+    if (outcome.stopped !== "page") outcome.stopped = "deadline";
   };
   const left = timeLeft(deadlineAt - now());
-  if ((opts.ownProcess ?? NEEDS_PROCESS) && CAN_BE_SLOW.test(pattern.source)) {
+  if (opts.ownProcess ?? needsOwnProcess(pattern)) {
     const list = [...rows];
     const found = matchInProcess(pattern, list.map(windowOf), left);
-    let next = 0;
-    scan(list, () => found[next++] ?? { first: -1, matches: 0, cut: true });
-  } else if (!withinTime(left, () => scan(rows, matchHere))) stopped = "deadline";
-  return {
-    hits,
-    rows: scanned,
-    skipped,
-    partialRows,
-    more,
-    stopped,
-    ...(last === undefined ? {} : { lastRowId: last.rowid, lastEntryId: last.entryId }),
-  };
+    for (const [index, row] of list.entries()) {
+      const matches = found?.[index];
+      if (matches !== undefined) take(row, matches);
+      else cutShort(found && row, { first: -1, matches: 0 });
+      if (outcome.stopped !== "end") break;
+    }
+    return outcome;
+  }
+  let open: ScannedRow | undefined;
+  let found: RowMatches = { first: -1, matches: 0 };
+  const inTime = withinTime(left, () => {
+    for (const row of rows) {
+      if (now() >= deadlineAt) return cutShort(undefined, found);
+      found = { first: -1, matches: 0 };
+      open = row;
+      const window = windowOf(row);
+      pattern.lastIndex = 0;
+      while (found.matches < MAX_MATCHES_PER_ROW) {
+        const match = pattern.exec(window);
+        if (match === null) break;
+        if (found.first < 0) found.first = match.index;
+        found.matches++;
+        if (match[0].length === 0) pattern.lastIndex++;
+        if (now() >= deadlineAt) return cutShort(row, found);
+      }
+      take(row, found);
+      open = undefined;
+      if (outcome.stopped !== "end") return;
+    }
+  });
+  if (!inTime) cutShort(open, found);
+  return outcome;
 }
 
 function timeLeft(ms: number): number {

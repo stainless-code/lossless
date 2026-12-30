@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
-import { test } from "vite-plus/test";
+import { test, vi } from "vite-plus/test";
 
 import {
+  canBeSlow,
   compilePattern,
   MAX_MATCHES_PER_ROW,
   PATTERN_ROW_CHARS,
@@ -130,9 +131,8 @@ test("pattern scan: the deadline stops the scan and keeps what it found", () => 
   });
   assert.equal(outcome.stopped, "deadline");
   assert.equal(outcome.hits.length, 2, "the hits before the cut stand");
-  assert.equal(outcome.rows, 3, "the row being read when the clock ran out is counted");
-  assert.equal(outcome.lastRowId, 3, "the deadline names where it left off");
-  assert.equal(outcome.lastEntryId, "e3");
+  assert.equal(outcome.rows, 2, "a row the clock left no time for is not counted");
+  assert.equal(outcome.lastEntryId, "e2", "the deadline names the last row it searched");
 });
 
 test("pattern scan: a page is one more hit than it holds, in offset steps", () => {
@@ -204,7 +204,7 @@ test("pattern scan: a pattern that would run for years ends at the deadline", ()
     ["e1"],
     "what came before it stands",
   );
-  assert.equal(outcome.lastEntryId, "e2", "a caller can go on behind the slow row");
+  assert.deepEqual([outcome.lastEntryId, outcome.cutEntryId], ["e1", "e2"]);
 });
 
 test("pattern scan: a process of its own finds the same, and is ended just as well", () => {
@@ -227,7 +227,36 @@ test("pattern scan: a process of its own finds the same, and is ended just as we
   }
   const cut = scan(SLOW, [row(1, "aaa"), row(2, VICTIM), row(3, "aaa")], true);
   assert.equal(cut.stopped, "deadline");
-  assert.deepEqual([cut.hits.length, cut.rows, cut.lastEntryId], [1, 2, "e2"]);
+  assert.deepEqual([cut.hits.length, cut.rows, cut.lastEntryId], [1, 1, "e1"]);
+  assert.equal(cut.cutEntryId, "e2");
+  // No time to begin: no row is to blame.
+  const none = scanRows([row(1, "a hit")], {
+    pattern: compiled("hit"),
+    offset: 0,
+    limit: 2,
+    perRowChars: 160,
+    deadlineAt: 1,
+    now: forever,
+    ownProcess: true,
+  });
+  assert.deepEqual([none.rows, none.stopped, none.cutEntryId], [0, "deadline", undefined]);
+});
+
+test("pattern scan: only a pattern with a small bound on its work needs no guard", () => {
+  for (const source of ["colou?r", "(?:a|b)c", "TODO|FIXME|HACK", "(?<=x )hit(?! y)", "^a.c$"]) {
+    assert.equal(canBeSlow(source), false, source);
+  }
+  for (const source of [
+    ".*.*.*b",
+    "(a+)+$",
+    "a{2}",
+    "(a)\\1",
+    "(?<n>a)\\k<n>",
+    `${"([a]|a)".repeat(24)}$`,
+    `${"a?".repeat(24)}b`,
+  ]) {
+    assert.equal(canBeSlow(source), true, source);
+  }
 });
 
 const bun = spawnSync("bun", ["--version"], { encoding: "utf8" }).status === 0;
@@ -240,11 +269,43 @@ test.skipIf(!bun)("pattern scan: Bun is stopped too, where its own limit does no
       pattern: compilePattern(".*.*.*b", false).pattern, offset: 0, limit: 20,
       perRowChars: 200_000, deadlineAt: Date.now() + 300, now: Date.now,
     });
-    console.log(outcome.stopped, outcome.hits.length, outcome.lastEntryId);`;
+    console.log(outcome.stopped, outcome.hits.length, outcome.lastEntryId, outcome.cutEntryId);`;
   const { stdout } = spawnSync("bun", ["-e", script], {
     encoding: "utf8",
     timeout: 60_000,
     killSignal: "SIGKILL",
   });
-  assert.equal(stdout.trim(), "deadline 1 e2");
+  assert.equal(stdout.trim(), "deadline 1 e1 e2");
 });
+
+test.skipIf(!bun)(
+  "pattern scan: the process ends itself when nobody is left to end it",
+  async () => {
+    const module = JSON.stringify(
+      fileURLToPath(new URL("../src/pattern-scan.ts", import.meta.url)),
+    );
+    const script = `
+    const { compilePattern, scanRows } = await import(${module});
+    scanRows([{ rowid: 1, entryId: "e1", role: "user", text: "a".repeat(100_000), removed: false }], {
+      pattern: compilePattern(".*.*.*b", false).pattern, offset: 0, limit: 20,
+      perRowChars: 200_000, deadlineAt: Date.now() + 900, now: Date.now,
+    });`;
+    const parent = spawn("bun", ["-e", script], { stdio: "ignore" });
+    const childOf = () =>
+      spawnSync("pgrep", ["-P", String(parent.pid)], { encoding: "utf8" }).stdout.trim();
+    await vi.waitFor(() => assert.notEqual(childOf(), ""), { timeout: 10_000, interval: 20 });
+    const child = Number(childOf().split("\n")[0]);
+    // Past its start, so that the pattern runs.
+    await new Promise((done) => setTimeout(done, 300));
+    parent.kill("SIGKILL");
+    const isAlive = () => {
+      try {
+        return process.kill(child, 0);
+      } catch {
+        return false;
+      }
+    };
+    assert.ok(isAlive());
+    await vi.waitFor(() => assert.equal(isAlive(), false), { timeout: 8_000, interval: 50 });
+  },
+);

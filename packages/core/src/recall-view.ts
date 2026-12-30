@@ -2,8 +2,10 @@ import { maskedFile, type FileDescriptor } from "./files.ts";
 import {
   compilePattern,
   type CompiledPattern,
+  needsOwnProcess,
   PATTERN_DEADLINE_MS,
   PATTERN_PAGE_ROWS,
+  PATTERN_PROCESS_CHARS,
   PATTERN_ROW_CHARS,
   scanRows,
   type PatternScanOutcome,
@@ -493,9 +495,14 @@ function patternView(
       `… more matches exist; pass offset ${params.offset + outcome.hits.length} for the next page.`,
     );
   }
-  if (outcome.stopped === "deadline" && outcome.lastEntryId !== undefined) {
+  const after = outcome.cutEntryId ?? outcome.lastEntryId;
+  if (outcome.stopped === "deadline") {
     lines.push(
-      `… scanning stopped at ${PATTERN_DEADLINE_MS}ms after ${outcome.rows} message(s); pass after "${outcome.lastEntryId}" to continue from there, or narrow the pattern.`,
+      outcome.cutEntryId !== undefined
+        ? `… message "${outcome.cutEntryId}" was not searched to its end within ${PATTERN_DEADLINE_MS}ms; pass after "${after}" to go on behind it, or narrow the pattern.`
+        : after !== undefined
+          ? `… scanning stopped at ${PATTERN_DEADLINE_MS}ms after ${outcome.rows} message(s); pass after "${after}" to continue from there, or narrow the pattern.`
+          : `… nothing was searched within ${PATTERN_DEADLINE_MS}ms; run the same search again.`,
     );
   }
   return {
@@ -507,9 +514,7 @@ function patternView(
       ...(outcome.partialRows > 0 ? { partialRows: outcome.partialRows } : {}),
       // Only a deadline needs a resume point: a full page continues by offset,
       // and a finished scan has nowhere to resume.
-      ...(outcome.stopped === "deadline" && outcome.lastEntryId !== undefined
-        ? { after: outcome.lastEntryId }
-        : {}),
+      ...(outcome.stopped === "deadline" && after !== undefined ? { after } : {}),
       stopped: outcome.stopped,
     },
   };
@@ -559,10 +564,21 @@ function scanPaged(
     ...(params.dateStart === undefined ? {} : { dateStart: params.dateStart }),
     ...(params.dateEnd === undefined ? {} : { dateEnd: params.dateEnd }),
   };
-  for (;;) {
+  const isLarge = needsOwnProcess(pattern);
+  for (let round = 0; ; round++) {
     const page = store.messagePage(cursor, PATTERN_PAGE_ROWS, pageOpts);
     if (page.length === 0) break;
     cursor = page[page.length - 1]!.rowid;
+    if (isLarge && round > 0) {
+      let chars = 0;
+      for (let more = page; more.length > 0 && params.now() < deadlineAt;) {
+        for (const row of more) chars += row.text.length;
+        if (chars >= PATTERN_PROCESS_CHARS) break;
+        more = store.messagePage(cursor, PATTERN_PAGE_ROWS, pageOpts);
+        for (const row of more) page.push(row);
+        cursor = more.at(-1)?.rowid ?? cursor;
+      }
+    }
     const part = scanRows(page, {
       pattern,
       offset: Math.max(0, params.offset - skipped),
@@ -575,10 +591,12 @@ function scanPaged(
     collected.partialRows += part.partialRows;
     collected.hits.push(...part.hits);
     skipped += part.skipped;
-    collected.lastRowId = part.lastRowId;
-    collected.lastEntryId = part.lastEntryId;
+    collected.lastRowId = part.lastRowId ?? collected.lastRowId;
+    collected.lastEntryId = part.lastEntryId ?? collected.lastEntryId;
     if (part.stopped === "deadline") {
       collected.stopped = "deadline";
+      // A row that takes a whole call takes the next one too, so go on behind it.
+      if (collected.rows === 0) collected.cutEntryId = part.cutEntryId;
       break;
     }
     if (part.more) {
@@ -762,9 +780,9 @@ export function expandView(
     room -= part.length;
     return true;
   };
-  // Outwards from the anchor, so that it is in the listing when not all fits.
-  const inside = anchorIndex !== undefined && anchorIndex >= offset && anchorIndex < end;
-  const middle = inside ? anchorIndex! : offset;
+  // Outwards from the anchor, so that it is in the listing when not all fits. A
+  // caller that names an offset goes through the messages, so that page begins there.
+  const middle = anchorIndex !== undefined && params.offset <= 0 ? anchorIndex : offset;
   let next = middle;
   let before = middle - 1;
   let [down, up] = [true, true];
@@ -776,7 +794,8 @@ export function expandView(
   }
   offset = before + 1;
   const hasMore = next < messages.length;
-  const listed = `Summary #${params.id} → ${messages.length} original messages (showing ${parts.length} from ${offset})${inside ? ` anchored at ${params.anchor}` : ""}${hasMore ? ", use offset to page" : ""}`;
+  const inside = anchorIndex !== undefined && anchorIndex >= offset && anchorIndex < next;
+  const listed = `Summary #${params.id} → ${messages.length} original messages (showing ${parts.length} from ${offset})${inside ? ` anchored at ${params.anchor}` : ""}${hasMore ? ", use offset to page" : ""}${inside && offset > 0 ? `; offset counts from the first message, so a smaller one goes back, and without anchor 0 is the start` : ""}`;
   return {
     ok: true,
     text: `${listed}\n\n${parts.join("\n\n")}`,

@@ -374,6 +374,10 @@ test("expandView: a listing has a limit for all its messages together", () => {
   assert.equal(seen.length, 10);
   assert.deepEqual(listedIds(list({ anchor: "e07" })), ["e06", "e07", "e08"], "around the anchor");
   assert.deepEqual(listedIds(list({ totalChars: 10 })), ["e00"], "never an empty page");
+  // Going back from the anchor reaches the messages before it.
+  const back = list({ anchor: "e07", offset: 3 });
+  assert.equal(listedIds(back)[0], "e03");
+  assert.match(list({ anchor: "e07" }).text, /offset counts from the first message/);
   // A page that a caller goes on to need not hold the anchor, and never says so.
   const page = list({ offset: 2, limit: 3, anchor: "e08", totalChars: 30_000 });
   assert.deepEqual(listedIds(page), ["e02", "e03", "e04"]);
