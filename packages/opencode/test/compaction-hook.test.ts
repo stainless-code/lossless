@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
 import { LcmStore, cutIndexFor, ingestEntries, normalizeRole } from "lossless-core";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 
 import type { SessionCompactionEvent, SessionMessageInfo } from "../src/host.ts";
 import { storedEntries } from "../src/map.ts";
@@ -376,6 +376,24 @@ describe("compaction checkpoint", () => {
     } finally {
       await seeded.cleanup();
     }
+  });
+
+  it("leaves the compaction to the host when the plugin is reloaded in the middle of it", async () => {
+    const seeded = await setup("uncovered");
+    let answer = (): void => undefined;
+    let isAsked = false;
+    seeded.host.ctx.generate!.text = () => {
+      isAsked = true;
+      return new Promise((resolve) => (answer = () => resolve({ text: "too late" })));
+    };
+    const request = event(transcript());
+    const done = Promise.resolve(seeded.host.sessionHooks.compaction?.(request));
+    await vi.waitFor(() => expect(isAsked).toBe(true));
+    await seeded.cleanup();
+    answer();
+    await expect(done).resolves.toBeUndefined();
+    expect(request.result).toBeUndefined();
+    expect(lastMetric(seeded.dir)).toMatchObject({ action: "skip", reason: "store-closed" });
   });
 
   it("passes the per-call budget into a blocking pass", async () => {
