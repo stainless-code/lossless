@@ -26,14 +26,14 @@
     },
     "packages/core": {
       "name": "lossless-core",
-      "version": "0.2.2",
+      "version": "0.3.0",
       "dependencies": {
         "typebox": ">=1.4.3 <2",
       },
     },
     "packages/opencode": {
       "name": "opencode-lossless",
-      "version": "0.1.8",
+      "version": "0.1.9",
       "devDependencies": {
         "@opencode/ai": "2.6.7",
         "@opencode/plugin": "2.6.7",
@@ -42,7 +42,7 @@
     },
     "packages/pi": {
       "name": "pi-lossless",
-      "version": "0.1.10",
+      "version": "0.1.11",
       "devDependencies": {
         "@earendil-works/pi-agent-core": "1.12.0",
         "@earendil-works/pi-ai": "1.12.0",
