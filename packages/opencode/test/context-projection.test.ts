@@ -293,7 +293,7 @@ function last(dir: string): MetricRow | undefined {
 
 describe("context projection", () => {
   it("leaves a request below the swap point untouched", async () => {
-    const seeded = await setup({ cover: 2, pair: BELOW });
+    const seeded = await setup({ pair: BELOW });
     try {
       const messages = outgoing();
       const event = contextEvent(messages);

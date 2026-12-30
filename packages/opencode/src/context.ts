@@ -79,6 +79,12 @@ interface SessionState {
    * checkpoint is adopted once and a later recut of its projection survives. */
   checkpoint: string;
   failedBoundaries: Map<string, FailedBoundary>;
+  /** What the last request sent, and what the newest answer was sent: the summary
+   * and the tail, or the full history. Another process may have sent it, and then
+   * nothing here knows. */
+  sent: "projection" | "history" | "unknown";
+  answered: "projection" | "history" | "unknown";
+  answerID: string | undefined;
   /** The one pass this session may run at a time. A second kick is dropped. */
   passInFlight: Promise<void> | null;
 }
@@ -135,6 +141,9 @@ export function createContextProjector(deps: ProjectorDeps): Projector {
         clampNotified: false,
         checkpoint: "",
         failedBoundaries: new Map(),
+        sent: "unknown",
+        answered: "unknown",
+        answerID: undefined,
         passInFlight: null,
       };
       states.set(sessionID, state);
@@ -171,6 +180,7 @@ export function createContextProjector(deps: ProjectorDeps): Projector {
     // Splice, not assign: `messages` is the host's live draft, and replacing
     // the whole array would leave the request holding the old one.
     event.messages.splice(0, event.messages.length, syntheticMessage(text), ...tail);
+    state.sent = "projection";
     return true;
   }
 
@@ -233,13 +243,21 @@ export function createContextProjector(deps: ProjectorDeps): Projector {
     const stored = await deps.ctx.session.context({ sessionID });
     const mapped = storedEntries(sessionID, stored);
     if (mapped.entries.length === 0) return;
-    const estimated = mapped.tokens === undefined;
-
     const state = stateFor(sessionID);
+    // A retry finds the same newest answer, whose count is still about its own request.
+    if (mapped.answerID !== state.answerID) {
+      state.answerID = mapped.answerID;
+      state.answered = state.sent;
+    }
+    state.sent = "history";
+    const shortened =
+      state.answered === "projection" ||
+      (state.answered === "unknown" && deps.sidecars.for(sessionID).stats().summaries > 0);
+    const promptChars = shortened ? promptCharsOf(event) : null;
     const contextWindow = await deps.windowOf(event.model);
     const round3 = (value: number): number => Math.round(value * 1000) / 1000;
     const key = modelKey(event.model);
-    let tokens = requestTokens(mapped, state, key, contextWindow);
+    let { tokens, estimated } = requestTokens(mapped, state, key, contextWindow, promptChars);
     let occupancy = tokens / contextWindow;
 
     // A host checkpoint changes the outgoing request without adding an entry
@@ -292,7 +310,7 @@ export function createContextProjector(deps: ProjectorDeps): Projector {
           mapped,
           redact,
         );
-        tokens = requestTokens(mapped, state, key, contextWindow);
+        ({ tokens, estimated } = requestTokens(mapped, state, key, contextWindow, promptChars));
         occupancy = tokens / contextWindow;
       }
     } else {
@@ -326,7 +344,7 @@ export function createContextProjector(deps: ProjectorDeps): Projector {
         getCtxEntries: () => mapped.entries,
         occupancy,
         tokens,
-        ...(mapped.tokens === undefined ? { tokensEstimated: true as const } : {}),
+        ...(estimated ? { tokensEstimated: true as const } : {}),
         contextWindow,
         thresholdWindow: contextWindow,
         modelKey: key,
@@ -454,19 +472,37 @@ function standingPin(state: SessionState, key: string, contextWindow: number): C
     : null;
 }
 
+/** The system prompt and the tools, which a count holds and the history does not.
+ * A system part can repeat its text in its metadata, so only the text counts. */
+function promptCharsOf(event: SessionContextEvent): number {
+  const system = event.system.map((part) =>
+    isRecord(part) && typeof part.text === "string" ? part.text : "",
+  );
+  return system.join("").length + JSON.stringify(event.tools).length;
+}
+
 /** What the next request holds: the host's count when the newest answer carries
  * one, else an estimate of what will be sent. With a pin standing that is the
- * summary and the tail, and the raw history it replaced would read as full. */
+ * summary and the tail, and the raw history it replaced would read as full.
+ *
+ * Without a pin the full history goes out, and a count of a shortened request is
+ * too low for it: after a restart, or when a new model dropped the pin. */
 function requestTokens(
   mapped: StoredEntries,
   state: SessionState,
   key: string,
   contextWindow: number,
-): number {
-  if (mapped.tokens !== undefined) return mapped.tokens;
+  /** Set when the count can be about a shortened request. */
+  promptChars: number | null,
+): { tokens: number; estimated: boolean } {
   const pin = standingPin(state, key, contextWindow);
   const projected = pin && projectionChars(pin, mapped.raw);
-  return tokensFromChars(projected ?? contextChars(mapped.raw));
+  const chars = projected ?? contextChars(mapped.raw);
+  const count = mapped.tokens;
+  if (count === undefined) return { tokens: tokensFromChars(chars), estimated: true };
+  if (projected !== null || promptChars === null) return { tokens: count, estimated: false };
+  const full = tokensFromChars(chars + promptChars);
+  return count < full ? { tokens: full, estimated: true } : { tokens: count, estimated: false };
 }
 
 /** Group the outgoing draft so each stored entry owns one head plus the tool
