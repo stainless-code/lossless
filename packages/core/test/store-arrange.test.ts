@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 
 import { test } from "vite-plus/test";
 
@@ -97,6 +98,42 @@ test("arrange: rows stay where they are while a pass is running", () => {
   store.arrange(["a", "b"]);
   assert.deepEqual(order(store), ["a", "b"]);
   store.close();
+});
+
+test("arrange: a pass taken for a dead one stores nothing after the rows have moved", () => {
+  const path = join(mkdtempSync(join(tmpdir(), "lcm-arrange-")), "store.db");
+  const store = new LcmStore(path);
+  const other = new LcmStore(path);
+  const add = (ids: string[]) =>
+    ingestEntries(
+      store,
+      ids.map((entryId) => ({ entryId, role: "user", text: entryId, timestamp: 1 })),
+    );
+  add(["m1", "m2", "m3"]);
+  const { token } = store.openRun();
+  const view = store.forRun(token);
+  const leafOver = (entryId: string) =>
+    view.insertSummary({
+      kind: "leaf",
+      text: `about ${entryId}`,
+      tokens: 1,
+      depth: 0,
+      firstEntryId: entryId,
+      lastEntryId: entryId,
+      messageIds: view.uncoveredMessagesInSpan(entryId, entryId).map((m) => m.id),
+    });
+  leafOver("m1");
+  // As after a night in standby, with the call still open.
+  const raw = new DatabaseSync(path);
+  raw.exec("UPDATE runs SET started_at = started_at - 7 * 3600000");
+  raw.close();
+  add(["m0"]);
+  assert.equal(other.arrange(["m0", "m1", "m2", "m3"])!.moved, 4);
+  assert.throws(() => leafOver("m2"), /taken for a dead one/);
+  assert.deepEqual(store.commitRun(token), { committed: 0, dropped: 0 });
+  assert.deepEqual(other.allSummaries(), []);
+  store.close();
+  other.close();
 });
 
 /** Two handles of one file, and what the other does between the look at the order

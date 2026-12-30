@@ -1,5 +1,4 @@
 import {
-  appendFileSync,
   chmodSync,
   existsSync,
   readFileSync,
@@ -26,6 +25,7 @@ import {
   retentionPlan,
   storeFate,
   UnreadablePlace,
+  type DbFootprint,
   type RetentionPlan,
 } from "lossless-core";
 import { effectiveThresholds, mergeZone, type CommitState } from "lossless-core";
@@ -83,6 +83,9 @@ export const LCM_SUBCOMMANDS = [
 ] as const;
 
 type SaveFlag = { kind: "path"; path: string } | { kind: "absent" } | { kind: "missing-path" };
+
+const gcLines = (stores: ReadonlyArray<DbFootprint & { why: string }>): string =>
+  stores.map((s) => `  ${s.name}: ${(s.sizeBytes / 1024).toFixed(0)} KB, ${s.why}`).join("\n");
 
 function parseSaveFlag(flags: readonly string[]): SaveFlag {
   for (let i = 0; i < flags.length; i++) {
@@ -400,19 +403,16 @@ export function registerLcmCommand(
         }
         const candidates = plan.removable;
         const kept =
-          plan.kept.size === 0
+          plan.kept.length === 0
             ? ""
-            : `\nKept, because it is not certain that the session is gone:\n${[...plan.kept].map(([why, count]) => `  ${count} ${count === 1 ? "store" : "stores"}: ${why}`).join("\n")}`;
+            : `\nKept, because it is not certain that the session is gone:\n${gcLines(plan.kept)}`;
         if (candidates.length === 0) {
           ctx.ui.notify(`LCM gc: nothing to remove.${kept}`, "info");
           return;
         }
-        const summary = candidates
-          .map((c) => `  ${c.name}: ${(c.sizeBytes / 1024).toFixed(0)} KB, ${c.why}`)
-          .join("\n");
         if (!apply) {
           ctx.ui.notify(
-            `LCM gc dry-run: ${candidates.length} removable DB(s):\n${summary}${kept}\nRun \`/lcm gc --apply\` to export-then-delete (backups are never touched).`,
+            `LCM gc dry-run: ${candidates.length} removable DB(s):\n${gcLines(candidates)}${kept}\nRun \`/lcm gc --apply\` to export-then-delete (backups are never touched).`,
             "info",
           );
           return;
@@ -420,12 +420,12 @@ export function registerLcmCommand(
         // Beside the stores it protects, like `/lcm backup`, and never in the
         // directory Pi happened to be started from: this file holds stored bytes,
         // secrets included, and a project directory is where those get committed.
-        const exportTarget = join(
+        // One file for each, because `/lcm import` reads one store from a file.
+        const exportBase = join(
           lcmHomePath("lcm"),
-          `lcm-export-gc-${new Date().toISOString().replace(/[:.]/g, "-")}.jsonl`,
+          `lcm-export-gc-${new Date().toISOString().replace(/[:.]/g, "-")}`,
         );
         let removed = 0;
-        let exportStarted = false;
         for (const c of candidates) {
           try {
             // A session can come back while the others are exported.
@@ -434,13 +434,8 @@ export function registerLcmCommand(
             const candidateStore = new LcmStore(c.path);
             const part = exportTranscript(candidateStore).toJSONL();
             candidateStore.close();
-            if (part.length > 0) {
-              if (!exportStarted) {
-                if (!existsSync(exportTarget)) writeFileSync(exportTarget, "", "utf8");
-                exportStarted = true;
-              }
-              appendFileSync(exportTarget, `${part}\n`, "utf8");
-            }
+            const exportTarget = `${exportBase}-${basename(c.name, ".db")}.jsonl`;
+            writeFileSync(exportTarget, `${part}\n`, { mode: 0o600, flag: "wx" });
             unlinkSync(c.path);
             for (const rest of ["-wal", "-shm"]) rmSync(`${c.path}${rest}`, { force: true });
             removed++;
@@ -462,12 +457,12 @@ export function registerLcmCommand(
             });
           }
         }
-        if (!exportStarted && !existsSync(exportTarget)) writeFileSync(exportTarget, "", "utf8");
-        try {
-          chmodSync(exportTarget, 0o600);
-        } catch {}
+        const exported =
+          removed === 0
+            ? ""
+            : `\nEach one is exported to ${exportBase}-<store>.jsonl. \`/lcm import <file>\` in a new session brings back its messages and summaries, but not the longer texts behind the summaries, their file lists, the marks on removed messages, the token ratio and the session it belonged to.`;
         ctx.ui.notify(
-          `LCM gc: removed ${removed} of ${candidates.length} DB(s); transcripts exported to ${exportTarget}.`,
+          `LCM gc: removed ${removed} of ${candidates.length} DB(s).${exported}`,
           "info",
         );
         return;

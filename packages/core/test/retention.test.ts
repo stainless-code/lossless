@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import {
   chmodSync,
+  existsSync,
   mkdirSync,
   mkdtempSync,
   renameSync,
@@ -23,7 +24,7 @@ import {
   SCRATCH_MAX_AGE_MS,
   UnreadablePlace,
 } from "../src/retention.ts";
-import { LcmStore } from "../src/store.ts";
+import { folderIdentity, LcmStore } from "../src/store.ts";
 
 const NOW = 1_800_000_000_000;
 
@@ -32,6 +33,7 @@ interface Place {
   stores: string;
   /** A session file in `folder`, and the store that an open session writes for it. */
   session: (folder: string, name: string) => { file: string; store: string };
+  /** The kept stores as counts by reason. */
   plan: (liveDbPath?: string) => { removable: string[]; kept: Array<[string, number]> };
 }
 
@@ -60,7 +62,9 @@ function place(): Place {
     },
     plan: (liveDbPath) => {
       const { removable, kept } = retentionPlan({ dirs: [stores], liveDbPath, now: NOW });
-      return { removable: removable.map((c) => c.name), kept: [...kept] };
+      const counts = new Map<string, number>();
+      for (const { why } of kept) counts.set(why, (counts.get(why) ?? 0) + 1);
+      return { removable: removable.map((c) => c.name), kept: [...counts] };
     },
   };
 }
@@ -98,6 +102,32 @@ test("retention: a folder that is missing or another one keeps its stores", () =
   rmSync(join(disk, "one.jsonl"));
   symlinkSync(join(root, "not-mounted", "one.jsonl"), join(disk, "one.jsonl"));
   assert.deepEqual(plan(), { removable: [], kept: [] });
+  rmSync(root, { recursive: true });
+});
+
+test("retention: the store of a session in the top folder of a disk is kept", () => {
+  const { root, stores, plan } = place();
+  const file = "/lcm-no-such-session.jsonl";
+  const path = join(stores, `${hashSessionPath(file)}.db`);
+  const store = new LcmStore(path);
+  store.recordSessionFile(file);
+  store.close();
+  age(path, 2 * RECENT_USE_MS);
+  const why = "another disk could be at /, nothing tells them apart";
+  assert.deepEqual(plan(), { removable: [], kept: [[why, 1]] });
+  const { kept } = retentionPlan({ dirs: [stores], liveDbPath: undefined, now: NOW });
+  assert.equal(kept[0]?.name, basename(path), "the plan names the store");
+  rmSync(root, { recursive: true });
+});
+
+test("retention: two folders with one number are told apart by their birth", () => {
+  const root = mkdtempSync(join(tmpdir(), "lcm-retention-"));
+  const first = folderIdentity(root);
+  assert.match(String(first), /^\d+:[1-9]\d*$/);
+  assert.equal(folderIdentity(root), first);
+  assert.equal(folderIdentity(join(root, "missing")), undefined);
+  // The top folder of a disk that is mounted there.
+  if (existsSync("/dev/shm")) assert.equal(folderIdentity("/dev/shm"), undefined);
   rmSync(root, { recursive: true });
 });
 
