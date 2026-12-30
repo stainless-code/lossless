@@ -124,6 +124,7 @@ export async function setupOpencodeLossless(
     sidecars,
     storage: ctx.storage,
     channel: ctx.app?.channel,
+    warn: (text) => console.warn(text),
   });
   /** The sidecar of a session that this host is working on. */
   const sidecarOf = (sessionID: string): LcmStore => {

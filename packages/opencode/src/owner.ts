@@ -8,7 +8,7 @@ import { realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 
-import { closeUnused, LcmStore } from "lossless-core";
+import { closeUnused, errorText, LcmStore } from "lossless-core";
 
 import type { StorageDomain } from "./host.ts";
 import type { Sidecars } from "./sidecars.ts";
@@ -49,8 +49,11 @@ export function createOwnership(deps: {
   sidecars: Sidecars;
   storage: StorageDomain | undefined;
   channel: string | undefined;
+  /** Told once why sidecars get no mark. */
+  warn?: (text: string) => void;
 }): Ownership {
   const { sidecars, storage } = deps;
+  let hasWarned = false;
   const claimed = new Set<string>();
   const keyOf = (sessionID: string): string => `sidecar:${sessionID}`;
   const markOf = async (sessionID: string): Promise<string | undefined> => {
@@ -68,9 +71,15 @@ export function createOwnership(deps: {
         if ((await storage.get(key)) === undefined) await storage.set(key, randomUUID());
         const mark = await markOf(sessionID);
         if (mark !== undefined) sidecars.peek(sessionID)?.addOwner(mark);
-      } catch {
+      } catch (error) {
         // Without a mark the sidecar stays. The next event tries again.
         claimed.delete(sessionID);
+        if (!hasWarned) {
+          hasWarned = true;
+          deps.warn?.(
+            `LCM: sidecars cannot be marked, so /lossless-gc will keep them: ${errorText(error)}`,
+          );
+        }
       }
     },
     async owns(sessionID) {
