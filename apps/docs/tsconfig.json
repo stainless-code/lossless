@@ -15,6 +15,7 @@
     "content/**/meta.ts",
     "env.d.ts",
     "navigation.ts",
+    "playwright.config.ts",
     "product.ts",
     "pages/**/*.ts",
     "scripts/**/*.ts",
