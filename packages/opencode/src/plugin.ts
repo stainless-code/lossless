@@ -45,7 +45,7 @@ import { DEFAULT_READER_TIMEOUT_MS, createReader } from "./reader.ts";
 import { Sidecars } from "./sidecars.ts";
 import { SUMMARIZER_HEAL_TOKENS, summarizerConfig } from "./summarizer.ts";
 import { registerExpandQueryTool, registerRecallTools } from "./tools.ts";
-import { markUndone, restoreListed, type StagedUndo, stagedUndo } from "./undone.ts";
+import { markUndone, restoreListed, stageListed, stageUndo, unstageUndo } from "./undone.ts";
 
 export const PLUGIN_ID = "opencode-lossless";
 
@@ -151,8 +151,8 @@ export async function setupOpencodeLossless(
     timeoutMs: options.readerTimeoutMs,
   });
   const restored = new Set<string>();
-  /** What a session had at the moment somebody asked for an undo in it. */
-  const stagedUndos = new Map<string, Promise<StagedUndo | undefined>>();
+  /** Looking up what an undo covers, for the sessions where somebody asked for one. */
+  const staging = new Map<string, Promise<void>>();
   const followUndo = async (
     sessionID: string,
     change: (store: LcmStore, history: readonly SessionMessageInfo[]) => Record<string, number>,
@@ -168,17 +168,12 @@ export async function setupOpencodeLossless(
       return false;
     }
   };
-  const lookAtStaged = async (
-    sessionID: string,
-    from: unknown,
-  ): Promise<StagedUndo | undefined> => {
-    // The rows of this moment, before anything else is awaited.
-    const { rows } = stagedUndo(sidecarOf(sessionID), [], from);
+  const lookAtStaged = async (sessionID: string, from: string): Promise<void> => {
     try {
       const history = await ctx.session.context({ sessionID });
-      return { ...stagedUndo(sidecarOf(sessionID), history, from), rows };
-    } catch {
-      return { rows };
+      stageListed(sidecarOf(sessionID), history, from);
+    } catch (error) {
+      failMirror(sessionID, error);
     }
   };
   const revertEvent = (
@@ -188,18 +183,22 @@ export async function setupOpencodeLossless(
   ): void => {
     // After a restart nothing has opened the sidecar yet. A session without one gets none.
     if (!existsSync(sidecars.pathFor(sessionID))) return;
-    const staged = stagedUndos.get(sessionID);
-    stagedUndos.delete(sessionID);
-    if (type === "session.revert.staged") {
-      stagedUndos.set(sessionID, lookAtStaged(sessionID, data.revert?.messageID));
-    } else if (type === "session.revert.committed" && typeof data.to === "string") {
+    const looked = staging.get(sessionID);
+    staging.delete(sessionID);
+    if (type === "session.revert.committed" && typeof data.to === "string") {
       const from = data.to;
-      void Promise.resolve(staged).then((then) =>
+      void Promise.resolve(looked).then(() =>
         followUndo(sessionID, (store, history) => {
           restored.delete(sessionID);
-          return { removed: markUndone(store, sessionID, history, from, then) };
+          return { removed: markUndone(store, sessionID, history, from) };
         }),
       );
+    } else if (type === "session.revert.cleared") unstageUndo(sidecarOf(sessionID));
+    else if (type === "session.revert.staged") {
+      const from = data.revert?.messageID;
+      if (typeof from !== "string") return;
+      stageUndo(sidecarOf(sessionID), from);
+      staging.set(sessionID, lookAtStaged(sessionID, from));
     }
   };
   /** Once for each prompt, before its first request. */

@@ -413,6 +413,10 @@ CREATE TABLE IF NOT EXISTS session_file (
 CREATE TABLE IF NOT EXISTS owner (
   mark TEXT PRIMARY KEY NOT NULL
 );
+CREATE TABLE IF NOT EXISTS notes (
+  key   TEXT PRIMARY KEY NOT NULL,
+  value TEXT NOT NULL
+);
 CREATE VIRTUAL TABLE IF NOT EXISTS messages_fts USING fts5(
   text, entry_id UNINDEXED, content='messages', content_rowid='id'
 );
@@ -1159,6 +1163,19 @@ export class LcmStore {
     if (!tableColumns(this.db, "owner").has("mark")) return [];
     const rows = this.db.prepare("SELECT mark FROM owner").all() as Array<{ mark: string }>;
     return rows.map((row) => row.mark);
+  }
+
+  /** What an adapter has to know about its session after a restart, too. */
+  note(key: string): string | undefined {
+    const row = this.db.prepare("SELECT value FROM notes WHERE key = ?").get(key) as
+      | { value: string }
+      | undefined;
+    return row?.value;
+  }
+
+  setNote(key: string, value: string | null): void {
+    if (value === null) this.db.prepare("DELETE FROM notes WHERE key = ?").run(key);
+    else this.db.prepare("INSERT OR REPLACE INTO notes (key, value) VALUES (?, ?)").run(key, value);
   }
 
   hasEntry(entryId: string): boolean {
