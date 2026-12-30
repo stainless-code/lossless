@@ -1,0 +1,24 @@
+/* The colour of the product. `--sc-mark` is the one of the logo. Text takes a darker or
+   lighter step of it, for 4.5:1. The rest of the theme is the same for every tool. */
+:root {
+  --sc-mark: #7a57f2;
+  --blume-accent: #5a35d2;
+  --blume-accent-foreground: #ffffff;
+  /* The button that goes on, also in the dark: white on it has more than 4.5:1. */
+  --sc-main: linear-gradient(180deg, #6a45e4, #5a35d2);
+  --sc-main-edge: #38208a;
+  /* On the dark screens that both themes have. */
+  --sc-on-screen: #b6a1ff;
+}
+
+:root[data-theme="dark"] {
+  --sc-mark: #b6a1ff;
+  --blume-accent: #b6a1ff;
+  --blume-accent-foreground: #111110;
+}
+
+/* The row that chooses has two names here. */
+framework-picker fieldset {
+  grid-template-columns: repeat(2, 1fr) !important;
+  max-width: 20rem;
+}

@@ -1,23 +1,16 @@
 import { defineComponents } from "blume";
 
+import Footer from "./components/blume/Footer.astro";
+import Header from "./components/blume/Header.astro";
+import MobileMenu from "./components/blume/MobileMenu.astro";
+import Pagination from "./components/blume/Pagination.astro";
+import Frameworks from "./components/docs/Frameworks.astro";
+import ThemePicture from "./components/ThemePicture.astro";
+
 export default defineComponents({
-  layout: {
-    // Docs pages have no site footer; the landing page slots its own through
-    // PageLayout, and the 404 page keeps the default footer. String paths, so
-    // the `.astro` files stay out of this TypeScript project: Vite+'s type
-    // program has no `*.astro` module declaration and Blume resolves a path
-    // against the project root the same way.
-    Header: "./components/blume/Header.astro",
-    Footer: "./components/blume/EmptyFooter.astro",
-    Pagination: "./components/blume/Pagination.astro",
-    Sidebar: "./components/blume/Sidebar.astro",
-  },
+  layout: { Footer, Header, MobileNav: MobileMenu, Pagination },
   mdx: {
-    FaqSection: "./components/seo/FaqSection.astro",
-    HarnessCards: "./components/mdx/HarnessCards.astro",
-    DagFigure: "./components/visuals/DagFigure.astro",
-    EscalationLadder: "./components/visuals/EscalationLadder.astro",
-    RecallFlow: "./components/visuals/RecallFlow.astro",
-    WindowFigure: "./components/visuals/WindowFigure.astro",
+    Frameworks,
+    ThemePicture,
   },
 });
