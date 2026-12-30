@@ -13,6 +13,7 @@ import { homedir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 
 import {
+  errorText,
   LcmStore,
   makeRedactConfigAdapter,
   SCHEMA_VERSION,
@@ -453,7 +454,7 @@ export function migrateCommand(deps: LifecycleDeps): CommandDefinition {
             kind: "migrate",
             action: "failed",
             session: ref.id,
-            error: error instanceof Error ? error.message.slice(0, 300) : String(error),
+            error: errorText(error),
           });
         }
       }
@@ -672,7 +673,7 @@ export function gcCommand(deps: LifecycleDeps): CommandDefinition {
               kind: "gc",
               action: "failed",
               session: ref.id,
-              error: error instanceof Error ? error.message.slice(0, 300) : String(error),
+              error: errorText(error),
             });
           }
         }
@@ -771,7 +772,7 @@ export function gcCommand(deps: LifecycleDeps): CommandDefinition {
             kind: "gc",
             action: "failed",
             session: ref.id,
-            error: error instanceof Error ? error.message.slice(0, 300) : String(error),
+            error: errorText(error),
           });
         }
       }

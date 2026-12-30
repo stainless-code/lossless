@@ -9,6 +9,7 @@ import {
   historyManifest,
   type ViewResult,
 } from "./recall-view.ts";
+import { errorText } from "./redact.ts";
 import type { LcmStore } from "./store.ts";
 
 export const RETRIEVAL_STEPS = 6;
@@ -149,7 +150,7 @@ async function retrieve(
     } catch (error) {
       return {
         kind: "failed",
-        reason: message(error),
+        reason: errorText(error, 300, request.redact),
         steps,
         retrievedTokens: tokens(retrievedChars),
         usage,
@@ -380,8 +381,4 @@ function addUsage(a: Usage | undefined, b: Usage | undefined): Usage | undefined
       total: a.cost.total + b.cost.total,
     },
   };
-}
-
-function message(error: unknown): string {
-  return error instanceof Error ? error.message.slice(0, 300) : String(error).slice(0, 300);
 }

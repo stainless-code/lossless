@@ -5,41 +5,83 @@ const REDACTED = "[REDACTED]";
  * underscore does not hide a key either. */
 const START = String.raw`(?:(?<![A-Za-z0-9])|(?<=\\[nrtbfv]|\\u[0-9A-Fa-f]{4}|%[0-9A-Fa-f]{2}|\[[0-9;]{1,9}m))`;
 
-/** Every length has an upper end. The regex engine keeps a note per repeat and
- * throws when one run of several megabytes fills its memory. */
-const PROVIDER_KEYS: readonly string[] = [
+/** The rest of a key: up to the end of a word where there is one, so that a dash
+ * does not take the beginning of the next key along. Every length has an upper
+ * end: the engine keeps a note per repeat and throws when one run of several
+ * megabytes fills its memory. */
+function run(characters: string, atLeast: number): string {
+  const all = `${characters}{${atLeast},4096}`;
+  return `(?:${all}\\b|${all})`;
+}
+
+/** A key with a fixed beginning, as beginning and rest, or a pattern of its own. */
+type KeyShape = readonly [beginning: string, rest: string] | RegExp;
+
+/** What version 0.1.6 knew, in its order. */
+const KNOWN: readonly KeyShape[] = [
   // OpenAI, Anthropic, OpenRouter
-  String.raw`sk-[A-Za-z0-9_-]{16,4096}`,
+  ["sk-", run("[A-Za-z0-9_-]", 16)],
   // GitHub
-  String.raw`gh[pousr]_[A-Za-z0-9]{20,4096}`,
-  String.raw`github_pat_[A-Za-z0-9_]{20,4096}`,
-  // AWS. `ASIA` starts words too, so a temporary key has to hold a digit.
-  String.raw`AKIA[0-9A-Z]{16}(?![0-9A-Z])`,
-  String.raw`ASIA(?=[A-Z]{0,15}[0-9])[0-9A-Z]{16}(?![0-9A-Z])`,
+  ["gh[pousr]_", run("[A-Za-z0-9]", 20)],
+  ["github_pat_", run("[A-Za-z0-9_]", 20)],
+  // AWS
+  ["AKIA", "[0-9A-Z]{16}(?![0-9A-Z])"],
   // Slack
-  String.raw`xox[abprs]-[A-Za-z0-9-]{10,4096}`,
-  // Google: API keys, OAuth access and refresh tokens
-  String.raw`AIza[0-9A-Za-z_-]{30,4096}`,
-  String.raw`ya29\.[A-Za-z0-9._-]{20,4096}\b`,
-  String.raw`1\/\/0[A-Za-z0-9_-]{20,4096}`,
+  ["xox[abprs]-", run("[A-Za-z0-9-]", 10)],
+  // Google API keys
+  ["AIza", run("[0-9A-Za-z_-]", 30)],
+  /Bearer\s+[A-Za-z0-9._~+/=-]{16,65536}/gi,
   // npm
-  String.raw`npm_[A-Za-z0-9]{20,4096}`,
-  // Stripe secret and restricted keys, webhook secrets. A `pk_` key is public.
-  String.raw`[sr]k_(?:org_)?(?:live|test)_[A-Za-z0-9]{10,4096}`,
-  String.raw`whsec_[A-Za-z0-9+/]{16,4096}`,
-  // GitLab
-  String.raw`gl(?:pat|dt|rt|cbt|ptt|ft|soat|imt|agent|oas|ffct)-[A-Za-z0-9_-]{16,4096}(?:\.[A-Za-z0-9_-]{1,64}){0,4}`,
+  ["npm_", run("[A-Za-z0-9]", 20)],
+  // Google OAuth access and refresh tokens
+  [String.raw`ya29\.`, String.raw`[A-Za-z0-9._-]{20,4096}\b`],
+  ["1//0", run("[A-Za-z0-9_-]", 20)],
 ];
-/** The first letters come before the look behind them, which is the slow part. */
-const PROVIDER_KEY = new RegExp(`(?=[sgrAxywn1])${START}(?:${PROVIDER_KEYS.join("|")})`, "g");
 
-const BEARER = /Bearer\s+[A-Za-z0-9._~+/=-]{16,65536}/gi;
+const ADDED: readonly KeyShape[] = [
+  // `ASIA` starts words too, so a temporary key of AWS has to hold a digit.
+  ["ASIA", "(?=[A-Z]{0,15}[0-9])[0-9A-Z]{16}(?![0-9A-Z])"],
+  // Stripe secret and restricted keys, webhook secrets. A `pk_` key is public.
+  ["[sr]k_(?:org_)?(?:live|test)_", run("[A-Za-z0-9]", 10)],
+  ["whsec_", run("[A-Za-z0-9+/]", 16)],
+  // GitLab
+  [
+    "gl(?:pat|dt|rt|cbt|ptt|ft|soat|imt|agent|oas|ffct)-",
+    String.raw`[A-Za-z0-9_-]{16,4096}(?:\.[A-Za-z0-9_-]{1,64}){0,4}`,
+  ],
+];
 
-/** Three base64url parts, the first of them a JSON object. The match takes whole
- * parts, so that a long line of `eyJ-` is read once and not once per `eyJ`. */
-const THREE_PARTS =
-  /(?<![A-Za-z0-9_-])[A-Za-z0-9_-]{11,65536}\.[A-Za-z0-9_-]{8,65536}\.[A-Za-z0-9_-]{8,65536}/g;
-const JWT_HEAD = new RegExp(`${START}eyJ[A-Za-z0-9_-]{8}`);
+/** Three base64url parts, the first of them a JSON object. Without the last two,
+ * the first is matched all the same and stays: so a long line of `eyJ-` is read
+ * once and not once per `eyJ`. */
+const JWT: KeyShape = [
+  "eyJ",
+  String.raw`[A-Za-z0-9_-]{8,65536}(\.[A-Za-z0-9_-]{8,65536}\.[A-Za-z0-9_-]{8,65536})?`,
+];
+
+/** First at the word boundary that 0.1.6 used, then at every place where a key can
+ * begin. The beginning stands before the look behind it, because the engine finds
+ * plain letters fast. */
+function atWord(shape: KeyShape): RegExp {
+  if (shape instanceof RegExp) return shape;
+  const [beginning, rest] = shape;
+  return new RegExp(String.raw`\b${beginning}${rest}`, "g");
+}
+
+function anywhere(shape: KeyShape): RegExp {
+  if (shape instanceof RegExp) return shape;
+  const [beginning, rest] = shape;
+  return new RegExp(`${beginning}(?<=${START}${beginning})${rest}`, "g");
+}
+
+const KNOWN_AT_WORD = KNOWN.map(atWord);
+const JWT_AT_WORD = atWord(JWT);
+const KEYS_ANYWHERE = [...KNOWN, ...ADDED].map(anywhere);
+const JWT_ANYWHERE = anywhere(JWT);
+
+function maskJwt(match: string, rest: string | undefined): string {
+  return rest === undefined ? match : REDACTED;
+}
 
 /** The name of an assignment that holds a secret, as one whole word. A pattern
  * that looks for `key` anywhere reads a long word once per `key` in it. */
@@ -63,14 +105,6 @@ const BARE_ASSIGNMENT = new RegExp(
  * belongs to it, unless the next assignment of a list follows. */
 const ENV_ASSIGNMENT =
   /(?<![A-Za-z0-9_-])((?=[A-Z0-9_]*?(?:KEY|TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIAL))[A-Z0-9_]+=)((?:[A-Za-z0-9_+/\-@#$%^&*!~]|,(?![A-Za-z0-9_.-]*=)){8,65536})/g;
-
-/** Looks at a few characters before the match too: they say whether an `n` in
- * front of the token is an escaped line break. */
-function maskJwt(match: string, at: number, text: string): string {
-  const from = Math.max(0, at - 12);
-  const head = JWT_HEAD.exec(text.slice(from, at + match.indexOf(".")));
-  return head ? `${match.slice(0, from + head.index - at)}${REDACTED}` : match;
-}
 
 /** `scheme://name:password@host`. The name can be empty, as in Redis addresses.
  * The password goes up to the last `@` before the path, the query or the
@@ -116,9 +150,9 @@ const PEM_END = /-----END [A-Z0-9 ]{0,40}PRIVATE KEY(?: BLOCK)?-----/g;
 const PEM_REST =
   /(?:\s|\\[nr])*(?:(?:Proc-Type|DEK-Info|Version|Comment): [^\n\\]{0,200}(?:\\r)?(?:\n|\\n))*(?:(?:\\[nr]|[^A-Za-z0-9+/=]|\d{1,6}(?![A-Za-z0-9+/=])){0,24}[A-Za-z0-9+/=]{24,65536}){1,2000}(?:(?:\\[nr]|[^A-Za-z0-9+/=]){1,8}[A-Za-z0-9+/=]{1,23}(?=\s*(?:$|…)))?/y;
 
-/** Mask private keys, end line or not. Both markers are walked once, so a text
- * full of begin lines costs its length. */
-function maskPrivateKeys(text: string): string {
+/** Mask private keys that have an end line, or those that have none. Both markers
+ * are walked once, so a text full of begin lines costs its length. */
+function maskPrivateKeys(text: string, which: "whole" | "cut off"): string {
   if (!text.includes("-----BEGIN ")) return text;
   let out = "";
   let from = 0;
@@ -131,6 +165,7 @@ function maskPrivateKeys(text: string): string {
       end = PEM_END.exec(text);
     }
     PEM_REST.lastIndex = body;
+    if ((which === "whole") !== Boolean(end)) continue;
     const to = end ? end.index + end[0].length : body + (PEM_REST.exec(text)?.[0].length ?? 0);
     if (to === body) continue;
     out += text.slice(from, begin.index) + REDACTED;
@@ -147,20 +182,32 @@ export function makeRedact(getConfig: () => { redactSecrets?: boolean }): (text:
     getConfig().redactSecrets === false ? text : redactSecrets(text);
 }
 
-/** Every step reads the text a fixed number of times, whatever it holds: tool
- * results of a megabyte come through here while the agent waits. */
+/** What 0.1.6 masked comes first and in its order, so that no newer rule takes the
+ * beginning of a key away from an older one. Every step reads the text a fixed
+ * number of times, whatever it holds: tool results of a megabyte come through here
+ * while the agent waits. */
 export function redactSecrets(text: string): string {
-  return maskPrivateKeys(text)
-    .replace(PROVIDER_KEY, REDACTED)
-    .replace(BEARER, REDACTED)
-    .replace(THREE_PARTS, maskJwt)
+  let out = text;
+  for (const pattern of KNOWN_AT_WORD) out = out.replace(pattern, REDACTED);
+  out = maskPrivateKeys(out, "whole")
+    .replace(JWT_AT_WORD, maskJwt)
+    .replace(QUOTED_ASSIGNMENT, maskAssignment)
+    .replace(BARE_ASSIGNMENT, maskAssignment);
+  for (const pattern of KEYS_ANYWHERE) out = out.replace(pattern, REDACTED);
+  return maskPrivateKeys(out, "cut off")
+    .replace(JWT_ANYWHERE, maskJwt)
     .replace(URL_PASSWORD, (match, prefix: string, value: string) =>
       PLACEHOLDER.test(value) ? match : `${prefix}${REDACTED}`,
     )
     .replace(BASIC, (match, prefix: string, value: string) =>
       isBasicCredential(value) ? `${prefix}${REDACTED}` : match,
     )
-    .replace(QUOTED_ASSIGNMENT, maskAssignment)
-    .replace(BARE_ASSIGNMENT, maskAssignment)
     .replace(ENV_ASSIGNMENT, maskAssignment);
+}
+
+/** The text of an error, short enough for a log or an answer. Providers quote
+ * what they were sent, and a key that is cut before the mask is one no pattern
+ * knows. */
+export function errorText(error: unknown, limit = 300, redact = redactSecrets): string {
+  return redact(error instanceof Error ? error.message : String(error)).slice(0, limit);
 }

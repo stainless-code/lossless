@@ -7,7 +7,7 @@ import type {
   SummarizerOutcome,
   SummarizerStage,
 } from "./metrics.ts";
-import { redactSecrets } from "./redact.ts";
+import { errorText, redactSecrets } from "./redact.ts";
 import type { LlmComplete } from "./summarize.ts";
 
 export interface SummarizerConfig {
@@ -381,8 +381,8 @@ export function makeLlm<Model>(
             failure = "empty";
           }
         } catch (error) {
-          attempts.push({ model: key, outcome: "threw", error: message(error) });
-          failure = classifyFailure(message(error));
+          attempts.push({ model: key, outcome: "threw", error: errorText(error, 200) });
+          failure = classifyFailure(errorText(error, 200));
         }
         if (answer !== null || !retriableCategory(failure)) break;
       }
@@ -498,10 +498,6 @@ const warned = new Set<string>();
 export function resetSummarizerState(): void {
   warned.clear();
   cappedSpans.clear();
-}
-
-function message(error: unknown): string {
-  return error instanceof Error ? error.message.slice(0, 200) : String(error).slice(0, 200);
 }
 
 function outcomeOf(answer: ModelAnswer): SummarizerOutcome {

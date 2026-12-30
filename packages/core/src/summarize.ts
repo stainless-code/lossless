@@ -1,6 +1,7 @@
 import { estimateTokens } from "./estimate-tokens.ts";
 import { SummarizerFailure } from "./llm.ts";
 import { appendMetric, type MetricsSink } from "./metrics.ts";
+import { errorText } from "./redact.ts";
 
 export interface LlmComplete {
   (systemPrompt: string, userText: string, maxTokens: number): Promise<string>;
@@ -164,7 +165,7 @@ async function tryLevel(
       category: error instanceof SummarizerFailure ? error.category : "unknown",
       sourceChars: stage.sourceChars,
       session: stage.session,
-      error: error instanceof Error ? error.message.slice(0, 300) : String(error).slice(0, 300),
+      error: errorText(error),
     });
     return null;
   }

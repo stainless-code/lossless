@@ -1,4 +1,5 @@
 import {
+  errorText,
   DEFAULT_RETRIEVAL_TOKENS,
   expandQueryOutcome,
   MAX_RETRIEVAL_TOKENS,
@@ -176,7 +177,7 @@ export function registerExpandQueryTool(
           outcome: "error",
           queryChars: typeof args.query === "string" ? args.query.length : 0,
           durationMs: Date.now() - started,
-          error: messageOf(error),
+          error: errorText(error),
         });
         throw error;
       }
@@ -268,8 +269,4 @@ function recordRecall(
 function asRecord(input: unknown): Record<string, unknown> {
   if (typeof input !== "object" || input === null) return {};
   return input as Record<string, unknown>;
-}
-
-function messageOf(error: unknown): string {
-  return (error instanceof Error ? error.message : String(error)).slice(0, 300);
 }

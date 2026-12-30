@@ -17,6 +17,7 @@
 import { createHash } from "node:crypto";
 
 import {
+  errorText,
   buildSynthetic,
   contextChars,
   cutIndexFor,
@@ -79,7 +80,7 @@ export function createCheckpointWriter(deps: CheckpointDeps): CheckpointWriter {
         occupancy: 0,
         tokens: 0,
         reason: "unexpected",
-        error: messageOf(error),
+        error: errorText(error),
       });
     }
   }
@@ -97,7 +98,7 @@ export function createCheckpointWriter(deps: CheckpointDeps): CheckpointWriter {
         occupancy,
         tokens,
         reason,
-        ...(error === undefined ? {} : { error: messageOf(error) }),
+        ...(error === undefined ? {} : { error: errorText(error) }),
       });
     };
 
@@ -261,9 +262,4 @@ function appendRow(dir: string, session: string, row: Row): void {
 
 function round3(value: number): number {
   return Math.round(value * 1000) / 1000;
-}
-
-function messageOf(error: unknown): string {
-  const text = error instanceof Error ? error.message : String(error);
-  return text.slice(0, 300);
 }

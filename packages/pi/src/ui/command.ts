@@ -13,7 +13,7 @@ import { homedir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { lcmHomePath, lcmStoreDirs } from "lossless-core";
+import { errorText, lcmHomePath, lcmStoreDirs } from "lossless-core";
 import { LcmStore, SCHEMA_VERSION } from "lossless-core";
 import { exportTranscript } from "lossless-core";
 import { importTranscript, parseExport } from "lossless-core";
@@ -458,7 +458,7 @@ export function registerLcmCommand(
               kind: "compaction-error",
               stage: "gc",
               db: c.path,
-              error: error instanceof Error ? error.message.slice(0, 300) : String(error),
+              error: errorText(error),
             });
           }
         }
@@ -528,7 +528,7 @@ export function registerLcmCommand(
               kind: "compaction-error",
               stage: "migrate",
               db: s.path,
-              error: error instanceof Error ? error.message.slice(0, 300) : String(error),
+              error: errorText(error),
             });
           }
         }
