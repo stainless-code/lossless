@@ -1,6 +1,11 @@
 name: Setup
 description: Setup Vite+, Bun and Node, then install packages (frozen lockfile)
 
+inputs:
+  node-version:
+    description: The Node that runs the scripts and the tests
+    default: "22"
+
 runs:
   using: composite
   steps:
@@ -12,7 +17,7 @@ runs:
     - name: Setup Node (the npm publish dry runs and the node-based scripts)
       uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
       with:
-        node-version: 22
+        node-version: ${{ inputs.node-version }}
 
     # Vite+'s installer is what puts `vp` on PATH for a bare `vp run` step; the
     # two manager flags keep setup-bun and setup-node the tools the jobs use.
