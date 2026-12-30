@@ -94,6 +94,9 @@ export interface SessionMessageInfo {
   readonly status?: string;
   readonly model?: ModelRef;
   readonly tokens?: unknown;
+  readonly time?: { readonly created?: number; readonly completed?: number };
+  readonly finish?: string;
+  readonly error?: unknown;
 }
 
 /** The stored history of one session, in the host's own order. */

@@ -31,6 +31,7 @@ import {
 
 import { checkpointText } from "./checkpoint.ts";
 import type { ProjectionOptions } from "./context.ts";
+import { followHistory } from "./history.ts";
 import type { OpencodeContext, SessionCompactionEvent } from "./host.ts";
 import { storedEntries } from "./map.ts";
 import { appendMetricRow } from "./metrics.ts";
@@ -152,7 +153,11 @@ export function createCheckpointWriter(deps: CheckpointDeps): CheckpointWriter {
       });
       return;
     }
-    const aged = mapped.entries.slice(0, cut);
+    const store = deps.sidecars.for(sessionID);
+    const rowsOf = followHistory(store, mapped, (row) =>
+      appendMetricRow(deps.sidecars.dir, { ts: Date.now(), session: sessionID, ...row }),
+    );
+    const aged = rowsOf(mapped.entries.slice(0, cut).map((entry) => entry.entryId));
     const first = aged[0];
     const last = aged[aged.length - 1];
     if (first === undefined || last === undefined) {
@@ -160,7 +165,6 @@ export function createCheckpointWriter(deps: CheckpointDeps): CheckpointWriter {
       return;
     }
     const span = { firstEntryId: first.entryId, lastEntryId: last.entryId };
-    const store = deps.sidecars.for(sessionID);
 
     let nodes = store.frontier(span.firstEntryId, span.lastEntryId);
     let source: "frontier" | "pass" = "frontier";
@@ -209,7 +213,7 @@ export function createCheckpointWriter(deps: CheckpointDeps): CheckpointWriter {
       metadata: {
         lcm: true,
         summaryIds: applied.map((node) => node.id),
-        cutCount: aged.length,
+        cutCount: cut,
         checkpoint: digest(text),
         ...(keepID === undefined ? {} : { keepID }),
       },
@@ -218,7 +222,7 @@ export function createCheckpointWriter(deps: CheckpointDeps): CheckpointWriter {
       action: "checkpoint",
       occupancy,
       tokens,
-      cutCount: aged.length,
+      cutCount: cut,
       summaryIds: applied.map((node) => node.id),
       chars: text.length,
       source,

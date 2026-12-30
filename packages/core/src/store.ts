@@ -1238,6 +1238,89 @@ export class LcmStore {
     return new Map(rows.map((r) => [String(r.entry_id), Number(r.row)]));
   }
 
+  /** Put the rows of these entries in the given order, for a host whose events
+   * do not arrive in the order of its session. A row the list does not name
+   * stays behind the one it follows. A summary is dropped when the messages under
+   * it no longer lie together the way it read them. Null while a pass is live:
+   * it holds on to the rows it started with. */
+  arrange(entryIds: readonly string[]): { moved: number; dropped: number } | null {
+    const rows = this.rowsOf(entryIds);
+    const listed = entryIds.filter((entryId) => rows.has(entryId));
+    let settled = listed.length;
+    let lowest = Number.POSITIVE_INFINITY;
+    for (let i = listed.length - 1; i >= 0; i--) {
+      const row = rows.get(listed[i]!)!;
+      if (row > lowest) settled = i;
+      lowest = Math.min(lowest, row);
+    }
+    if (settled === listed.length) return { moved: 0, dropped: 0 };
+    if (this.hasLiveRun()) return null;
+
+    const before = (
+      this.db.prepare("SELECT id, entry_id FROM messages ORDER BY id").all() as Array<{
+        id: number;
+        entry_id: string;
+      }>
+    ).map((r) => ({ id: Number(r.id), entryId: String(r.entry_id) }));
+    const start = settled === 0 ? 0 : rows.get(listed[settled - 1]!)!;
+    const unsettled = new Set(listed.slice(settled));
+    const after = before.filter((r) => r.id <= start);
+    const groups = new Map<string, typeof before>();
+    let group = after;
+    for (const row of before) {
+      if (row.id <= start) continue;
+      if (unsettled.has(row.entryId)) groups.set(row.entryId, (group = []));
+      group.push(row);
+    }
+    for (const entryId of unsettled) after.push(...groups.get(entryId)!);
+
+    const rankBefore = new Map(before.map((r, rank) => [r.id, rank]));
+    const shift = new Map(after.map((r, rank) => [r.id, rank - rankBefore.get(r.id)!]));
+    const torn = (
+      this.db.prepare("SELECT id FROM summaries").all() as Array<{ id: number }>
+    ).filter(
+      (s) => new Set(this.coveredMessageIds(Number(s.id)).map((id) => shift.get(id))).size > 1,
+    );
+    const moves = after.flatMap((r, rank) =>
+      r.id === before[rank]!.id ? [] : [{ from: r.id, to: before[rank]!.id }],
+    );
+    this.transaction(() => {
+      for (const { id } of torn) this.stmts.deleteSummary.run(id);
+      this.renumber(moves);
+    });
+    return { moved: moves.length, dropped: torn.length };
+  }
+
+  /** Give messages new row ids, in every table that names one. The ids pass
+   * through negative numbers, because the new one can still be taken. */
+  private renumber(moves: ReadonlyArray<{ from: number; to: number }>): void {
+    this.db.exec("PRAGMA defer_foreign_keys = ON");
+    this.db.exec("CREATE TEMP TABLE moves (old INTEGER PRIMARY KEY, new INTEGER NOT NULL)");
+    const insert = this.db.prepare("INSERT INTO moves (old, new) VALUES (?, ?)");
+    for (const { from, to } of moves) insert.run(from, to);
+    const indexed = `SELECT %s id, substr(text, 1, ${FTS_PREFIX_CHARS}), entry_id FROM messages`;
+    this.db.exec(
+      `INSERT INTO messages_fts(messages_fts, rowid, text, entry_id)
+         ${indexed.replace("%s", "'delete',")} WHERE id IN (SELECT old FROM moves)`,
+    );
+    for (const [table, column, where] of [
+      ["messages", "id", ""],
+      ["message_files", "message_id", ""],
+      ["provenance", "child_id", " AND child_type = 'message'"],
+    ] as const) {
+      this.db.exec(
+        `UPDATE ${table} SET ${column} = -(SELECT new FROM moves WHERE old = ${column})
+          WHERE ${column} IN (SELECT old FROM moves)${where}`,
+      );
+      this.db.exec(`UPDATE ${table} SET ${column} = -${column} WHERE ${column} < 0`);
+    }
+    this.db.exec(
+      `INSERT INTO messages_fts(rowid, text, entry_id)
+         ${indexed.replace("%s", "")} WHERE id IN (SELECT new FROM moves)`,
+    );
+    this.db.exec("DROP TABLE moves");
+  }
+
   uncoveredMessagesInSpan(
     firstEntryId: string,
     lastEntryId: string,

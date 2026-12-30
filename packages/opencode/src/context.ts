@@ -47,6 +47,7 @@ import {
 } from "lossless-core";
 
 import { checkpointNodes, checkpointText } from "./checkpoint.ts";
+import { followHistory } from "./history.ts";
 import type { ModelRef, OpencodeContext, SessionContextEvent } from "./host.ts";
 import { storedEntries, type StoredCheckpoint, type StoredEntries } from "./map.ts";
 import { appendMetricRow } from "./metrics.ts";
@@ -317,6 +318,10 @@ export function createContextProjector(deps: ProjectorDeps): Projector {
       state.checkpoint = "";
     }
 
+    const store = deps.sidecars.for(sessionID);
+    const rowsOf = followHistory(store, mapped, (row) =>
+      appendMetricRow(deps.sidecars.dir, { ts: Date.now(), session: sessionID, ...row }),
+    );
     const groups = alignOutgoing(event.messages, mapped, checkpoint?.messageID);
     if (groups === null) {
       record(sessionID, {
@@ -338,6 +343,7 @@ export function createContextProjector(deps: ProjectorDeps): Projector {
     };
     const thresholds = zone === undefined ? base : mergeZone(base, zone);
 
+    const firstRow = rowsOf(mapped.entries.map((entry) => entry.entryId))[0]?.entryId ?? "";
     const result = applyContextPolicy(
       {
         rawMessages: mapped.raw,
@@ -362,9 +368,8 @@ export function createContextProjector(deps: ProjectorDeps): Projector {
         nextAction,
         cutIndexFor,
         cutMayReplace,
-        frontier: (firstEntryId, lastEntryId) =>
-          deps.sidecars.peek(sessionID)?.frontier(firstEntryId, lastEntryId) ?? [],
-        rowsOf: (entryIds) => deps.sidecars.peek(sessionID)?.rowsOf(entryIds) ?? new Map(),
+        frontier: (_first, lastEntryId) => store.frontier(firstRow, lastEntryId),
+        rowsOf: (entryIds) => store.rowsOf(entryIds),
         buildSynthetic,
         redact,
       },
@@ -457,7 +462,8 @@ export function createContextProjector(deps: ProjectorDeps): Projector {
           attempts: (latch?.attempts ?? 0) + 1,
           lastAt: now,
         });
-        schedulePass(sessionID, state, event.model, result.aged, boundary, head);
+        const aged = rowsOf(result.aged.map((entry) => entry.entryId));
+        schedulePass(sessionID, state, event.model, aged, boundary, head);
         return;
       }
     }
