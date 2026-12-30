@@ -319,7 +319,7 @@ export function createContextProjector(deps: ProjectorDeps): Projector {
     }
 
     const store = deps.sidecars.for(sessionID);
-    const rowsOf = followHistory(store, mapped, (row) =>
+    const { rowsOf, inOrder } = followHistory(store, mapped, (row) =>
       appendMetricRow(deps.sidecars.dir, { ts: Date.now(), session: sessionID, ...row }),
     );
     const groups = alignOutgoing(event.messages, mapped, checkpoint?.messageID);
@@ -368,7 +368,7 @@ export function createContextProjector(deps: ProjectorDeps): Projector {
         nextAction,
         cutIndexFor,
         cutMayReplace,
-        frontier: (_first, lastEntryId) => store.frontier(firstRow, lastEntryId),
+        frontier: (_first, lastEntryId) => (inOrder ? store.frontier(firstRow, lastEntryId) : []),
         rowsOf: (entryIds) => store.rowsOf(entryIds),
         buildSynthetic,
         redact,
@@ -443,11 +443,12 @@ export function createContextProjector(deps: ProjectorDeps): Projector {
         if (result.messages) applyProjection(event, state, groups);
         const boundary = result.waitingFrom;
         const now = Date.now();
-        const reason = state.passInFlight
-          ? "kick-in-flight"
-          : shouldKickBoundary(state.failedBoundaries.get(boundary), now)
-            ? "summary-missing"
-            : "kick-backoff";
+        const reason =
+          state.passInFlight || !inOrder
+            ? "kick-in-flight"
+            : shouldKickBoundary(state.failedBoundaries.get(boundary), now)
+              ? "summary-missing"
+              : "kick-backoff";
         record(sessionID, {
           action: "kick",
           occupancy: round3(occupancy),

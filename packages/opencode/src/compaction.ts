@@ -154,7 +154,7 @@ export function createCheckpointWriter(deps: CheckpointDeps): CheckpointWriter {
       return;
     }
     const store = deps.sidecars.for(sessionID);
-    const rowsOf = followHistory(store, mapped, (row) =>
+    const { rowsOf } = followHistory(store, mapped, (row) =>
       appendMetricRow(deps.sidecars.dir, { ts: Date.now(), session: sessionID, ...row }),
     );
     const aged = rowsOf(mapped.entries.slice(0, cut).map((entry) => entry.entryId));

@@ -7,14 +7,22 @@ import { ingestEntries, type IngestibleEntry, type LcmStore } from "lossless-cor
 
 import type { StoredEntries } from "./map.ts";
 
+export interface FollowedHistory {
+  /** The rows of a list of entries. An entry is one message, and the mirror stores
+   * a message as one row per part. */
+  readonly rowsOf: (entryIds: readonly string[]) => IngestibleEntry[];
+  /** False while a running pass keeps the rows where they are, out of order. A
+   * new cut or a new pass could then end between two parts of one message. */
+  readonly inOrder: boolean;
+}
+
 /** Store what the history holds and the sidecar does not, and put the rows in
- * its order. Returns the rows of a list of entries: an entry is one message, and
- * the mirror stores a message as one row per part. */
+ * its order. */
 export function followHistory(
   store: LcmStore,
   mapped: StoredEntries,
   record: (row: Record<string, unknown>) => void,
-): (entryIds: readonly string[]) => IngestibleEntry[] {
+): FollowedHistory {
   const all = [...mapped.rows.values()].flat();
   const held = store.rowsOf(all.map((row) => row.entryId));
   const rows = new Map(mapped.rows);
@@ -34,5 +42,8 @@ export function followHistory(
   if (inserted > 0 || arranged === null || arranged.moved > 0) {
     record({ kind: "history-arranged", inserted, ...(arranged ?? { waiting: true }) });
   }
-  return (entryIds) => entryIds.flatMap((entryId) => rows.get(entryId) ?? []);
+  return {
+    rowsOf: (entryIds) => entryIds.flatMap((entryId) => rows.get(entryId) ?? []),
+    inOrder: arranged !== null,
+  };
 }
