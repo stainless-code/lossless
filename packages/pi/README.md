@@ -37,7 +37,7 @@ It works in sessions that you already have, too. Open an old one, and Lossless r
 Write something to your agent and wait for the answer. A line above your input now counts along: `lcm: 6 msgs · 0 summaries · 188 KB`. For more, type `/lcm status`:
 
 ```txt
-LCM: 6 messages, 0 summaries, 188 KB
+LCM: 6 messages, 0 summaries, 212 KB
 projection: none
 context: 15% of 128.0k
 thresholds: swap 70% / recut 85%
@@ -88,8 +88,8 @@ Up to there, Pi works as it always does, and Lossless only writes along.
 Then it writes summaries in the background, while you go on. When they are ready, the next request has them in place of the old part. About 20,000 tokens at the end stay as they are. In the session of this page, that was:
 
 ```txt
-before: 93,348 tokens, 73% of the context
-after:  36,054 tokens, 28% of the context
+before: 93,376 tokens, 73% of the context
+after:  36,082 tokens, 28% of the context
 ```
 
 This is what the model gets in place of the first 24 messages:
@@ -122,7 +122,7 @@ The first lines tell the model that it can look things up. Each summary has a nu
 The conversation on your screen stays whole, and your session file isn't changed. `/lcm status` shows that it happened:
 
 ```txt
-LCM: 40 messages, 19 summaries, 592 KB
+LCM: 40 messages, 19 summaries, 616 KB
 projection: pinned at cut 24 (applied at 79%)
 context: 28% of 128.0k
 thresholds: swap 70% / recut 85%
