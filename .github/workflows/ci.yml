@@ -182,25 +182,61 @@ jobs:
       - name: Setup
         uses: ./.github/actions/setup
 
+      # The reference is compared with the source and with the types of the built engine.
+      - name: Build the packages
+        run: bun run pack
+
+      - name: Check the texts and the navigation
+        run: vp run --filter ./apps/docs check:content
+
+      - name: Check that the reference names everything in the source
+        run: vp run --filter ./apps/docs check:reference
+
+      - name: Check the numbers in the texts
+        run: vp run --filter ./apps/docs test
+
       - name: Validate docs links
         run: vp run --filter ./apps/docs validate --strict
-        env:
-          # The changelog source reads the releases API, which rate limits
-          # anonymous calls from shared runners.
-          GITHUB_TOKEN: ${{ github.token }}
 
       - name: Typecheck the docs app
         run: vp run --filter ./apps/docs check --isolated
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
 
       - name: Build the docs site
         run: vp run --filter ./apps/docs build
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
+
+      - name: Check the addresses of the built site
+        run: vp run --filter ./apps/docs check:addresses
 
       - name: Audit the built site
         run: vp run --filter ./apps/docs audit
+
+      - name: Install the browser
+        working-directory: apps/docs
+        run: bunx playwright install --with-deps chromium
+
+      - name: Try the built site in a browser
+        run: vp run --filter ./apps/docs test:browser
+
+  # Plays the sessions of the docs in the real Pi, with a stand-in model on localhost, and
+  # fails when a page shows something else than the program prints. Not one of the required
+  # jobs: a slow runner can finish the summaries in another order.
+  recording:
+    name: 📼 Outputs in the docs
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Setup
+        uses: ./.github/actions/setup
+
+      - name: Build the packages
+        run: bun run pack
+
+      - name: Play the sessions again
+        run: node apps/examples/record.ts --check
 
   audit:
     name: 🛡 Audit
