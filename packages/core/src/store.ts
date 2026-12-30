@@ -880,7 +880,7 @@ export class LcmStore {
            FROM summaries s
           WHERE CASE WHEN ?1 THEN last_rowid ELSE first_rowid END
                   >= (SELECT rowid FROM messages WHERE entry_id = ?2)
-            AND CASE WHEN ?1 THEN first_rowid ELSE last_rowid END
+            AND CASE WHEN ?5 THEN first_rowid ELSE last_rowid END
                   <= (SELECT rowid FROM messages WHERE entry_id = ?3)
             AND (s.status = 'committed' OR s.run = ?4)
             AND NOT EXISTS (SELECT 1 FROM provenance p JOIN summaries ps ON ps.id = p.summary_id
@@ -1490,26 +1490,35 @@ export class LcmStore {
    * a message of its own stays, wherever it lies. Two passes side by side, and
    * versions up to 0.1.6, can write a summary around another one. */
   frontier(firstEntryId: string, lastEntryId: string, run?: string): SummaryNode[] {
-    return this.topLevel(firstEntryId, lastEntryId, { run, across: false });
+    return this.topLevel(firstEntryId, lastEntryId, { run, reachIn: false, reachOut: false });
   }
 
   /** The frontier with the summaries that reach across an end of the span. A host
    * can cut inside of a summary, and no other one holds the messages before the
    * cut. */
   frontierAcross(firstEntryId: string, lastEntryId: string, run?: string): SummaryNode[] {
-    return this.topLevel(firstEntryId, lastEntryId, { run, across: true });
+    return this.topLevel(firstEntryId, lastEntryId, { run, reachIn: true, reachOut: true });
+  }
+
+  /** The summaries that can stand for this span in a request. One that starts
+   * before the span belongs to it, because the host's compaction can cut through a
+   * summary, and no pass summarizes the rest of it a second time. One that ends
+   * after the span holds messages that are still sent as they are. */
+  readyFrontier(firstEntryId: string, lastEntryId: string): SummaryNode[] {
+    return this.topLevel(firstEntryId, lastEntryId, { reachIn: true, reachOut: false });
   }
 
   private topLevel(
     firstEntryId: string,
     lastEntryId: string,
-    { run, across }: { run: string | undefined; across: boolean },
+    { run, reachIn, reachOut }: { run?: string | undefined; reachIn: boolean; reachOut: boolean },
   ): SummaryNode[] {
     const rows = this.stmts.frontier.all(
-      across ? 1 : 0,
+      reachIn ? 1 : 0,
       firstEntryId,
       lastEntryId,
       run ?? null,
+      reachOut ? 1 : 0,
     ) as Array<Record<string, unknown>>;
     const out: SummaryNode[] = [];
     let coveredTo = -1;

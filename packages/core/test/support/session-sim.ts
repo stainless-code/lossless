@@ -87,8 +87,7 @@ export class SimSession {
 
   /** Pi's own compaction with the engine's summary: its entry is stored after the
    * messages it keeps and stands before them in the context. */
-  async compact(): Promise<void> {
-    const cut = cutIndexFor(this.raw, this.keepRecent);
+  async compact(cut = cutIndexFor(this.raw, this.keepRecent)): Promise<void> {
     if (!cut) return;
     this.ingest();
     await this.runPass(this.entries.slice(0, cut), false);
@@ -99,6 +98,19 @@ export class SimSession {
     this.raw.unshift(this.raw.pop()!);
     this.entries.unshift(this.entries.pop()!);
     this.pin = null;
+  }
+
+  /** The last place where a compaction would cut through a summary of this kind. */
+  placeInside(kind: "leaf" | "condensed"): number | undefined {
+    const top = this.entries.map(({ entryId }) => {
+      const nodes = this.store.frontier(this.entries[0]!.entryId, this.entries.at(-1)!.entryId);
+      const row = this.store.rowsOf([entryId]).get(entryId)!;
+      return nodes.find((n) => n.kind === kind && this.store.coveredMessageIds(n.id).includes(row));
+    });
+    const at = top.findLastIndex(
+      (node, i) => i > 0 && node?.id === top[i - 1]?.id && this.entries[i]!.role === "user" && node,
+    );
+    return at < 0 ? undefined : at;
   }
 
   /** The manual pass: it summarizes the whole session, the recent part too. */
@@ -171,7 +183,7 @@ export class SimSession {
         nextAction,
         cutIndexFor,
         cutMayReplace,
-        frontier: (first, last) => this.store.frontier(first, last),
+        frontier: (first, last) => this.store.readyFrontier(first, last),
         rowsOf: (ids) => this.store.rowsOf(ids),
         holders: (nodes) => this.store.holders(nodes),
         buildSynthetic,

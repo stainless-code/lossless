@@ -32,6 +32,31 @@ for (const perTurn of [1, 2, 5]) {
   });
 }
 
+for (const kind of ["leaf", "condensed"] as const) {
+  test(`session: after a compaction through a ${kind} summary, the old part is replaced again`, async () => {
+    const session = new SimSession({ scale: 5 });
+    const small = "x".repeat(300);
+    const chat = async () => {
+      session.add("user", `question ${small}`);
+      await session.request();
+      session.add("assistant", `answer ${small}`);
+      session.ingest();
+    };
+    let cut: number | undefined;
+    for (let t = 0; t < 400 && cut === undefined; t++) {
+      await chat();
+      if (session.swaps > 0) cut = session.placeInside(kind);
+    }
+    assert.ok(cut, "a summary of this kind holds two turns");
+    await session.compact(cut);
+    const [swaps, passes] = [session.swaps, session.passes];
+    for (let t = 0; t < 400 && session.swaps < swaps + 2; t++) await chat();
+    assert.ok(session.swaps >= swaps + 2, `${session.passes - passes} passes, no replacement`);
+    assert.ok(Math.max(...session.requests.map((r) => r.occupancy)) < 0.95);
+    session.store.close();
+  });
+}
+
 test("session: whatever the session does, every message is sent or summarized once", async () => {
   for (let seed = 1; seed <= 10; seed++) {
     try {

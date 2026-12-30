@@ -615,7 +615,7 @@ export default function (pi: ExtensionAPI) {
         nextAction,
         cutIndexFor,
         cutMayReplace,
-        frontier: (firstEntryId, lastEntryId) => db.frontier(firstEntryId, lastEntryId),
+        frontier: (firstEntryId, lastEntryId) => db.readyFrontier(firstEntryId, lastEntryId),
         rowsOf: (entryIds) => db.rowsOf(entryIds),
         holders: (nodes) => db.holders(nodes),
         buildSynthetic,

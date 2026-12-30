@@ -169,7 +169,7 @@ export function createCheckpointWriter(deps: CheckpointDeps): CheckpointWriter {
     }
     const span = { firstEntryId: first.entryId, lastEntryId: last.entryId };
 
-    let nodes = store.frontier(span.firstEntryId, span.lastEntryId);
+    let nodes = store.frontierAcross(span.firstEntryId, span.lastEntryId);
     let source: "frontier" | "pass" = "frontier";
     if (!covered(store, nodes, span)) {
       source = "pass";
@@ -199,7 +199,7 @@ export function createCheckpointWriter(deps: CheckpointDeps): CheckpointWriter {
         fail("pass-failed", error);
         return;
       }
-      nodes = store.frontier(span.firstEntryId, span.lastEntryId);
+      nodes = store.frontierAcross(span.firstEntryId, span.lastEntryId);
       if (!covered(store, nodes, span)) {
         fail("uncovered-after-pass");
         return;

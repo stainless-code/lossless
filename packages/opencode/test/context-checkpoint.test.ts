@@ -317,7 +317,10 @@ describe("checkpoint adoption", () => {
     });
   }
 
-  it("recuts on top of the checkpoint and keeps it in the synthetic", async () => {
+  it.each([
+    ["starts behind the checkpoint", false],
+    ["the checkpoint cut through", true],
+  ])("recuts with a summary that %s and keeps the checkpoint", async (_name, reachesIn) => {
     const dir = mkdtempSync(join(tmpdir(), "opencode-lossless-checkpoint-recut-"));
     const seeded = seed(dir);
     try {
@@ -347,16 +350,16 @@ describe("checkpoint adoption", () => {
           const first = entries[0];
           const last = entries[entries.length - 1];
           if (first === undefined || last === undefined) throw new Error("empty span");
+          const sidecar = seeded.sidecars.for(SESSION);
+          const start = reachesIn ? sidecar.entrySpan()!.first : first.entryId;
           store.insertSummary({
             kind: "leaf",
             text: "the recut summary",
             tokens: 4,
             depth: 0,
-            firstEntryId: first.entryId,
+            firstEntryId: start,
             lastEntryId: last.entryId,
-            messageIds: store
-              .uncoveredMessagesInSpan(first.entryId, last.entryId)
-              .map((message) => message.id),
+            messageIds: sidecar.messagesInSpan(start, last.entryId).map((message) => message.id),
           });
           return {
             kind: "stored",

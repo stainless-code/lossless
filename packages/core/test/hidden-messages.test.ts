@@ -373,6 +373,19 @@ test("hidden: an answer covers its whole span when a summary reaches past the en
   under.close();
 });
 
+test("hidden: a request takes a summary that reaches in, not one that reaches out", () => {
+  const store = storeOf(10);
+  const into = leaf(store, [1, 2, 3, 4]);
+  const within = leaf(store, [5, 6]);
+  const out = leaf(store, [7, 8, 9, 10]);
+  const ids = (nodes: Array<{ id: number }>) => nodes.map((node) => node.id);
+  assert.deepEqual(ids(store.frontier("m3", "m8")), [within]);
+  assert.deepEqual(ids(store.readyFrontier("m3", "m8")), [into, within]);
+  assert.deepEqual(ids(store.frontierAcross("m3", "m8")), [into, within, out]);
+  assert.deepEqual(ids(store.readyFrontier("m5", "m8")), [within]);
+  store.close();
+});
+
 test("hidden: a host that compacts next to a running pass gets every message", async () => {
   const store = storeOf(7);
   leaf(store, [1, 2, 5, 6]);
