@@ -308,7 +308,9 @@ export interface SessionFileRecord {
 /** Tells a folder from another one at the same path, such as the empty mount
  * point of a disk that is not mounted. The top folder of a disk has none: it has
  * the same number on every disk, and two disks can take turns in one place. A
- * folder without a time of birth has none either, since its number may be made up. */
+ * folder without a time of birth has none either, since its number may be made up.
+ * Where the system does not tell it, the time of the last change can stand there:
+ * then a folder is never the one it was, and its stores are kept. */
 export function folderIdentity(path: string): string | undefined {
   try {
     const real = realpathSync(path);
@@ -504,6 +506,22 @@ function createRoleTimeIndex(db: DatabaseSync): void {
   db.exec(CREATE_ROLE_TIME_INDEX);
 }
 
+/** The switch to the write-ahead log is refused at once, whatever `busy_timeout`
+ * says, while another process is at a new store. So it is tried again for as long
+ * as anything else waits. */
+function useWriteAheadLog(db: DatabaseSync): void {
+  const until = Date.now() + 5_000;
+  for (;;) {
+    try {
+      db.exec("PRAGMA journal_mode = WAL;");
+      return;
+    } catch (error) {
+      if (!reason(error).includes("locked") || Date.now() > until) throw error;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 10);
+    }
+  }
+}
+
 function reason(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
@@ -684,7 +702,7 @@ export class LcmStore {
       // What meets another connection waits rather than failing at once, and
       // that begins with the next line.
       this.db.exec("PRAGMA busy_timeout = 5000;");
-      this.db.exec("PRAGMA journal_mode = WAL;");
+      useWriteAheadLog(this.db);
       this.db.exec("PRAGMA foreign_keys = ON;");
       // In one step: the schema replaces the triggers that feed the search index,
       // and a message another process adds in between would not be found again.

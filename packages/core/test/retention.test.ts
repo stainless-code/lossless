@@ -93,7 +93,7 @@ test("retention: a folder that is missing or another one keeps its stores", () =
   assert.deepEqual(plan(), { removable: [], kept: [[`the folder ${disk} is missing`, 2]] });
   // The mount point of a disk that is not there: an empty folder of the same name.
   mkdirSync(disk);
-  const why = `${disk} is not the folder it was, a disk may be missing`;
+  const why = `${disk} is not known to be the folder it was: a disk may be missing, or the system does not say when a folder was made`;
   assert.deepEqual(plan(), { removable: [], kept: [[why, 2]] });
   rmSync(disk, { recursive: true });
   renameSync(join(root, "away"), disk);

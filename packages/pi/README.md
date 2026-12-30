@@ -103,12 +103,19 @@ without it as soon as its own session next runs.
 `/lcm gc` removes a store only when its session is known to be gone: the store
 names the session file, the folder around that file can be read and is still the
 same one, the file is not in it, and nobody used the store in the last 24 hours. It
-names each store with the reason why it can go, or why it is kept in doubt. Sessions
-in the top folder of a disk always count as in doubt, because another disk can be
-mounted in the same place. A folder that
-cannot be read stops the command, and nothing is deleted. A store that no session
+names each store with the reason why it can go, or why it is kept in doubt. A folder
+that cannot be read stops the command, and nothing is deleted. A store that no session
 has opened since version 0.1.6 names no session, so it is always kept. Delete its
 file by hand if you do not need it.
+
+In doubt, a store stays for good. These are always in doubt:
+
+- sessions in the top folder of a disk or of a btrfs subvolume, because another one
+  can be mounted in the same place
+- sessions whose folder was restored as a copy, because it is a new folder
+- sessions started with a relative `--session-dir`, when gc runs in another folder
+- every session, where the system does not say when a folder was made (an old
+  kernel, a sandbox, some network drives)
 
 A store `/lcm gc` deletes stops being reachable by later searches: it is not only
 that session's index, it is a past session the cross-session scope can no longer

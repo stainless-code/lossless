@@ -69,14 +69,18 @@ test("store: a nested transaction joins the open one, and a throw inside rolls t
   store.close();
 });
 
-test("open: a store that another process has locked for a moment is waited for", async () => {
+// On a new store SQLite reads first, and does not wait when it then cannot write.
+test.each([
+  ["existing", "PRAGMA locking_mode = EXCLUSIVE; BEGIN EXCLUSIVE"],
+  ["new", "BEGIN IMMEDIATE"],
+])("open: %s store that another process has locked is waited for", async (kind, lock) => {
   const path = join(mkdtempSync(join(tmpdir(), "lcm-open-")), "store.db");
-  new LcmStore(path).close();
+  if (kind === "existing") new LcmStore(path).close();
   const holder = spawn(process.execPath, [
     "-e",
     `const { DatabaseSync } = require("node:sqlite");
      const db = new DatabaseSync(process.argv[1]);
-     db.exec("PRAGMA locking_mode = EXCLUSIVE; BEGIN EXCLUSIVE");
+     db.exec("${lock}");
      console.log("locked");
      setTimeout(() => db.close(), 200);`,
     path,
