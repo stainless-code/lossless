@@ -69,26 +69,22 @@ jobs:
       - name: Validate docs links
         if: steps.gate.outputs.release != 'false'
         run: vp run --filter ./apps/docs validate --strict
-        env:
-          # The changelog source reads the releases API, which rate limits
-          # anonymous calls from shared runners.
-          GITHUB_TOKEN: ${{ github.token }}
 
       - name: Typecheck docs site
         if: steps.gate.outputs.release != 'false'
         run: vp run --filter ./apps/docs check --isolated
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
 
       - name: Build docs site
         if: steps.gate.outputs.release != 'false'
         run: vp run --filter ./apps/docs build
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
 
       - name: Audit docs site
         if: steps.gate.outputs.release != 'false'
         run: vp run --filter ./apps/docs audit
+
+      - name: Write down which commit this is
+        if: steps.gate.outputs.release != 'false'
+        run: git rev-parse HEAD > apps/docs/dist/build.txt
 
       - name: Upload to /lossless via FTP
         # Gate runs on workflow_run only; skipped (empty) elsewhere, so upload proceeds.
@@ -108,23 +104,16 @@ jobs:
             **/.git*/**
             **/node_modules/**
 
-      # Fail-closed deploy proof: the live changelog is built from the releases
-      # API at build time, so only a fresh deploy can contain this run's tags.
-      # No tags on HEAD (docs PR, manual dispatch): assert liveness only.
-      - name: Verify live site serves this release
+      # Fail-closed deploy proof: only a fresh deploy can serve the commit of this run.
+      - name: Verify the live site is this build
         if: steps.gate.outputs.release != 'false'
         run: |
           SITE="https://stainless-code.com/lossless"
-          TAGS="$(git tag --points-at HEAD)"
-          if [ -z "$TAGS" ]; then
-            curl -sSfL -o /dev/null "$SITE/"
-          else
-            for TAG in $TAGS; do
-              ATTEMPT=0
-              until curl -sSL "$SITE/changelog" | grep -qF "$TAG"; do
-                ATTEMPT=$((ATTEMPT + 1))
-                if [ "$ATTEMPT" -ge 3 ]; then exit 1; fi
-                sleep 30
-              done
-            done
-          fi
+          COMMIT="$(git rev-parse HEAD)"
+          curl -sSfL -o /dev/null "$SITE/"
+          ATTEMPT=0
+          until curl -sSL "$SITE/build.txt?$COMMIT" | grep -qF "$COMMIT"; do
+            ATTEMPT=$((ATTEMPT + 1))
+            if [ "$ATTEMPT" -ge 3 ]; then exit 1; fi
+            sleep 30
+          done

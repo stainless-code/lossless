@@ -1,7 +1,10 @@
 /**
  * Reads the source of the packages and fails when a reference page doesn't have a key, a
  * default, a command, a flag, a parameter or a limit that is there, or when the pages of the
- * API or a version are out of date. Build the packages first (`bun run pack`).
+ * API are out of date. Build the packages first (`bun run pack`).
+ *
+ * A new version without its page is a note, and with `--release` a problem: the pull request
+ * that raises the versions is written by a script.
  */
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -14,7 +17,10 @@ const source = (path: string): string =>
 const page = (name: string): string =>
   readFileSync(join(import.meta.dirname, `../content/${name}.mdx`), "utf8");
 
+const release = process.argv.includes("--release");
 const problems: string[] = [];
+/** What a release still needs. */
+const notes: string[] = [];
 let checked = 0;
 function has(name: string, wanted: string, why: string): void {
   checked += 1;
@@ -317,7 +323,7 @@ for (const [folder, name] of [
     .split("\n")
     .find((line) => line.startsWith(`| [\`${name}\`]`));
   if (!row?.includes(` ${version} `))
-    problems.push(`/reference/imports: ${name} is ${version}`);
+    notes.push(`/reference/imports: ${name} is ${version}`);
 }
 
 // Each version of the engine has a page in the changelog.
@@ -329,8 +335,15 @@ for (const version of all(
   checked += 1;
   const name = `changelog/${version.replaceAll(".", "-")}`;
   if (!existsSync(join(import.meta.dirname, `../content/${name}.mdx`))) {
-    problems.push(`lossless-core ${version} has no page /${name}`);
+    notes.push(`lossless-core ${version} has no page /${name}`);
   }
+}
+
+if (release) problems.push(...notes);
+else if (notes.length > 0) {
+  console.log(
+    notes.map((line) => `check-reference: still to do, ${line}`).join("\n"),
+  );
 }
 
 if (problems.length > 0) {
