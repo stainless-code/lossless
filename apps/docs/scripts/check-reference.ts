@@ -124,26 +124,102 @@ for (const flag of all(lifecycle, /"(--[a-z-]+)"/gu, "flags of OpenCode")) {
   has("reference/opencode-commands", flag, "flag");
 }
 
-has(
-  "reference/opencode-commands",
-  `${/GC_WARN_YOUNG_HOURS = (\d+)/u.exec(lifecycle)?.[1]} hours`,
-  "warning before a clean-up",
-);
-has(
-  "reference/opencode-commands",
-  "`0` only works together with `--session`",
-  "guard of a clean-up",
-);
-
-// Where a search can look: each scope is explained, for the model and for people.
+/**
+ * Sentences that a reader has to be able to rely on. Each one is on its page, and what it
+ * says is in the source. When only the source has changed, the sentence has to be read again.
+ */
+const RULES: {
+  what: string;
+  page: string;
+  says: RegExp;
+  file: string;
+  does: RegExp;
+}[] = [
+  {
+    what: "scope session",
+    page: "reference/tools",
+    says: /`session` is this one/u,
+    file: "core/src/sessions.ts",
+    does: /session \(default\) searches this session\./u,
+  },
+  {
+    what: "scope sessions",
+    page: "guides/earlier-sessions",
+    says: /`sessions` searches those that were started in the same folder/u,
+    file: "core/src/sessions.ts",
+    does: /sessions searches past sessions in this project's working directory/u,
+  },
+  {
+    what: "scope all_sessions",
+    page: "guides/earlier-sessions",
+    says: /`all_sessions` searches all of them/u,
+    file: "core/src/sessions.ts",
+    does: /all_sessions searches past sessions in every project/u,
+  },
+  {
+    what: "scopes in OpenCode",
+    page: "guides/earlier-sessions",
+    says: /`sessions` and `all_sessions` do the same here/u,
+    file: "opencode/src/tools.ts",
+    does: /sessions and all_sessions are equivalent today/u,
+  },
+  {
+    what: "nothing comes in by itself",
+    page: "guides/earlier-sessions",
+    says: /never puts something from another session into this one/u,
+    file: "core/src/sessions.ts",
+    does: /a past session's text is never injected into the context/u,
+  },
+  {
+    what: "a hit is read with lcm_expand_query",
+    page: "guides/earlier-sessions",
+    says: /reads the place, with `lcm_expand_query`/u,
+    file: "core/src/sessions.ts",
+    does: /lcm_expand_query\(\{session, entry_id\}\) reads/u,
+  },
+  {
+    what: "gc --force and the 60 minutes",
+    page: "reference/opencode-commands",
+    says: /`--force` \| Together with `--session`: also if it was used in the last 60 minutes/u,
+    file: "opencode/src/lifecycle.ts",
+    does: /GC_RECENCY_GRACE_MINUTES = 60;[\s\S]*--force needs --session <id>/u,
+  },
+  {
+    what: "gc leaves sessions of the last 60 minutes alone",
+    page: "guides/clean-up",
+    says: /neither is one that was used in the last 60 minutes/u,
+    file: "opencode/src/lifecycle.ts",
+    does: /Skipped \$\{ids\.length\} sidecar\(s\) active within the last 60 minute/u,
+  },
+  {
+    what: "gc warns below 24 hours",
+    page: "reference/opencode-commands",
+    says: /used in the last 24 hours, the answer warns you/u,
+    file: "opencode/src/lifecycle.ts",
+    does: /GC_WARN_YOUNG_HOURS = 24;/u,
+  },
+  {
+    what: "gc --older-than, 30 days",
+    page: "reference/opencode-commands",
+    says: /`--older-than <days>` \| Another age than 30 days\. `0` only works together with `--session`/u,
+    file: "opencode/src/lifecycle.ts",
+    does: /"--older-than"\) \?\? "30"[\s\S]*--older-than 0 needs --session <id>/u,
+  },
+];
+for (const { does, file, page: name, says, what } of RULES) {
+  checked += 1;
+  if (!says.test(page(name))) problems.push(`/${name} doesn't say: ${what}`);
+  if (!does.test(source(file))) {
+    problems.push(`${what}: ${file} has changed. Is /${name} still right?`);
+  }
+}
+/** A scope that nobody has written about yet. */
 for (const scope of all(
-  between(source("core/src/sessions.ts"), "SEARCH_SCOPE_HELP", ";"),
-  /\b(session|sessions|all_sessions)\b/gu,
+  between(source("core/src/util/recall-tools.ts"), "RECALL_SCOPES = [", "]"),
+  /"(\w+)"/gu,
   "scopes",
 )) {
   has("reference/tools", `\`${scope}\``, "scope");
-  if (scope !== "session")
-    has("guides/earlier-sessions", `\`${scope}\``, "scope");
 }
 
 // Tools: a parameter has a row with a yes in the column of each agent that has it.

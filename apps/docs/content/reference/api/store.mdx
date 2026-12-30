@@ -41,6 +41,15 @@ export declare function fileHandle(d: FileDescriptor): string;
 export declare function filePreviewText(d: FileDescriptor): string;
 ```
 
+### folderIdentity
+
+Tells a folder from another one at the same path, such as the empty mount
+point of a disk that is not mounted.
+
+```ts
+export declare function folderIdentity(path: string): string | undefined;
+```
+
 ### ingestEntries
 
 ```ts
@@ -188,11 +197,9 @@ export declare class LcmStore {
    * rows, which is what a pass must read to see its own writes. */
   forRun(token: string): PassStore;
   /** True while the run that wrote a row is still going somewhere, as far as this
-   * store can tell. A run this handle holds is live; a run written by this
-   * process is live, because a pid cannot separate two handles in one process and
-   * refusing to delete is the safe answer; a run written by another process is
-   * live while its pid is. A row whose run has no record at all was written
-   * without one, which no open path does, so nothing owns it. */
+   * store can tell. A run this handle holds is live, and one of another handle is
+   * live while the process that opened it is. A row whose run has no record at all
+   * was written without one, which no open path does, so nothing owns it. */
   /** Delete what a run left behind whose writer is gone, and its record with it.
    * A live owner's rows are never touched, whatever handle asks, which is what
    * makes a second handle safe to open. No reader can see the rows this removes,
@@ -200,6 +207,12 @@ export declare class LcmStore {
   /** Delete this run's pending rows whose child no longer exists, deepest first: a
    * parent that loses a child must not leave a grandparent behind. A child can go
    * away between the frontier read that selected it and this commit. */
+  /** Name the session file this store belongs to. The store's own name is a hash
+   * of it, which nothing can turn back into the path. */
+  recordSessionFile(path: string): void;
+  /** The session file this store names, or undefined for a store that no version
+   * with this record has opened. */
+  sessionFile(): SessionFileRecord | undefined;
   hasEntry(entryId: string): boolean;
   insertMessage(m: {
     entryId: string;
@@ -240,6 +253,20 @@ export declare class LcmStore {
   } | null;
   /** The row of every entry the store holds. Rows are appended in branch order. */
   rowsOf(entryIds: readonly string[]): Map<string, number>;
+  /** Put the rows of these entries in the given order, for a host whose events
+   * do not arrive in the order of its session. A row the list does not name
+   * stays behind the one it follows. A summary is dropped when the messages under
+   * it no longer lie together the way it read them. Null while a pass is live:
+   * it holds on to the rows it started with. */
+  arrange(entryIds: readonly string[]): {
+    moved: number;
+    dropped: number;
+  } | null;
+  /** The first of these entries that is not behind all others before it, with the
+   * ones after it, or null when all are in order. `start` is the last row that
+   * stays. */
+  /** Give messages new row ids, in every table that names one. The ids pass
+   * through negative numbers, because the new one can still be taken. */
   uncoveredMessagesInSpan(firstEntryId: string, lastEntryId: string, run?: string): StoredMessage[];
   /** Minimal top-level cover: no summary's child, oldest first, dropping any node
    * whose span sits inside the previous kept one, which is what keeps the cover
@@ -750,6 +777,16 @@ export interface RawEntryLike {
 export interface RawIngestDelta {
   startIndex: number;
   reset: boolean;
+}
+```
+
+### SessionFileRecord
+
+```ts
+export interface SessionFileRecord {
+  path: string;
+  /** The folder's identity on its disk when the store was last opened. */
+  folder: string | undefined;
 }
 ```
 
