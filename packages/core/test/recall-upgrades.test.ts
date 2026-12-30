@@ -797,3 +797,49 @@ test("searchSessions: an unbalanced-quote query runs a phrase search", () => {
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("grepView: a page that has no room for all hits goes on behind the last one it shows", () => {
+  const store = new LcmStore(":memory:");
+  for (let i = 0; i < 200; i++) {
+    const tool = i % 2 === 0 ? "[tool:read] " : "";
+    const text = `${tool}needle ${i} ${"filler ".repeat(70)}`;
+    store.insertMessage({ entryId: `n${i}`, role: "assistant", text, tokens: 1, timestamp: i });
+  }
+  const ways: Array<[string, object, number]> = [
+    ["query", { query: "needle" }, 200],
+    ["tool", { query: "needle", toolName: "read" }, 100],
+    ["pattern", { pattern: "needle \\d" }, 200],
+  ];
+  for (const [name, search, count] of ways) {
+    for (const limit of [200, 70, 20]) {
+      const seen: string[] = [];
+      let offset = 0;
+      for (let page = 0; page < 30; page++) {
+        const view = grepView(store, (text) => text, { ...search, limit, offset });
+        assert.ok(view.ok);
+        const shown = [...view.text.matchAll(/^\[(n\d+)[\] ]/gm)].map((match) => match[1]!);
+        assert.equal(view.details.hits, shown.length);
+        assert.match(
+          view.text,
+          new RegExp(`(?:${offset + 1}\\.\\.${offset + shown.length} |^Found )`),
+        );
+        seen.push(...shown);
+        const next = /pass offset (\d+)/.exec(view.text)?.[1];
+        if (next === undefined) break;
+        offset = Number(next);
+      }
+      assert.equal(seen.length, count, `${name}, limit ${limit}`);
+      assert.equal(new Set(seen).size, count, `${name}, limit ${limit}`);
+    }
+  }
+  // Every match is named before the search goes on behind the place it stopped at.
+  let reads = 0;
+  const cut = grepView(store, (text) => text, {
+    pattern: "needle",
+    limit: 200,
+    now: () => (reads++ < 380 ? 0 : 5_000),
+  });
+  assert.ok(cut.ok && cut.details.after === undefined && cut.details.stopped === "page");
+  assert.match(cut.text, /pass offset \d+ for the next page\.$/);
+  store.close();
+});
