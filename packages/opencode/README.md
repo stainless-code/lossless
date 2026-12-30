@@ -29,7 +29,9 @@ To keep sidecars inside the project, set `sidecarDir` to `"./.lossless"`.
 ## Quick start
 
 The plugin needs no configuration. Passive mirroring starts immediately, and swaps begin
-once context crosses the swap point. The commands all start with `lossless-*`:
+once context crosses the swap point. You can install it in a session that is already running.
+With `assembly` on, the first request after the install stores the turns before it, back to
+the last compaction, and puts a store that an older version filled in the wrong order right. The commands all start with `lossless-*`:
 
 ```sh
 /lossless-status    # message and compaction summary counts per live sidecar

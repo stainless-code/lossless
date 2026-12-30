@@ -4,7 +4,7 @@
  * dedupes instead of doubling the history. The map is pure: no store, no host
  * call, and no clock. */
 
-import type { AlignedEntry, AssemblyMsg } from "lossless-core";
+import type { AlignedEntry, AssemblyMsg, IngestibleEntry, LcmRole } from "lossless-core";
 
 import type { SessionMessageInfo } from "./host.ts";
 import { toolText } from "./ingest.ts";
@@ -16,6 +16,9 @@ import { toolText } from "./ingest.ts";
  * in the history. */
 export interface StoredEntries {
   readonly entries: AlignedEntry[];
+  /** The rows the mirror stores for each entry, by its id and in the order of
+   * the session. An answer that is still being written has none yet. */
+  readonly rows: ReadonlyMap<string, readonly IngestibleEntry[]>;
   readonly raw: AssemblyMsg[];
   readonly sources: Map<AssemblyMsg, SessionMessageInfo>;
   /** Stored messages the mirror does not turn into an entry (synthetic notes,
@@ -62,6 +65,7 @@ const PART_SEPARATOR = "\n\n";
 
 interface Part {
   readonly entryId: string;
+  readonly role: LcmRole;
   readonly text: string;
 }
 
@@ -70,6 +74,7 @@ export function storedEntries(
   messages: readonly SessionMessageInfo[],
 ): StoredEntries {
   const entries: AlignedEntry[] = [];
+  const rows = new Map<string, readonly IngestibleEntry[]>();
   const raw: AssemblyMsg[] = [];
   const sources = new Map<AssemblyMsg, SessionMessageInfo>();
   const hostOnly = new Set<string>();
@@ -113,11 +118,14 @@ export function storedEntries(
     const text = parts.map((part) => part.text).join(PART_SEPARATOR);
     const wrapper: AssemblyMsg = { role: message.type, content: text };
     entries.push({ entryId: last.entryId, role: message.type, text });
+    const timestamp = message.time?.created ?? Date.now();
+    rows.set(last.entryId, isOpen(message) ? [] : parts.map((part) => ({ ...part, timestamp })));
     raw.push(wrapper);
     sources.set(wrapper, message);
   }
   return {
     entries,
+    rows,
     raw,
     sources,
     hostOnly,
@@ -127,6 +135,18 @@ export function storedEntries(
     ...(answerID === undefined ? {} : { answerID }),
     ...(checkpoint === undefined ? {} : { checkpoint }),
   };
+}
+
+/** An answer the host is still writing. Its text would be stored half finished,
+ * and a stored row is never replaced. */
+function isOpen(message: SessionMessageInfo): boolean {
+  return (
+    message.type === "assistant" &&
+    message.time !== undefined &&
+    message.time.completed === undefined &&
+    message.finish === undefined &&
+    message.error === undefined
+  );
 }
 
 /** A checkpoint this adapter wrote carries a marker this validates field by
@@ -190,7 +210,7 @@ function messageParts(sessionID: string, message: SessionMessageInfo): Part[] {
 function userParts(sessionID: string, message: SessionMessageInfo): Part[] {
   const text = userText(message);
   if (text.trim().length === 0) return [];
-  return [{ entryId: `${sessionID}:prompt:${message.id}`, text }];
+  return [{ entryId: `${sessionID}:prompt:${message.id}`, role: "user", text }];
 }
 
 /** The same rendering `userEntry` stores, attachments included, so the span
@@ -240,7 +260,11 @@ function assistantParts(sessionID: string, message: SessionMessageInfo): Part[] 
     if (record.type === "text") {
       const ordinal = textOrdinal++;
       if (typeof record.text !== "string" || record.text.trim().length === 0) continue;
-      parts.push({ entryId: `${sessionID}:text:${message.id}:${ordinal}`, text: record.text });
+      parts.push({
+        entryId: `${sessionID}:text:${message.id}:${ordinal}`,
+        role: "assistant",
+        text: record.text,
+      });
       continue;
     }
     if (record.type === "tool") {
@@ -279,5 +303,5 @@ function toolPart(sessionID: string, messageID: string, part: unknown): Part | u
         ? toolText(record.name, state.input, { status: "error", error: state.error })
         : undefined;
   if (text === undefined || text.trim().length === 0) return undefined;
-  return { entryId: `${sessionID}:tool:${messageID}:${record.id}`, text };
+  return { entryId: `${sessionID}:tool:${messageID}:${record.id}`, role: "toolResult", text };
 }

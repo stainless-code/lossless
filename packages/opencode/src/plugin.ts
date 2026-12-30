@@ -21,6 +21,7 @@ import { statusCommand, statusLine, passCommand, reportCommand } from "./command
 import { createCheckpointWriter } from "./compaction.ts";
 import { createContextProjector, type ProjectionOptions } from "./context.ts";
 import { defaultSidecarDir, FALLBACK_SIDECAR_DIR } from "./default-sidecar-dir.ts";
+import { followHistory } from "./history.ts";
 import type { ModelRef, OpencodeContext, Registration, SessionMessageInfo } from "./host.ts";
 import { compactionMark, mirror, mirrorBusEvent, toolEntry, userEntry } from "./ingest.ts";
 import {
@@ -342,10 +343,14 @@ export async function setupOpencodeLossless(
                 }
                 throw new Error("this session has no model to summarize with");
               }
+              const store = sidecars.for(sessionID);
+              const rowsOf = followHistory(store, mapped, (row) =>
+                record({ ts: Date.now(), session: sessionID, ...row }),
+              );
               return runLosslessPass(
-                { store: (id) => sidecars.for(id), ctx, model, record },
+                { store: () => store, ctx, model, record },
                 sessionID,
-                mapped.entries,
+                rowsOf(mapped.entries.map((entry) => entry.entryId)),
                 {
                   targetTokens: options.summaryTokens,
                   stage: "direct",
