@@ -498,29 +498,6 @@ test("command: doctor with no summaries prints no depth rows", async () => {
   }
 });
 
-test("command: unknown subcommand falls back to status summary", async () => {
-  const { env, liveStore, handler, notifications } = bootstrap();
-  try {
-    liveStore.insertMessage({
-      entryId: "u1",
-      role: "user",
-      text: "whatever",
-      tokens: 10,
-      timestamp: Date.now(),
-    });
-
-    await handler("bogus");
-
-    assert.ok(
-      notifications.some((n) => n.includes("1 messages") && n.includes("0 summaries")),
-      "fallback prints the status line",
-    );
-    liveStore.close();
-  } finally {
-    env.restore();
-  }
-});
-
 test("command: doctor shows the resolved summarizer chain and its config", async () => {
   const { env, liveStore, handler, notifications, levels } = bootstrap({
     config: { summarizer: ["a/one", "ghost/x"] },
@@ -651,51 +628,75 @@ test("command: doctor reports integrity, and --repair fixes what it can", async 
   }
 });
 
-test("command: doctor reports an orphan Pi sidecar but never the live store", async () => {
-  const { env, liveStore, livePath, handler, notifications } = bootstrap();
+test("command: doctor and diagnose name leftover files, not the stores of other sessions", async () => {
+  const { env, liveStore, handler, notifications } = bootstrap();
   try {
-    const liveName = `${hashPath(livePath)}.db`;
-    const orphanDb = join(env.lcmDir, "deadbeefdeadbeef.db");
-    const orphan = makeStoreWithMessage(orphanDb, "o1", "history from a gone session");
-    orphan.close();
-    await handler("doctor");
-    const doctor = notifications.find((n) => n.startsWith("LCM doctor"))!;
-    assert.ok(doctor.includes("orphan-sidecar (info)"), doctor);
-    assert.ok(doctor.includes("sidecar(s) not open in this process"), doctor);
-    const sample = doctor
-      .split("\n")
-      .find((line) => line.startsWith("    ") && line.includes(orphanDb));
-    assert.ok(sample, `the finding names the orphan path: ${doctor}`);
-    assert.ok(!sample.includes(liveName), `the live store never reports: ${sample}`);
+    makeStoreWithMessage(join(env.lcmDir, "deadbeefdeadbeef.db"), "o1", "another session").close();
+    writeFileSync(join(env.lcmDir, "feedfeedfeedfeed.db-wal"), "a log without its store");
+    for (const command of ["doctor", "diagnose"]) {
+      await handler(command);
+      const said = notifications.at(-1)!;
+      assert.match(
+        said,
+        /orphan-sidecar \(info\).* 1 x these files belong to a store that is gone/,
+      );
+      assert.ok(said.includes("feedfeedfeedfeed.db-wal"), said);
+      const finding = said.slice(said.indexOf("orphan-sidecar"), said.indexOf("feedfeed"));
+      assert.ok(!finding.includes("deadbeef"), finding);
+    }
     liveStore.close();
   } finally {
     env.restore();
   }
 });
 
-test("command: diagnose carries the orphan Pi sidecar finding", async () => {
-  const { env, liveStore, livePath, handler, notifications } = bootstrap({
-    usage: { tokens: 60_000, contextWindow: 200_000 },
-  });
+test("command: bare /lcm is the status, and an unknown subcommand says so", async () => {
+  const { env, liveStore, handler, notifications, levels } = bootstrap();
   try {
-    const orphanStem = "deadbeefdeadbeef";
-    const orphan = makeStoreWithMessage(
-      join(env.lcmDir, `${orphanStem}.db`),
-      "o1",
-      "history from a gone session",
+    await handler("status");
+    for (const bare of [undefined, "", "  "]) {
+      await handler(bare);
+      assert.equal(notifications.at(-1), notifications[0]);
+    }
+    await handler("stats");
+    assert.match(
+      notifications.at(-1)!,
+      /^LCM: there is no `\/lcm stats`\. Use one of settings, status,/,
     );
-    orphan.close();
-    await handler("diagnose");
-    const bundle = notifications.find((n) => n.startsWith("LCM diagnose bundle"))!;
-    assert.ok(bundle, notifications.join(" | "));
-    assert.ok(bundle.includes("orphan-sidecar (info)"), bundle.slice(0, 2000));
-    const sample = bundle
-      .split("\n")
-      .find((line) => line.includes(`${orphanStem}.db`) && line.includes("~/.pi/agent/lcm"));
-    assert.ok(sample, `the finding names the orphan path: ${bundle.slice(0, 2000)}`);
-    assert.ok(
-      !sample.includes(`${hashPath(livePath)}.db`),
-      `the live store never reports: ${sample}`,
+    assert.equal(levels.at(-1), "warning");
+    liveStore.close();
+  } finally {
+    env.restore();
+  }
+});
+
+test("command: report counts this session, and every session with --all", async () => {
+  const { env, liveStore, livePath, handler, notifications } = bootstrap();
+  try {
+    const mine = `${hashPath(livePath)}.db`;
+    for (const session of [mine, "other.db", "other.db"]) {
+      appendMetric({ event: "lcm", kind: "pi-compaction", session, entryId: "e1" });
+    }
+    await handler("report");
+    assert.match(notifications.at(-1)!, /^1 rows across/m);
+    await handler("report --all");
+    assert.match(notifications.at(-1)!, /^3 rows across/m);
+    liveStore.close();
+  } finally {
+    env.restore();
+  }
+});
+
+test("command: a backup that cannot be written says so", async () => {
+  const { env, liveStore, handler, notifications } = bootstrap();
+  try {
+    liveStore.backup = () => {
+      throw new Error("database or disk is full");
+    };
+    await handler("backup");
+    assert.equal(
+      notifications.at(-1),
+      "LCM backup failed, nothing was written: database or disk is full",
     );
     liveStore.close();
   } finally {
@@ -939,17 +940,8 @@ test("command: every advertised subcommand has a branch, and none falls through"
       if (sub !== "settings") {
         assert.ok(notifications.length > 0, `${sub} produced no notification`);
       }
-      assert.ok(
-        !notifications.some((n) => / KB in /.test(n)),
-        `${sub} fell through to the generic notice: ${notifications.join(" | ")}`,
-      );
+      assert.ok(!notifications.some((n) => n.includes("there is no")), notifications.join(" | "));
     }
-    notifications.length = 0;
-    await handler("nonsense");
-    assert.ok(
-      notifications.some((n) => / KB in /.test(n)),
-      notifications.join(" | "),
-    );
     liveStore.close();
   } finally {
     env.restore();
@@ -962,11 +954,14 @@ test("command: status shows a corrected window beside Pi's belief", async () => 
     model: { provider: "test", id: "test-model" },
   });
   try {
-    // A provider stated the real window on an earlier turn. The turn's own
-    // occupancy still reads Pi's belief here, so the line has to show both
-    // numbers rather than silently replacing one with the other.
+    // Swaps are measured against the smaller window, so the shares are too.
     liveStore.setModelWindow("test/test-model", 200_000, "provider-error");
+    for (const command of ["doctor", "diagnose"]) {
+      await handler(command);
+      assert.match(notifications.at(-1)!, /window: 200\.0k/);
+    }
     await handler("status");
+    assert.match(notifications.at(-1)!, /^context: 30% of 200\.0k$/m);
     assert.match(
       notifications.at(-1)!,
       /^window: Pi believes 400\.0k, corrected to 200\.0k \(provider-error\)$/m,

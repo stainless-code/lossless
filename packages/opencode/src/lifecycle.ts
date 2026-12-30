@@ -274,14 +274,7 @@ export function diagnoseCommand(deps: LifecycleDeps): CommandDefinition {
           }
         }
         const stats = store.stats();
-        const livePaths = deps.sidecars.ids().map((id) => deps.sidecars.pathFor(id));
-        const currentPath = deps.sidecars.pathFor(input.sessionID);
-        if (!livePaths.includes(currentPath)) livePaths.push(currentPath);
-        const integrity = checkIntegrity(store, {
-          sidecarDir: deps.sidecars.dir,
-          liveSidecarPaths: livePaths,
-          sidecarExtension: deps.sidecars.extension,
-        });
+        const integrity = checkIntegrity(store);
         let model: ModelRef | undefined;
         try {
           model = await deps.model?.(input.sessionID);

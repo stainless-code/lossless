@@ -31,7 +31,8 @@ once context crosses the soft threshold (default: 70% of the model's window).
 /lcm settings   # the LCM Cockpit, live gauge, cycle-edit every threshold
 /lcm backup     # copy the live store to a timestamped file
 /lcm export     # write the full store as JSONL (verbatim; see Security notes)
-/lcm report     # metrics summary for the current session
+/lcm report     # metrics summary for this session; add --all for every session
+                # in the log
 /lcm dump       # read-only dump of the session sidecar; add --include-removed
                 # to keep removed-branch rows, --save <path> to write mode 0600
 /lcm doctor     # diagnostics: store checks, thresholds, summarizer chain,

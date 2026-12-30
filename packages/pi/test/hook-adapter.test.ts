@@ -1694,6 +1694,35 @@ test("adapter: a compaction next to a hanging pass keeps what that pass has stor
   }
 });
 
+test("adapter: report and dump find the rows this extension wrote for the session", async () => {
+  const rowsOf = async (sessionFile: string, entries: FakeEntry[]) => {
+    const fake = makeFakePi();
+    mod(fake.pi as never);
+    await startSession(fake.handlers, entries, sessionFile);
+    const ctx = kickCtx(sessionFile, entries, async () => ({ content: [] }));
+    const messages = entries.flatMap((e) => sessionEntryToContextMessages(e as never));
+    await fake.handlers.get("context")!({ messages } as never, ctx as never);
+    await settle();
+    return fake;
+  };
+  await rowsOf(uniqueSessionFile(), agedEntries());
+  const sessionFile = uniqueSessionFile();
+  const fake = await rowsOf(sessionFile, agedEntries());
+  const written = metricsSince(basename(lcmDbPath(sessionFile)), 0).length;
+  assert.ok(written > 0);
+  const said: string[] = [];
+  const run = (command: string) =>
+    fake.commands.get("lcm")!.handler(command, {
+      mode: "tui",
+      ui: { notify: (message: string) => void said.push(message) },
+      sessionManager: sessionManagerOf([], sessionFile),
+    } as never);
+  await run("report");
+  assert.ok(said.at(-1)!.includes(`\n${written} rows across `), said.at(-1));
+  await run("dump");
+  assert.ok(said.at(-1)!.includes(`\nmetrics: ${written} row(s) for this session`), said.at(-1));
+});
+
 test("adapter: Pi's own head compaction is recorded once, with the occupancy of that turn", async () => {
   const fake = makeFakePi();
   mod(fake.pi as never);
