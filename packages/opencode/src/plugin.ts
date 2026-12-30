@@ -286,6 +286,7 @@ export async function setupOpencodeLossless(
       const healingSessions = new Set<string>();
       const lifecycle: LifecycleDeps = {
         sidecars,
+        history: (sessionID) => ctx.session.context({ sessionID }),
         options: {
           assembly: options.assembly,
           sidecarSource: options.sidecarSource,

@@ -9,7 +9,7 @@ import {
   type ExportRow,
   type ExportSummaryRow,
 } from "../src/export.ts";
-import { importTranscript, parseExport } from "../src/import.ts";
+import { type HostSays, importTranscript, parseExport, undoneNote } from "../src/import.ts";
 import { ingestEntries } from "../src/ingest.ts";
 import { LcmStore, TRUNCATED_SUMMARY_PREFIX } from "../src/store.ts";
 
@@ -425,4 +425,88 @@ test("import: a role outside the stored four folds on the way in", () => {
   );
   target.close();
   source.close();
+});
+
+/** The rows of a file, as this version writes it or as 0.3.0 did. */
+function fileOf(store: LcmStore, writtenBy: "now" | "0.3.0" = "now"): ExportRow[] {
+  const lines = exportTranscript(store)
+    .toJSONL()
+    .split("\n")
+    .map((line) => JSON.parse(line) as Record<string, unknown>);
+  if (writtenBy === "0.3.0") for (const line of lines) delete line["removedAt"];
+  const parsed = parseExport(lines.map((line) => JSON.stringify(line)).join("\n"));
+  if ("error" in parsed) throw new Error(parsed.error);
+  return parsed.rows;
+}
+
+const undoneIn = (store: LcmStore): string[] =>
+  store.allMessages().flatMap((m) => (m.removedAt === undefined ? [] : [m.entryId]));
+const told = (store: LcmStore): string[] =>
+  store.readyFrontier("e00", "e05").map((node) => node.text);
+
+test("import: what was undone stays undone, and no summary tells it", () => {
+  const source = seeded();
+  source.setRemoved(["e04", "e05"], 77);
+  const target = new LcmStore(":memory:");
+  const result = importTranscript(target, fileOf(source));
+  assert.equal(result.undone, 2);
+  assert.equal(result.marksMissing, undefined);
+  assert.equal(undoneNote(result), " 2 messages are marked as undone.");
+  assert.deepEqual(undoneIn(target), ["e04", "e05"]);
+  assert.equal(target.messageByEntryId("e04")?.removedAt, 77);
+  assert.deepEqual(told(target), ["leaf over e00..e02"]);
+  assert.deepEqual(undoneNote(importTranscript(new LcmStore(":memory:"), fileOf(seeded()))), "");
+  source.close();
+  target.close();
+});
+
+test("import: a file without the marks says so, and nothing is guessed", () => {
+  const source = seeded();
+  source.setRemoved(["e04", "e05"], 77);
+  const rows = fileOf(source, "0.3.0");
+  const target = new LcmStore(":memory:");
+  const result = importTranscript(target, rows);
+  assert.deepEqual([result.undone, result.marksMissing], [0, true]);
+  assert.match(
+    undoneNote(result),
+    /does not say which .* older version wrote it\. Others can come back/,
+  );
+  assert.deepEqual(undoneIn(target), []);
+  target.close();
+
+  // What the host proves counts all the same.
+  const says = (id: string): HostSays =>
+    id === "e00" ? "unknown" : id > "e03" ? "undone" : "live";
+  const other = new LcmStore(":memory:");
+  const proven = importTranscript(other, rows, says);
+  assert.deepEqual([proven.undone, proven.marksMissing], [2, true]);
+  assert.match(
+    undoneNote(proven),
+    / 2 messages are marked as undone, because this session shows it\./,
+  );
+  assert.deepEqual(undoneIn(other), ["e04", "e05"]);
+  other.close();
+
+  const all = importTranscript(new LcmStore(":memory:"), rows, (id) =>
+    id > "e03" ? "undone" : "live",
+  );
+  assert.equal(all.marksMissing, undefined, "the host knows every message");
+  source.close();
+});
+
+test("import: the host knows better than the file, which can be from before", () => {
+  const source = seeded();
+  source.setRemoved(["e00", "e01"], 77);
+  const target = new LcmStore(":memory:");
+  // Meanwhile `e00` came back, and `e05` was undone.
+  importTranscript(target, fileOf(source), (id) =>
+    id === "e00" ? "live" : id === "e05" ? "undone" : "unknown",
+  );
+  assert.deepEqual(undoneIn(target), ["e01", "e05"]);
+  // A second time, for rows that are there: the file changes nothing about them.
+  target.setRemoved(["e01"], null);
+  importTranscript(target, fileOf(source));
+  assert.deepEqual(undoneIn(target), ["e05"]);
+  source.close();
+  target.close();
 });

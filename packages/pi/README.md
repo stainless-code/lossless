@@ -135,8 +135,7 @@ that session's index, it is a past session the cross-session scope can no longer
 read. Before deleting, gc writes one transcript export for each store, and nothing
 re-indexes it by itself. `/lcm import <file>` in a new session brings
 its messages and summaries back. It does not bring back the longer texts behind the summaries,
-their file lists, the marks on removed messages, the token ratio or the session the
-store belonged to. The exports go beside the stores they protect, next to
+their file lists, the token ratio or the session the store belonged to. The exports go beside the stores they protect, next to
 `/lcm backup`'s copies, never into the directory Pi was started from: it holds
 stored bytes, secrets included.
 

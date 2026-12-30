@@ -131,6 +131,8 @@ interface CtxOptions {
   complete?: (model: unknown, request: unknown, options?: unknown) => Promise<unknown>;
   levels?: string[];
   capture?: { component?: { handleInput(data: string): void } };
+  /** The entries of the session, and those on its active branch. */
+  entries?: { all: string[]; branch: string[] };
 }
 
 function makeCtx(sessionFile: string, notifications: string[], opts?: CtxOptions) {
@@ -139,6 +141,8 @@ function makeCtx(sessionFile: string, notifications: string[], opts?: CtxOptions
     sessionManager: {
       getSessionFile: () => sessionFile,
       getSessionId: () => "pi-command-test",
+      getEntries: () => (opts?.entries?.all ?? []).map((id) => ({ id })),
+      getBranch: () => (opts?.entries?.branch ?? []).map((id) => ({ id })),
     },
     getContextUsage: () => opts?.usage,
     model: opts?.model,
@@ -591,6 +595,36 @@ test("command: import restores an exported file and refuses a foreign one", asyn
     assert.ok(notifications.some((n) => n.includes("LCM import refused: line 1 has version")));
 
     assert.ok(JSON.parse(exported.split("\n")[0]!).v === EXPORT_VERSION);
+    liveStore.close();
+  } finally {
+    env.restore();
+  }
+});
+
+test("command: import marks what the session left behind, also from an older file", async () => {
+  const ids = ["m1", "m2", "m3", "other"];
+  const { env, liveStore, handler, notifications } = bootstrap({
+    entries: { all: ["m1", "m2", "m3"], branch: ["m1", "m3"] },
+  });
+  try {
+    const lines = ids.map((entryId, i) => ({
+      v: EXPORT_VERSION,
+      rowType: "message",
+      entryId,
+      role: "user",
+      text: `text ${entryId}`,
+      tokens: 1,
+      timestamp: i,
+    }));
+    writeFileSync(join(env.cwd, "old.jsonl"), lines.map((l) => JSON.stringify(l)).join("\n"));
+    await handler("import old.jsonl");
+    const answer = notifications.at(-1)!;
+    assert.match(answer, /4 messages .* restored/);
+    assert.match(answer, /does not say which .* 1 message is marked as undone, because this/);
+    assert.deepEqual(
+      liveStore.allMessages().flatMap((m) => (m.removedAt === undefined ? [] : [m.entryId])),
+      ["m2"],
+    );
     liveStore.close();
   } finally {
     env.restore();
