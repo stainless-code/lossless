@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -306,6 +306,15 @@ test("integrity: files whose store is gone are reported, the store of another se
     assert.equal(leftover()?.severity, "info");
     assert.equal(leftover()?.count, 2);
     assert.deepEqual(leftover()?.sample, [join(dir, "gone.db-shm"), join(dir, "gone.db-wal")]);
+    // A backup that runs, and one that was stopped long ago.
+    const [running, stopped] = ["0a1b2c3d", "4e5f6a7b"].map((id) =>
+      join(dir, `this.db.backup-1.${id}.part`),
+    ) as [string, string];
+    writeFileSync(running, "half a copy");
+    writeFileSync(stopped, "half a copy");
+    utimesSync(stopped, 1, 1);
+    assert.equal(leftover()?.count, 3);
+    assert.ok(leftover()?.sample.includes(stopped));
   } finally {
     open.close();
     store.close();

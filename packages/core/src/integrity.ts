@@ -168,7 +168,8 @@ const CHECKS: { readonly [K in FindingKind]: Check<K> } = {
           kind: "orphan-sidecar",
           severity: "info",
           count: snap.orphanSidecars.length,
-          detail: "these files belong to a store that is gone; they can be deleted by hand",
+          detail:
+            "these files are left from a store that is gone or a backup that was stopped; they can be deleted by hand",
           sample: snap.orphanSidecars.slice(0, SAMPLE),
         },
 
