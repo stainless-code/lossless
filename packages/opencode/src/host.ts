@@ -223,6 +223,12 @@ export interface EventDomain {
   subscribe(): AsyncIterable<unknown>;
 }
 
+/** Values the host keeps for this plugin, in the database that holds its sessions. */
+export interface StorageDomain {
+  get(key: string): Promise<unknown>;
+  set(key: string, value: string): Promise<void>;
+}
+
 /** What a generation hook receives for one model request. The host builds it
  * from the session's own messages, so the adapter can read the same history
  * the model is about to see. `messages` and `system` are the live draft the
@@ -285,4 +291,6 @@ export interface OpencodeContext {
   readonly event: EventDomain;
   readonly generate?: GenerateText;
   readonly model?: ModelDomain;
+  readonly storage?: StorageDomain;
+  readonly app?: { readonly channel: string };
 }

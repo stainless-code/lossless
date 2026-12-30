@@ -12,6 +12,7 @@ import type {
   SessionCreateInput,
   SessionDomain,
   SessionMessageInfo,
+  StorageDomain,
   ToolAfterPayload,
   ToolEditor,
 } from "../../src/host.ts";
@@ -158,6 +159,7 @@ export interface FakeExtras {
   readonly generate?: GenerateText;
   readonly model?: ModelDomain;
   readonly history?: SessionMessageInfo[];
+  readonly storage?: StorageDomain;
   /** Session calls a test scripts: a reader test owns create, wait, and the
    * child's stored messages. */
   readonly session?: Partial<SessionDomain>;
@@ -179,6 +181,7 @@ export function fakeHost(options: Record<string, unknown> = {}, extras: FakeExtr
     session: makeSession(host, sessionHooks, prompts, children, history, extras),
     ...(extras.generate === undefined ? {} : { generate: extras.generate }),
     ...(extras.model === undefined ? {} : { model: extras.model }),
+    ...(extras.storage === undefined ? {} : { storage: extras.storage }),
     tool: {
       hook(
         name: "execute.after",
