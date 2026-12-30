@@ -125,6 +125,7 @@ export function grepAnswer(deps: RecallToolDeps, callerSessionID: string, input:
     query,
     ...(typeof args.limit === "number" ? { limit: args.limit } : {}),
     ...filters,
+    ...(args.include_removed === true ? { includeRemoved: true } : {}),
     expandTool: "lcm_expand",
   });
   const hits = view.ok && typeof view.details.hits === "number" ? view.details.hits : 0;

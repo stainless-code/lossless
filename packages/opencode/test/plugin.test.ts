@@ -147,7 +147,10 @@ describe("setupOpencodeLossless", () => {
     const cleanup = await setupOpencodeLossless(host.ctx, host.options);
     expect(host.sessionHooks.prompt).toBeDefined();
     expect(host.sessionHooks.compaction).toBeDefined();
-    expect(host.sessionHooks.context).toBeUndefined();
+    // Without the projection the hook only looks for undone messages.
+    const request = { sessionID: "ses_any", messages: [{ role: "user" }] };
+    await host.sessionHooks.context?.(request as never);
+    expect(request.messages).toEqual([{ role: "user" }]);
     expect(host.toolHooks["execute.after"]).toBeDefined();
     expect(host.tools.map((tool) => tool.name).sort()).toEqual([
       "lcm_describe",
@@ -167,7 +170,7 @@ describe("setupOpencodeLossless", () => {
       "lossless-heal",
     ]);
     await cleanup();
-    expect(host.disposals.length).toBe(6);
+    expect(host.disposals.length).toBe(7);
   });
 
   it("mirrors a prompt, assistant text, and tool traffic into the sidecar", async () => {
@@ -291,7 +294,6 @@ describe("setupOpencodeLossless", () => {
   it("registers neither the projection nor the pass command while assembly is off", async () => {
     const host = fakeHost({ sidecarDir: tempDir(), assembly: false });
     const cleanup = await setupOpencodeLossless(host.ctx, host.options);
-    expect(host.sessionHooks.context).toBeUndefined();
     expect(host.commands.map((command) => command.name)).toEqual([
       "lossless-status",
       "lossless-report",

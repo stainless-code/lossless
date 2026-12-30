@@ -45,6 +45,7 @@ import { DEFAULT_READER_TIMEOUT_MS, createReader } from "./reader.ts";
 import { Sidecars } from "./sidecars.ts";
 import { SUMMARIZER_HEAL_TOKENS, summarizerConfig } from "./summarizer.ts";
 import { registerExpandQueryTool, registerRecallTools } from "./tools.ts";
+import { markUndone } from "./undone.ts";
 
 export const PLUGIN_ID = "opencode-lossless";
 
@@ -148,6 +149,23 @@ export async function setupOpencodeLossless(
     redact,
     timeoutMs: options.readerTimeoutMs,
   });
+  // An undo takes effect with the next prompt, so one look for each prompt is
+  // enough. It comes before anything can search, in this session or another.
+  const lookedForUndo = new Set<string>();
+  const followUndo = async (sessionID: string): Promise<void> => {
+    if (reader.isReader(sessionID) || lookedForUndo.has(sessionID)) return;
+    lookedForUndo.add(sessionID);
+    const store = sidecars.peek(sessionID);
+    if (!store) return;
+    try {
+      const change = markUndone(store, sessionID, await ctx.session.context({ sessionID }));
+      if (change.removed + change.restored > 0) {
+        record({ ts: Date.now(), session: sessionID, kind: "branch-removed", ...change });
+      }
+    } catch (error) {
+      failMirror(sessionID, error);
+    }
+  };
   const checkpoint = options.assembly
     ? createCheckpointWriter({ ctx, options, sidecars, windowOf })
     : undefined;
@@ -155,6 +173,7 @@ export async function setupOpencodeLossless(
   registrations.push(
     await ctx.session.hook("prompt", (event) => {
       if (reader.isReader(event.sessionID) && !reader.isActive(event.sessionID)) return;
+      lookedForUndo.delete(event.sessionID);
       try {
         mirror(sidecarOf(event.sessionID), userEntry(event.sessionID, event));
       } catch (error) {
@@ -337,16 +356,19 @@ export async function setupOpencodeLossless(
     }),
   );
 
-  if (options.assembly) {
+  if (!options.assembly) {
+    registrations.push(await ctx.session.hook("context", (event) => followUndo(event.sessionID)));
+  } else {
     const projector = createContextProjector({ ctx, options, sidecars, windowOf });
     registrations.push(
-      await ctx.session.hook("context", (event) => {
+      await ctx.session.hook("context", async (event) => {
         // The reader child gets its instructions as the only system part.
         // The agent prompt and the parent projection stay out.
         if (reader.isReader(event.sessionID)) {
           reader.resetSystem(event.system);
           return;
         }
+        await followUndo(event.sessionID);
         return projector.project(event);
       }),
     );
