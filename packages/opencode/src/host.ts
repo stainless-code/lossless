@@ -265,12 +265,8 @@ export interface ModelCatalog {
   readonly data: readonly ModelInfo[];
 }
 
-/** The host's model catalogue. `list` is the async route the promise plugin
- * exposes. `get` is the synchronous lookup the host's model editor offers, and
- * the promise context does not, so it stays optional and `find` resolves only
- * where the host supplies it. */
+/** The host's model catalogue. */
 export interface ModelDomain {
-  get?(providerID: string, modelID: string): ModelInfo | undefined;
   list(input?: unknown): Promise<ModelCatalog>;
 }
 

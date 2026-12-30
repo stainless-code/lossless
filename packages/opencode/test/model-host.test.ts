@@ -1,17 +1,13 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import type { GenerateText, ModelDomain, ModelRef, OpencodeContext } from "../src/host.ts";
+import type { GenerateText, ModelInfo, ModelRef, OpencodeContext } from "../src/host.ts";
 import { modelKey, opencodeModelHost } from "../src/model-host.ts";
 import { fakeHost } from "./support/opencode-fake.ts";
 
 const CURRENT: ModelRef = { providerID: "test", id: "m1", variant: "high" };
-const CATALOGUE: ModelDomain = {
-  get: (providerID, modelID) =>
-    providerID === "test" && modelID === "m1"
-      ? { providerID: "test", id: "m1", limit: { context: 200_000, output: 32_000 } }
-      : undefined,
-  list: () => Promise.resolve({ data: [] }),
-};
+const CATALOGUE: readonly ModelInfo[] = [
+  { providerID: "test", id: "m1", limit: { context: 200_000, output: 32_000 } },
+];
 
 function ctxWith(overrides: Partial<OpencodeContext>): OpencodeContext {
   return { ...fakeHost().ctx, ...overrides };
@@ -26,12 +22,11 @@ describe("modelKey", () => {
 describe("opencodeModelHost", () => {
   it("reports the session model as the auto ref", () => {
     const host = opencodeModelHost(ctxWith({}), CURRENT);
-    expect(host.notices).toEqual({ kind: "none" });
     expect(host.session()).toEqual({ key: "test/m1", reasoning: false, model: CURRENT });
   });
 
   it("resolves a catalogue entry, keeping the running variant on the same model", () => {
-    const host = opencodeModelHost(ctxWith({ model: CATALOGUE }), CURRENT);
+    const host = opencodeModelHost(ctxWith({}), CURRENT, CATALOGUE);
     expect(host.find({ provider: "test", id: "m1" })).toEqual({
       key: "test/m1",
       reasoning: false,
@@ -40,7 +35,7 @@ describe("opencodeModelHost", () => {
     expect(host.find({ provider: "test", id: "m2" })).toBeUndefined();
   });
 
-  it("resolves nothing when the host exposes no synchronous lookup", () => {
+  it("resolves nothing without a catalogue", () => {
     const host = opencodeModelHost(ctxWith({}), CURRENT);
     expect(host.find({ provider: "test", id: "m1" })).toBeUndefined();
   });

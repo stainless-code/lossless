@@ -15,7 +15,7 @@ import {
 } from "lossless-core";
 
 import type { ModelRef, OpencodeContext } from "./host.ts";
-import { opencodeModelHost } from "./model-host.ts";
+import { opencodeModelHost, summarizerCatalogue } from "./model-host.ts";
 import { summarizerConfig, type SummarizerOptions } from "./summarizer.ts";
 
 export interface PassDeps {
@@ -105,9 +105,11 @@ export async function runLosslessPass(
     record({ outcome: "nothing", answers: 0, reason: "no-entries" });
     return { kind: "nothing", reason: "no-entries", ingested: 0 };
   }
+  const summarizer = opts.summarizer ?? {};
+  const catalogue = await summarizerCatalogue(deps.ctx, summarizer);
   const llm = makeLlm(
-    tallyingHost(opencodeModelHost(deps.ctx, deps.model), tally),
-    summarizerConfig(opts.summarizer ?? {}),
+    tallyingHost(opencodeModelHost(deps.ctx, deps.model, catalogue), tally),
+    summarizerConfig(summarizer),
     {
       session: sessionID,
       stage,

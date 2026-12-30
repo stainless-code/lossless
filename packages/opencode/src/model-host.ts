@@ -16,27 +16,47 @@ import {
   type Usage,
 } from "lossless-core";
 
-import type { ModelRef, OpencodeContext } from "./host.ts";
+import type { ModelInfo, ModelRef, OpencodeContext } from "./host.ts";
+import type { SummarizerOptions } from "./summarizer.ts";
 
 export { modelKey };
 
+/** The catalogue a `summarizer` option is looked up in, or nothing when the
+ * option names no model. Read when a pass starts: at plugin setup the host does
+ * not list every configured provider yet. */
+export async function summarizerCatalogue(
+  ctx: OpencodeContext,
+  options: SummarizerOptions,
+): Promise<readonly ModelInfo[]> {
+  const named = [options.summarizer ?? []].flat().some((entry) => entry.includes("/"));
+  if (!named || ctx.model === undefined) return [];
+  return ctx.model.list().then(
+    (catalogue) => catalogue.data,
+    () => [],
+  );
+}
+
 /** A `ModelHost` over the OpenCode plugin context. `session` is the model the
- * session last ran under; `find` resolves a catalogue entry when the host
- * exposes a synchronous lookup, and the chain then falls back to the session
- * model the way `resolveModels` always ends. */
-export function opencodeModelHost(ctx: OpencodeContext, current: ModelRef): ModelHost<ModelRef> {
+ * session last ran under. `find` takes the host's own spelling, where a variant
+ * follows the model after `#`. */
+export function opencodeModelHost(
+  ctx: OpencodeContext,
+  current: ModelRef,
+  catalogue: readonly ModelInfo[] = [],
+): ModelHost<ModelRef> {
   return {
-    notices: { kind: "none" },
+    // A server plugin cannot show a message, so a notice goes where the plugin's
+    // other startup lines go.
+    notices: { kind: "ui", notify: (text) => console.warn(text) },
     session: () => refOf(current),
     find: (requested) => {
-      const info = ctx.model?.get?.(requested.provider, requested.id);
+      const [id, named] = requested.id.split("#");
+      const info = catalogue.find(
+        (candidate) => candidate.providerID === requested.provider && candidate.id === id,
+      );
       if (info === undefined) return undefined;
-      const variant =
-        current.variant !== undefined &&
-        current.providerID === info.providerID &&
-        current.id === info.id
-          ? current.variant
-          : undefined;
+      const running = current.providerID === info.providerID && current.id === info.id;
+      const variant = named ?? (running ? current.variant : undefined);
       return refOf({
         providerID: info.providerID,
         id: info.id,
