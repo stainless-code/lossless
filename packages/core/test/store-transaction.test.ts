@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { once } from "node:events";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -64,4 +66,22 @@ test("store: a nested transaction joins the open one, and a throw inside rolls t
   );
   assert.equal(store.stats().summaries, 1, "the nested throw rolled back the outer write");
   store.close();
+});
+
+test("open: a store that another process has locked for a moment is waited for", async () => {
+  const path = join(mkdtempSync(join(tmpdir(), "lcm-open-")), "store.db");
+  new LcmStore(path).close();
+  const holder = spawn(process.execPath, [
+    "-e",
+    `const { DatabaseSync } = require("node:sqlite");
+     const db = new DatabaseSync(process.argv[1]);
+     db.exec("PRAGMA locking_mode = EXCLUSIVE; BEGIN EXCLUSIVE");
+     console.log("locked");
+     setTimeout(() => db.close(), 200);`,
+    path,
+  ]);
+  const gone = once(holder, "exit");
+  await once(holder.stdout, "data");
+  new LcmStore(path).close();
+  await gone;
 });

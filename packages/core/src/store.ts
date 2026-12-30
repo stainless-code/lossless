@@ -6,6 +6,7 @@ import {
   mkdirSync,
   openSync,
   readFileSync,
+  realpathSync,
   readdirSync,
   statSync,
 } from "node:fs";
@@ -312,10 +313,17 @@ export interface SessionFileRecord {
 }
 
 /** Tells a folder from another one at the same path, such as the empty mount
- * point of a disk that is not mounted. */
+ * point of a disk that is not mounted. The top folder of a disk has none: it has
+ * the same number on every disk, and two disks can take turns in one place. A
+ * folder without a time of birth has none either, since its number may be made up. */
 export function folderIdentity(path: string): string | undefined {
   try {
-    return String(statSync(path, { bigint: true }).ino);
+    const real = realpathSync(path);
+    const folder = statSync(real, { bigint: true });
+    const around = statSync(dirname(real), { bigint: true });
+    const isTop = folder.dev !== around.dev || folder.ino === around.ino;
+    if (isTop || folder.birthtimeNs === 0n) return undefined;
+    return `${folder.ino}:${folder.birthtimeNs}`;
   } catch {
     return undefined;
   }
@@ -674,12 +682,17 @@ export class LcmStore {
       throw new StaleStoreError(generation);
     }
     if (!this.readOnly) {
+      // What meets another connection waits rather than failing at once, and
+      // that begins with the next line.
+      this.db.exec("PRAGMA busy_timeout = 5000;");
       this.db.exec("PRAGMA journal_mode = WAL;");
       this.db.exec("PRAGMA foreign_keys = ON;");
-      // A write behind another connection waits rather than failing at once.
-      this.db.exec("PRAGMA busy_timeout = 5000;");
-      this.db.exec(SCHEMA);
-      migrate(this.db);
+      // In one step: the schema replaces the triggers that feed the search index,
+      // and a message another process adds in between would not be found again.
+      this.transaction(() => {
+        this.db.exec(SCHEMA);
+        migrate(this.db);
+      });
       // A store whose rows cannot satisfy the span index opens without it
       // rather than losing rows: `/lcm doctor` names the duplicates and
       // `--repair` applies the index after dropping the losers.
@@ -1340,6 +1353,9 @@ export class LcmStore {
       const found = this.unsettled(entryIds);
       if (found === null) return { moved: 0, dropped: 0 };
       if (this.hasLiveRun()) return null;
+      // A pass taken for a dead one can still be going. Without its record it
+      // stores nothing more, so no summary names a row that has moved.
+      this.reapPending();
       return this.moveRows(found);
     });
   }

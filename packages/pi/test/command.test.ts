@@ -17,7 +17,7 @@ import { DatabaseSync } from "node:sqlite";
 
 import { LcmStore, ingestEntries } from "lossless-core";
 import { openSessionStore } from "lossless-core";
-import { EXPORT_VERSION } from "lossless-core";
+import { EXPORT_VERSION, importTranscript, parseExport } from "lossless-core";
 import { appendMetric } from "lossless-core";
 import { test } from "vite-plus/test";
 
@@ -275,7 +275,7 @@ test("command: gc dry-run lists candidates without deleting", async () => {
     );
     assert.match(
       said,
-      /^ {2}1 store: does not name its session, because an older version wrote it$/m,
+      /^ {2}1111-old\.db: \d+ KB, does not name its session, because an older version wrote it$/m,
     );
     assert.ok(existsSync(goneDb), "dry run leaves the candidate in place");
   } finally {
@@ -296,15 +296,23 @@ test("command: gc --apply exports transcripts before deleting", async () => {
     assert.ok(!existsSync(goneDb), "candidate 1 deleted");
     assert.ok(!existsSync(goneDb2), "candidate 2 deleted");
     const exports = readdirSync(env.lcmDir).filter((f) => f.startsWith("lcm-export-gc-"));
-    assert.equal(
-      exports.filter((f) => f !== basename(earlierExport)).length,
-      1,
-      "one new export file written beside the stores",
-    );
-    const written = exports.find((f) => f !== basename(earlierExport))!;
-    const content = readFileSync(join(env.lcmDir, written), "utf8");
-    assert.ok(content.includes("ordinary history entry one"));
-    assert.ok(content.includes("ordinary history entry two"));
+    const said = notifications.join("\n");
+    assert.match(said, /removed 2 of 2 .*\nEach one is exported .*, but not the longer texts/);
+    for (const [store, text] of [
+      [goneDb, "ordinary history entry one"],
+      [goneDb2, "ordinary history entry two"],
+    ] as const) {
+      const file = exports.find((f) => f.endsWith(`-${basename(store, ".db")}.jsonl`));
+      assert.ok(file, `an export for ${basename(store)} beside the stores`);
+      assert.equal(statSync(join(env.lcmDir, file)).mode & 0o777, 0o600);
+      const parsed = parseExport(readFileSync(join(env.lcmDir, file), "utf8"));
+      assert.ok("rows" in parsed, "the file can be read back");
+      const restored = new LcmStore(":memory:");
+      importTranscript(restored, parsed.rows);
+      assert.equal(restored.grep(`"${text}"`).length, 1);
+      restored.close();
+    }
+    assert.equal(exports.length, 3);
     assert.ok(
       readFileSync(earlierExport, "utf8") === "earlier run\n",
       "an earlier export is not collected as a store",
@@ -313,10 +321,6 @@ test("command: gc --apply exports transcripts before deleting", async () => {
       readdirSync(env.cwd).filter((f) => f.startsWith("lcm-export-gc-")).length,
       0,
       "nothing lands in the directory Pi was started from",
-    );
-    assert.ok(
-      notifications.some((n) => n.includes("removed 2 of 2")),
-      "success summary reported",
     );
     liveStore.close();
   } finally {

@@ -38,8 +38,8 @@ once context crosses the soft threshold (default: 70% of the model's window).
                 # footprint; add --repair to rebuild the index and drop the rows
                 # nothing can reach
 /lcm gc         # dry-run list of retired stores; add --apply to export then
-                # DELETE them (destructive; the export is written beside the
-                # stores as lcm-export-gc-<timestamp>.jsonl before any deletion)
+                # DELETE them (destructive; each one is first written beside the
+                # stores as lcm-export-gc-<timestamp>-<store>.jsonl)
 /lcm migrate    # dry-run list of stores left at an older schema; add --apply to
                 # upgrade them in place so cross-session search can read them
 /lcm heal       # dry-run repair of tainted summaries; add --apply to spend
@@ -102,15 +102,20 @@ without it as soon as its own session next runs.
 `/lcm gc` removes a store only when its session is known to be gone: the store
 names the session file, the folder around that file can be read and is still the
 same one, the file is not in it, and nobody used the store in the last 24 hours. It
-says for each store why it can go, and how many it kept in doubt. A folder that
+names each store with the reason why it can go, or why it is kept in doubt. Sessions
+in the top folder of a disk always count as in doubt, because another disk can be
+mounted in the same place. A folder that
 cannot be read stops the command, and nothing is deleted. A store that no session
 has opened since version 0.1.6 names no session, so it is always kept. Delete its
 file by hand if you do not need it.
 
 A store `/lcm gc` deletes stops being reachable by later searches: it is not only
 that session's index, it is a past session the cross-session scope can no longer
-read. The transcript export gc writes before deleting keeps the bytes, and
-nothing re-indexes it. That export goes beside the stores it protects, next to
+read. Before deleting, gc writes one transcript export for each store, and nothing
+re-indexes it by itself. `/lcm import <file>` in a new session brings
+its messages and summaries back. It does not bring back the longer texts behind the summaries,
+their file lists, the marks on removed messages, the token ratio or the session the
+store belonged to. The exports go beside the stores they protect, next to
 `/lcm backup`'s copies, never into the directory Pi was started from: it holds
 stored bytes, secrets included.
 

@@ -30,8 +30,8 @@ export type StoreFate =
 
 export interface RetentionPlan {
   removable: GcCandidate[];
-  /** Why stores were kept in doubt, with how many each reason holds. */
-  kept: Map<string, number>;
+  /** Stores nobody can be sure about, and why. */
+  kept: Array<DbFootprint & { why: string }>;
 }
 
 /** A place that could not be read, which says nothing about what is in it. */
@@ -87,12 +87,12 @@ export function retentionPlan(opts: {
   liveDbPath: string | undefined;
   now: number;
 }): RetentionPlan {
-  const plan: RetentionPlan = { removable: [], kept: new Map() };
+  const plan: RetentionPlan = { removable: [], kept: [] };
   for (const footprint of opts.dirs.flatMap(listDbFootprints)) {
     if (footprint.path === opts.liveDbPath) continue;
     const fate = storeFate(footprint, opts.now);
     if (fate.kind === "removable") plan.removable.push({ ...footprint, ...fate });
-    if (fate.kind === "kept") plan.kept.set(fate.why, (plan.kept.get(fate.why) ?? 0) + 1);
+    if (fate.kind === "kept") plan.kept.push({ ...footprint, why: fate.why });
   }
   return plan;
 }
@@ -119,7 +119,10 @@ export function storeFate(store: DbFootprint, now: number): StoreFate {
   } catch (error) {
     throw new UnreadablePlace(folder, error);
   }
-  if (session.folder === undefined || session.folder !== folderIdentity(folder)) {
+  if (session.folder === undefined) {
+    return { kind: "kept", why: `another disk could be at ${folder}, nothing tells them apart` };
+  }
+  if (session.folder !== folderIdentity(folder)) {
     return { kind: "kept", why: `${folder} is not the folder it was, a disk may be missing` };
   }
   if (age < RECENT_USE_MS) return { kind: "kept", why: "used in the last 24 hours" };
