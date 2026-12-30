@@ -4,6 +4,8 @@ export interface Faq {
   answer: string;
   /** The agent, when it is about one of them only. The other one's skill leaves it out. */
   about?: "Pi" | "OpenCode";
+  /** For a person only, or the rest of the skill says it already. */
+  notInSkills?: true;
 }
 
 /** The questions of the help page: there, for agents, and as FAQ data for search engines. */
@@ -21,11 +23,13 @@ export const FAQS: readonly Faq[] = [
   },
   {
     question: "Why does the search find nothing?",
+    notInSkills: true,
     answer:
       "All words have to be in the same message, so a whole question rarely finds something. Two or three words that were really used do. Ask your agent to “search for `staging port`”. [The agent forgot something](/guides/find-something) has more ways.",
   },
   {
     question: "The agent answers from memory and doesn’t look. What can I do?",
+    notInSkills: true,
     answer:
       "Tell it to look: “Use `lcm_grep`, the exact words matter.” The model knows that it has the tool, but it decides by itself when to use it. If you need that often, write the sentence into the instructions of your project.",
   },
@@ -36,18 +40,21 @@ export const FAQS: readonly Faq[] = [
   },
   {
     question: "Pi says “lcm.json ignored …” when it starts. What now?",
+    notInSkills: true,
     about: "Pi",
     answer:
       "A key in your settings is misspelled, or has a value that it can’t have. The message names it. Everything else in the file counts, and a copy of your file is beside it, with `.corrupt` at the end. [Settings in Pi](/reference/pi-settings) has every key with its range.",
   },
   {
     question: "Why does a command in OpenCode answer through the model?",
+    notInSkills: true,
     about: "OpenCode",
     answer:
       "OpenCode gives a plugin no way to show you a text. So the answer goes to the model as a message, and the model repeats it. That costs one request for each command.",
   },
   {
     question: "Does it work in the first version of OpenCode?",
+    notInSkills: true,
     about: "OpenCode",
     answer:
       "No. It needs OpenCode v2, whose plugins can change what goes to the model. `opencode --version` says which one you have.",

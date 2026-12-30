@@ -1,6 +1,6 @@
 ---
 name: opencode-lossless
-description: "Use in an OpenCode v2 session that has opencode-lossless: when something was said earlier and only a summary is left, search the exact words with lcm_grep, lcm_describe, lcm_expand or lcm_expand_query. Also for /lossless-status, report, diagnose, dump, pass, heal, backup, export, import, gc and migrate, for its options in opencode.json, and to install it."
+description: "Use in an OpenCode v2 session that has opencode-lossless: when something was said earlier and only a summary is left, search the exact words with lcm_grep, lcm_describe, lcm_expand or lcm_expand_query. Also for /lossless-status, report, diagnose, dump, pass, heal, backup, export, import, gc and migrate, and for its options in opencode.json."
 license: MIT
 metadata:
   type: composition
@@ -35,30 +35,6 @@ sources:
 <!-- end -->
 
 `lcm_expand` reads messages directly into this session, by `id` of a summary or by `entry_id`. For a lot of text, `lcm_expand_query` is better.
-
-## Install
-
-<!-- page: agents/opencode#install-it -->
-
-```sh
-opencode plugin add opencode-lossless
-```
-
-This writes the plugin into `~/.config/opencode/opencode.json`:
-
-`opencode.json`:
-
-```json
-{
-  "plugins": ["opencode-lossless"]
-}
-```
-
-There is nothing to set. If OpenCode runs in the background, type `opencode reload`.
-
-It works in sessions that you already have, too. The next request keeps everything since OpenCode last compacted them. What was said before that isn't kept, so install it early, if you can.
-
-<!-- end -->
 
 ## Commands
 
@@ -158,20 +134,8 @@ In Pi, there are settings that OpenCode doesn't have: masking can't be turned of
 **Why has nothing been replaced yet?**
 The context isn’t full enough. Up to 70% of it, Lossless only writes along, and `/lcm status` says `projection: none`. It says so for one more request after that, because the summaries have to be written first. If you want it earlier, [move the line](https://stainless-code.com/lossless/settings/when-to-replace/opencode.md).
 
-**Why does the search find nothing?**
-All words have to be in the same message, so a whole question rarely finds something. Two or three words that were really used do. Ask your agent to “search for `staging port`”. [The agent forgot something](https://stainless-code.com/lossless/guides/find-something/opencode.md) has more ways.
-
-**The agent answers from memory and doesn’t look. What can I do?**
-Tell it to look: “Use `lcm_grep`, the exact words matter.” The model knows that it has the tool, but it decides by itself when to use it. If you need that often, write the sentence into the instructions of your project.
-
 **What does “(clamped)” mean?**
 Your numbers don’t fit the context of this model. The old part is replaced at 90% at the latest, and again at 95% at the latest. If you asked for more, Lossless took these. [When the old part is replaced](https://stainless-code.com/lossless/settings/when-to-replace/opencode.md) shows what your numbers come to.
-
-**Why does a command in OpenCode answer through the model?**
-OpenCode gives a plugin no way to show you a text. So the answer goes to the model as a message, and the model repeats it. That costs one request for each command.
-
-**Does it work in the first version of OpenCode?**
-No. It needs OpenCode v2, whose plugins can change what goes to the model. `opencode --version` says which one you have.
 
 **Does Lossless change my session?**
 No. It keeps its own copy in a file of its own. Pi’s session file and OpenCode’s data stay as they are. Take Lossless out again, and your agent goes on as if it had never been there.
@@ -205,11 +169,6 @@ Each address is a Markdown file, for OpenCode alone where the agents differ.
 - [A key ended up in the session](https://stainless-code.com/lossless/guides/secrets/opencode.md): The store keeps the key as it was. What is masked on the way to a model, what isn't, and how to remove a session for good.
 - [Take a session along](https://stainless-code.com/lossless/guides/another-computer/opencode.md): Copy a session's memory, write it out as text, and read it in on another computer, before you have typed the first message there.
 - [Clean up old sessions](https://stainless-code.com/lossless/guides/clean-up/opencode.md): See which files belong to sessions that are gone, delete them with an export first, and know what no search will find afterwards.
-- [Lossless in your own agent](https://stainless-code.com/lossless/engine/first-loop.md): Store messages, write summaries, send less and read the original back. A whole program in one file that runs without a key.
-- [Connect your model](https://stainless-code.com/lossless/engine/your-model.md): Three functions connect the engine to your model. What each must return, what counts as failed, and why a cut answer is never stored.
-- [Decide what to send](https://stainless-code.com/lossless/engine/when-to-replace.md): The engine tells you before each request whether to send everything, the summaries, or to start a new pass. With a loop you can copy.
-- [Give the model its tools](https://stainless-code.com/lossless/engine/tools.md): Search, inspect and read as tools for your own agent, for this session and for earlier ones, with keys masked on the way out.
-- [Test your agent's memory](https://stainless-code.com/lossless/engine/test.md): Write a session of any length with facts you know, run it through your setup, and see whether each one is found again. Without a model.
 - [How Lossless works](https://stainless-code.com/lossless/concepts/how-it-works.md): One store with every message, and a shorter view for the model. What happens before each request, and when a model is called.
 - [From messages to summaries](https://stainless-code.com/lossless/concepts/summaries.md): How messages become a summary, eight summaries become one, and how each keeps an address that leads back to the exact words.
 - [What is kept, and what isn't](https://stainless-code.com/lossless/concepts/what-is-kept.md): Every word is kept, but not every picture, and a summary leaves things out. An honest list for Pi and for OpenCode.

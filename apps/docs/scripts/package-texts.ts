@@ -8,8 +8,11 @@
  *   page. `#top` is what stands before the first heading. Where a page differs by agent, a package gets the part for its own
  * - `<!-- text: skill-rules -->`: a file of `texts/`, for what has no page
  * - `<!-- questions: 10 -->`: the first ten questions of the help page, without those
- *   about another agent
- * - `<!-- pages -->`: every example and guide with its address
+ *   about another agent, and those that a skill answers elsewhere
+ * - `<!-- pages -->`: every guide for this package with its address
+ *
+ * A package speaks about its own agent: a point of a list or a row of a table that begins
+ * with another one is left out.
  *
  * Links lead to the site. In a skill they lead to the Markdown file of the page, and to
  * the one with only this agent where there is one. check-content.ts compares.
@@ -26,7 +29,8 @@ import { withExamples } from "./examples";
 const app = join(import.meta.dirname, "..");
 const repository = join(app, "../..");
 const HOME = product.site + product.base;
-const GUIDES = ["/settings/", "/guides/", "/engine/", "/concepts/"];
+const FOR_AGENTS = ["/settings/", "/guides/", "/concepts/"];
+const FOR_THE_ENGINE = ["/engine/", "/concepts/"];
 const MARK =
   /(<!-- (example|page|text|questions|pages)(?:: ([^ ]+))? -->\n)[\s\S]*?(<!-- end -->)/gu;
 
@@ -106,9 +110,15 @@ function partOf(body: string, heading: string): string {
 
 /** Where a page has a part for each agent, only the one for this package. */
 function ofOneView(body: string, file: string): string {
+  if (!file.startsWith("packages/")) return body;
   const own = viewOf(file);
-  if (!own) return body;
+  const others = product.frameworks.filter((name) => name !== own).join("|");
+  const isAbout = new RegExp(
+    `^(?:- \\*\\*[^*]*\\b(?:${others})\\b|\\| (?:${others}) \\|).*\\n?`,
+    "gmu",
+  );
   return body
+    .replaceAll(isAbout, "")
     .replaceAll("<Frameworks />\n\n", "")
     .replaceAll(
       /<View title="([^"]+)">\n+([\s\S]*?)<\/View>\n*/gu,
@@ -134,6 +144,7 @@ function fromPage(address: string, file: string): string {
 
 const questions = (count: number, file: string): string =>
   FAQS.filter(({ about }) => !about || about === viewOf(file))
+    .filter(({ notInSkills }) => !notInSkills || !isSkill(file))
     .slice(0, count)
     .map(({ question, answer }) => `**${question}**\n${answer}`)
     .map((text) => outside(text, file))
@@ -142,7 +153,11 @@ const questions = (count: number, file: string): string =>
 const pageList = (file: string): string =>
   sidebar
     .flatMap(({ items }) => items)
-    .filter((route) => GUIDES.some((start) => route.startsWith(start)))
+    .filter((route) =>
+      (viewOf(file) ? FOR_AGENTS : FOR_THE_ENGINE).some((start) =>
+        route.startsWith(start),
+      ),
+    )
     .map((route) => {
       const [, yaml = ""] = /^---\n([\s\S]*?)\n---\n/u.exec(pageSource(route))!;
       const { title, description } = Bun.YAML.parse(yaml) as {

@@ -78,18 +78,20 @@ export const parts: Part[] = [
     page: "/engine/first-loop",
   },
   {
+    id: "tool-output",
+    name: "Tool output",
+    state: "made",
+    question: "Can old tool output make room without a model?",
+    text: "A short note takes the place of old files and logs, and no request is needed for it. What you and your agent wrote is still summarized by a model.",
+    work: 57,
+  },
+  {
     id: "older",
     name: "Older sessions",
     state: "idea",
     question: "Can it search more than the 20 newest sessions?",
-    text: "That needs an index over all of them, which stays right when a session is deleted.",
-  },
-  {
-    id: "without-model",
-    name: "No model",
-    state: "idea",
-    question: "Can the summaries be made without a model?",
-    text: "By rules, they would cost nothing. First somebody has to measure whether an agent works as well with them.",
+    text: "It could: 300 sessions were searched in half a second, so only the limit has to go up. That is planned for after the next release.",
+    work: 55,
   },
   {
     id: "real-test",
@@ -97,12 +99,13 @@ export const parts: Part[] = [
     state: "idea",
     question: "How often does a real model find the right place?",
     text: "The test of today knows which word to search for. One with a real model would show what that is worth in your work.",
+    work: 56,
   },
   {
     id: "more-agents",
     name: "Yours?",
     state: "idea",
     question: "Can you support my agent too?",
-    text: "It has to let a plugin see each message, and change what goes to the model. Then a small package is enough.",
+    text: "It has to let a plugin replace older messages. Codex has nothing for that yet. In Claude Code, a plugin can do it when the session is compacted, but not before each request. Nobody has tried yet whether that is enough for Lossless.",
   },
 ];
