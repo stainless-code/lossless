@@ -64,7 +64,11 @@ Your agent then searches with a tool called `lcm_grep`, and gets your own messag
 
 ## What happens at 70 percent
 
-Up to there, OpenCode works as it always does, and Lossless only writes along.
+Up to there, Lossless replaces nothing. But it writes some summaries earlier, and those are requests to a model.
+
+OpenCode prepares a summary before the context is full. With a context of 128,000 tokens, that is a bit under half, and with a larger one it is later. Lossless writes its summaries at that moment, and OpenCode leaves out its own request. They are kept for the 70 percent, so most of them come early and not on top.
+
+They can still cost more than the one request of OpenCode: they are several small ones, and those can't use the cache of your provider. To pay less, [name a smaller model](/settings/summary-model).
 
 Then it writes summaries in the background, while you go on. When they are ready, the next request has them in place of the old part. About 20,000 tokens at the end stay as they are. The model gets a number for each summary, and a note that it can look things up.
 
