@@ -490,7 +490,7 @@ export function formatSessionHits(
   }
   const sessions = new Set(result.hits.map((h) => h.session)).size;
   const lines = [
-    `Found ${result.hits.length} match(es) across ${sessions} past session(s) in ${result.elapsedMs} ms (scanned ${result.scanned}${skippedNote(result.skipped)}).`,
+    `Found ${result.hits.length} match(es) across ${sessions} past session(s) (scanned ${result.scanned}${skippedNote(result.skipped)}).`,
   ];
   const firstInText = result.hits.findIndex((hit) => hit.inText);
   for (const [index, hit] of result.hits.entries()) {

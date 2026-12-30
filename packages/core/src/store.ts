@@ -1623,6 +1623,21 @@ export class LcmStore {
     }
   }
 
+  /** These rows, whole, in the order given. */
+  *rowsById(ids: readonly number[]): Generator<ScannedRow> {
+    const page = this.db.prepare(
+      `SELECT m.id, m.entry_id, m.role, ${this.whole("m.text")}, m.removed_at
+         FROM json_each(?) j CROSS JOIN messages m ON m.id = j.value ORDER BY j.key`,
+    );
+    for (let at = 0; at < ids.length;) {
+      // The first ones are often enough.
+      const count = at === 0 ? FIRST_MATCHES : 10 * FIRST_MATCHES;
+      const rows = page.all(JSON.stringify(ids.slice(at, at + count))) as unknown as MessageRow[];
+      yield* rows.map(rToScanned);
+      at += count;
+    }
+  }
+
   /** The message whose tool calls a result belongs to: the last one in front of it
    * that is no result itself. */
   callerOf(entryId: string): StoredMessage | undefined {
@@ -1636,13 +1651,52 @@ export class LcmStore {
     return row === undefined ? undefined : this.messageByEntryId(String(row.entry_id));
   }
 
-  /** The row of every match, so that another way of searching can leave them out. */
-  grepIds(pattern: string, opts?: RecallFilter): Set<number> {
+  /** The row of every match. Undefined for a pattern that FTS5 rejects. */
+  grepIds(pattern: string, opts?: RecallFilter): Set<number> | undefined {
     const extra = recallPredicates(opts ?? {});
+    try {
+      const rows = this.db
+        .prepare(`SELECT m.id ${MATCHING_ROWS}${extra.sql}`)
+        .all(pattern, ...extra.args) as Array<{ id: number }>;
+      return new Set(rows.map((row) => Number(row.id)));
+    } catch {
+      return undefined;
+    }
+  }
+
+  /** How often each message has a word, by row. A beginning of words counts once in a
+   * message: to add up all the words behind it can take longer than the search. */
+  wordCounts(word: IndexWord): Map<number, number> {
+    if (word.isBeginning) {
+      const rows = this.db
+        .prepare("SELECT rowid id FROM messages_fts WHERE messages_fts MATCH ?")
+        .all(beginningOf(word)) as Array<{ id: number }>;
+      return new Map(rows.map(({ id }) => [Number(id), 1]));
+    }
+    // It lies in the temporary schema, and `query_only` refuses that one as well.
+    const { query_only: isFixed } = this.db.prepare("PRAGMA query_only").get() as {
+      query_only: number;
+    };
+    if (isFixed === 1) this.db.exec("PRAGMA query_only = OFF");
+    try {
+      this.db.exec(WORDS_OF("messages_fts", "message_words"));
+    } finally {
+      if (isFixed === 1) this.db.exec("PRAGMA query_only = ON");
+    }
     const rows = this.db
-      .prepare(`SELECT m.id ${MATCHING_ROWS}${extra.sql}`)
-      .all(pattern, ...extra.args) as Array<{ id: number }>;
-    return new Set(rows.map((row) => Number(row.id)));
+      .prepare("SELECT doc id, count(*) n FROM temp.message_words WHERE term = ? GROUP BY doc")
+      .all(word.word) as Array<{ id: number; n: number }>;
+    return new Map(rows.map(({ id, n }) => [Number(id), Number(n)]));
+  }
+
+  /** The length of each of these messages, in words of the index. */
+  wordLengths(ids: readonly number[]): Map<number, number> {
+    const rows = this.db
+      .prepare(
+        "SELECT d.id, d.sz FROM json_each(?) j CROSS JOIN messages_fts_docsize d ON d.id = j.value",
+      )
+      .all(JSON.stringify(ids)) as Array<{ id: number; sz: Uint8Array }>;
+    return new Map(rows.map(({ id, sz }) => [Number(id), wordCount(sz)]));
   }
 
   /** The date to go on from when a search read the rows backwards down to one of them:
@@ -1670,20 +1724,8 @@ export class LcmStore {
   ): ScannedRow[] {
     if (opts?.role !== undefined && !isLcmRole(opts.role)) return [];
     const { sql, args } = messagePageSql(fromRowId, limit, opts ?? {}, direction, this.whole);
-    const rows = this.db.prepare(sql).all(...args) as Array<{
-      id: number;
-      entry_id: string;
-      role: string;
-      text: string;
-      removed_at: number | null;
-    }>;
-    return rows.map((r) => ({
-      rowid: Number(r.id),
-      entryId: r.entry_id,
-      role: r.role,
-      text: textOf(r.text),
-      removed: r.removed_at != null,
-    }));
+    const rows = this.db.prepare(sql).all(...args) as unknown as MessageRow[];
+    return rows.map(rToScanned);
   }
 
   coveringSummaryId(entryId: string): number | undefined {
@@ -2236,6 +2278,101 @@ function recallPredicates(filter: RecallFilter): { sql: string; args: Array<stri
     args.push(filter.dateEnd);
   }
   return { sql: parts.map((part) => ` AND ${part}`).join(""), args };
+}
+
+const FIRST_MATCHES = 50;
+
+interface MessageRow {
+  id: number;
+  entry_id: string;
+  role: string;
+  text: string;
+  removed_at: number | null;
+}
+
+function rToScanned(r: MessageRow): ScannedRow {
+  return {
+    rowid: Number(r.id),
+    entryId: r.entry_id,
+    role: r.role,
+    text: textOf(r.text),
+    removed: r.removed_at != null,
+  };
+}
+
+const WORDS_OF = (table: string, name: string): string =>
+  `CREATE VIRTUAL TABLE IF NOT EXISTS temp.${name} USING fts5vocab(main, ${table}, instance)`;
+
+/** The length of a text in words, as FTS5 stores it: a varint for each column. */
+function wordCount(sizes: Uint8Array): number {
+  let count = 0;
+  for (const byte of sizes) {
+    count = count * 128 + (byte & 127);
+    if (byte < 128) break;
+  }
+  return count;
+}
+
+let oneText: DatabaseSync | undefined;
+let indexedText: string | undefined;
+
+/** An index of its own that holds only this text, by the rules of the real one. */
+function indexAlone(text: string): DatabaseSync {
+  if (oneText === undefined) {
+    oneText = new DatabaseSync(":memory:");
+    oneText.exec("CREATE VIRTUAL TABLE one USING fts5(text, entry_id UNINDEXED)");
+    oneText.exec(WORDS_OF("one", "one_words"));
+  }
+  if (text !== indexedText) {
+    indexedText = undefined;
+    oneText.exec("DELETE FROM one");
+    oneText.prepare("INSERT INTO one (rowid, text) VALUES (1, ?)").run(text);
+    indexedText = text;
+  }
+  return oneText;
+}
+
+/** Whether the index would find a pattern in this text. */
+export function indexWouldFind(pattern: string, text: string): boolean {
+  const alone = indexAlone(text.slice(0, FTS_PREFIX_CHARS));
+  return alone.prepare("SELECT 1 FROM one WHERE one MATCH ?").get(pattern) !== undefined;
+}
+
+/** A word as the index has it, or the beginning of words. */
+export interface IndexWord {
+  word: string;
+  isBeginning: boolean;
+}
+
+/** The words of a quoted phrase as the index has them. */
+export function indexWordsOf(phrase: string): IndexWord[] {
+  const isBeginning = phrase.endsWith("*");
+  const text = phrase.slice(1, isBeginning ? -2 : -1).replaceAll('""', '"');
+  const rows = indexAlone(text)
+    .prepare("SELECT term FROM temp.one_words ORDER BY offset")
+    .all() as Array<{ term: string }>;
+  return rows.map(({ term }, i) => ({
+    word: term,
+    isBeginning: isBeginning && i === rows.length - 1,
+  }));
+}
+
+const beginningOf = ({ word }: IndexWord): string => `"${word.replaceAll('"', '""')}"*`;
+
+/** How often the index would have each word in this text, and the length in words. */
+export function wordStatsOf(
+  text: string,
+  words: readonly IndexWord[],
+): { counts: number[]; length: number } {
+  const alone = indexAlone(text);
+  const count = alone.prepare("SELECT count(*) n FROM temp.one_words WHERE term = ?");
+  const begins = alone.prepare("SELECT count(*) n FROM one WHERE one MATCH ?");
+  const size = alone.prepare("SELECT sz FROM one_docsize WHERE id = 1").get() as { sz: Uint8Array };
+  const counts = words.map((word) => {
+    const row = word.isBeginning ? begins.get(beginningOf(word)) : count.get(word.word);
+    return Number((row as { n: number }).n);
+  });
+  return { counts, length: wordCount(size.sz) };
 }
 
 const MATCHING_ROWS =

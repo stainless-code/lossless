@@ -63,7 +63,7 @@ const LOOP_TOOLS: ReaderTool[] = [
   {
     name: "lcm_grep",
     description:
-      "Full-text search over the stored session history. Each hit names the summary (#N) that covers it, which lcm_expand reads.",
+      "Full-text search over the stored session history, the best match first. Each hit names the summary (#N) that covers it, which lcm_expand reads.",
     parameters: Type.Object({
       query: Type.String({ description: "FTS5 query: quoted phrases, AND/OR, prefix*" }),
       limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 50 })),

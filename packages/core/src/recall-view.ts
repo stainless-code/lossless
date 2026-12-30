@@ -1,4 +1,5 @@
 import { maskedFile, type FileDescriptor } from "./files.ts";
+import { matchingOpenText } from "./open-text.ts";
 import {
   compilePattern,
   type CompiledPattern,
@@ -10,10 +11,18 @@ import {
   scanRows,
   type PatternHit,
   type PatternScanOutcome,
+  type ScannedRow,
 } from "./pattern-scan.ts";
 import { errorText } from "./redact.ts";
-import type { GrepHit, LcmStore, RecallFilter, StoredMessage, SummaryNode } from "./store.ts";
-import { searchText, type TextSearch, wordsOf } from "./text-search.ts";
+import { rankMatches, type Sight } from "./relevance.ts";
+import {
+  type GrepHit,
+  type LcmStore,
+  type RecallFilter,
+  type StoredMessage,
+  type SummaryNode,
+} from "./store.ts";
+import { hitOf, searchText, type TextSearch, withoutNot, wordsOf } from "./text-search.ts";
 import { mechanicalToolNameOf } from "./util/summarizer-config.ts";
 
 /**
@@ -97,7 +106,8 @@ export function toolScopeMessageIds(
 ): Set<number> {
   const want = toolName.trim().toLowerCase();
   const out = new Set<number>();
-  if (want.length === 0) return out;
+  // A name with a bracket would match the text behind the name, a secret too.
+  if (want.length === 0 || want.includes("]")) return out;
   const scope = opts?.withinMessageIds;
   const includeRemoved = opts?.includeRemoved === true;
   const visible = store
@@ -150,6 +160,8 @@ export function grepView(
     /** Where to look for a query: in the index, in the text, or in both. */
     look?: QueryParams["look"];
     textDeadlineAt?: number;
+    /** Characters that are read to rank the matches. See `READ_CHARS`. */
+    readChars?: number;
     /** Tool the continuation marker names. Defaults to `lcm_expand_query`. */
     expandTool?: string;
     role?: GrepFilter["role"];
@@ -224,6 +236,7 @@ export function grepView(
     now: params.now ?? Date.now,
     ...(params.look === undefined ? {} : { look: params.look }),
     ...(params.textDeadlineAt === undefined ? {} : { textDeadlineAt: params.textDeadlineAt }),
+    ...(params.readChars === undefined ? {} : { readChars: params.readChars }),
   });
 }
 
@@ -240,14 +253,18 @@ export interface QueryParams {
   look?: "index" | "text";
   /** When to stop reading the text. One second from now by default. */
   textDeadlineAt?: number;
+  /** Characters that are read to rank the matches. See `READ_CHARS`. */
+  readChars?: number;
 }
 
 export interface QueryResult {
   /** This page: what the index has, then what only the text has. */
   indexed: GrepHit[];
   inText: GrepHit[];
-  /** Matches in the index, on all pages. */
-  total: number;
+  /** Matches in the index, on all pages. Undefined when they were not all looked at. */
+  total?: number;
+  /** The matches that were read to rank all of them, when there are more. */
+  read?: number;
   text?: TextSearch;
   /** The query as FTS5 took it. */
   pattern: string;
@@ -259,7 +276,7 @@ export interface QueryResult {
 /** One list from two places: every match of the index in its order, then the
  * messages that only the text has, the newest first. An offset counts through both.
  * Reading the text takes longer, so that waits until the index cannot fill a page.
- * Undefined for a query that FTS5 rejects also as a phrase. */
+ * Undefined for a query that is refused, or that FTS5 rejects also as a phrase. */
 export function runQuery(store: LcmStore, params: QueryParams): QueryResult | undefined {
   const { query, toolName, limit, offset, look, now, redact } = params;
   const filter: RecallFilter =
@@ -276,25 +293,100 @@ export function runQuery(store: LcmStore, params: QueryParams): QueryResult | un
         };
   // FTS5 rejects some syntax (unbalanced quotes, stray operators) with an
   // error, so the same query is retried as a quoted phrase.
-  const pattern = [query, ftsPhrase(query)].find((text) => store.grepCount(text) !== undefined);
-  if (pattern === undefined) return undefined;
-  const total = store.grepCount(pattern, filter) ?? 0;
-  const indexed = look === "text" ? [] : store.grep(pattern, { ...filter, limit, offset });
-  const result = { indexed, inText: [], total, pattern, filter, onlyWords: false };
-  const isFull = look !== "text" && offset + limit <= total;
-  if (look === "index" || isFull) return result;
+  const found = indexMatches(store, query, filter) ?? indexMatches(store, ftsPhrase(query), filter);
+  if (found === undefined) return undefined;
+  const { pattern, ids, candidates } = found;
+  const lookAt = (row: ScannedRow): Sight => {
+    const masked = redact(row.text);
+    if (masked === row.text) return ids.has(row.rowid) ? { chars: masked.length } : undefined;
+    const open = matchingOpenText(pattern, row.text, masked);
+    return open === undefined ? undefined : { chars: masked.length, open };
+  };
+  const page =
+    look === "text"
+      ? { hits: [] }
+      : visibleMatches(store, { ...params, pattern, candidates, lookAt });
+  const { hits: indexed, total, read } = page;
+  const result = { indexed, inText: [], total, read, pattern, filter, onlyWords: false };
+  if (look === "index" || (look === undefined && indexed.length >= limit)) return result;
   const words = wordsOf(pattern);
   if (words === undefined) return { ...result, onlyWords: true };
   const text = searchText(store, words, {
     ...filter,
     limit: limit - indexed.length,
-    offset: look === "text" ? offset : Math.max(0, offset - total),
-    ...(total === 0 ? {} : { without: store.grepIds(pattern, filter) }),
+    offset: Math.max(0, offset - (total ?? 0)),
+    // One that the index only has for a secret can still have the words elsewhere.
+    isKnown: (row) => candidates.has(row.rowid) && lookAt(row) !== undefined,
     redact,
     now,
     deadlineAt: params.textDeadlineAt ?? now() + PATTERN_DEADLINE_MS,
   });
   return { ...result, inText: text.hits, text };
+}
+
+interface IndexMatches {
+  /** The query as FTS5 took it. */
+  pattern: string;
+  ids: ReadonlySet<number>;
+  /** The matches, and what only a NOT leaves out: that can be because of a secret. */
+  candidates: ReadonlySet<number>;
+}
+
+function indexMatches(
+  store: LcmStore,
+  pattern: string,
+  filter: RecallFilter,
+): IndexMatches | undefined {
+  const ids = store.grepIds(pattern, filter);
+  if (ids === undefined) return undefined;
+  const wider = withoutNot(pattern);
+  const candidates = wider === pattern ? ids : store.grepIds(wider, filter);
+  return candidates === undefined ? undefined : { pattern, ids, candidates };
+}
+
+/** A page of what the index has, the best first, without the matches that are only in
+ * a secret. When there are too many to read all of them, a match with a secret that
+ * was not read comes last, since its rank tells about the secret, and there is no
+ * total. */
+function visibleMatches(
+  store: LcmStore,
+  opts: Pick<QueryParams, "limit" | "offset" | "readChars"> & {
+    pattern: string;
+    candidates: ReadonlySet<number>;
+    lookAt: (row: ScannedRow) => Sight;
+  },
+): { hits: GrepHit[]; total?: number; read?: number } {
+  const { limit, offset, lookAt } = opts;
+  const { best, ranked, read, isAll } = rankMatches(
+    store,
+    opts.pattern,
+    opts.candidates,
+    lookAt,
+    opts.readChars,
+  );
+  if (isAll) {
+    const rows = store.rowsById(best.slice(offset, offset + limit));
+    return { hits: [...rows].map((row) => hitOf(store, row)), total: best.length };
+  }
+  const hits: GrepHit[] = [];
+  const last: ScannedRow[] = [];
+  let seen = 0;
+  for (const row of store.rowsById(best)) {
+    if (!ranked.has(row.rowid)) {
+      const sight = lookAt(row);
+      if (sight?.open !== undefined) last.push(row);
+      if (sight === undefined || sight.open !== undefined) continue;
+    }
+    seen++;
+    if (seen <= offset) continue;
+    if (hits.length === limit) return { hits, read };
+    hits.push(hitOf(store, row));
+  }
+  for (const row of last.sort((a, b) => b.rowid - a.rowid)) {
+    seen++;
+    if (seen > offset && hits.length < limit) hits.push(hitOf(store, row));
+  }
+  return { hits, total: seen, read };
 }
 
 const OWN_CALL = /^\s*(?:\[tool:|tool\s+)lcm_/im;
@@ -328,7 +420,7 @@ function queryView(
   const undone = `Match(es) for ${query} exist on a branch that left the active path; pass include_removed to read them.`;
   if (hits === 0) {
     const cut = text?.late === true;
-    const more = total > 0 && offset > 0 ? "more " : "";
+    const more = total !== 0 && offset > 0 ? "more " : "";
     const miss = cut
       ? `No ${more}matches for ${query} in the index, and the time ended after the newest ${text.rows} message(s) of the text, so this is not a complete answer${goOn(store, text, result.filter)}.`
       : `No ${more}matches for ${query} in session history.`;
@@ -357,7 +449,7 @@ function queryView(
     lines.push(
       offset === 0 && fromIndex.length === total
         ? `Found ${total} match(es):`
-        : `Match(es) ${offset + 1}..${offset + fromIndex.length} of ${total}:`,
+        : `Match(es) ${offset + 1}..${offset + fromIndex.length} of ${total ?? `more than ${offset + indexed.length}`}:`,
       ...fromIndex,
     );
   }
@@ -369,13 +461,18 @@ function queryView(
       ...fromText,
     );
   }
-  if (seen < total) {
+  if (total !== undefined && seen < total) {
     lines.push(`… ${total - seen} more; pass offset ${seen} for the next page.`);
-  } else if (isCut || text?.more) {
+  } else if (total === undefined || isCut || text?.more) {
     lines.push(`… more matches exist; pass offset ${seen} for the next page.`);
   } else if (text === undefined && !result.onlyWords && params.look === undefined) {
     lines.push(
       `… the index has no more; pass offset ${seen} to look in the text itself, also inside longer words.`,
+    );
+  }
+  if (result.read !== undefined && fromIndex.length > 0) {
+    lines.push(
+      `… ranked by the newest ${result.read} matches; older ones with a masked secret can come last.`,
     );
   }
   if (text?.late && !isCut) {
@@ -390,7 +487,7 @@ function queryView(
     details: {
       hits: shown.length,
       offset,
-      total,
+      ...(total === undefined ? {} : { total }),
       ...(params.look === "index"
         ? { earlierSearches: indexed.filter((hit) => isEarlierSearch(store, hit)).length }
         : {}),
@@ -477,7 +574,7 @@ function patternView(
   const expandTool = params.expandTool;
   let outcome: PatternScanOutcome;
   try {
-    outcome = scanPaged(store, compiled.pattern, params, deadlineAt);
+    outcome = scanPaged(store, redact, compiled.pattern, params, deadlineAt);
   } catch (error) {
     return { ok: false, text: `Nothing was searched: ${errorText(error)}.` };
   }
@@ -552,8 +649,15 @@ function scanNote(outcome: PatternScanOutcome): string {
   return parts.length === 0 ? "" : ` (${parts.join("; ")})`;
 }
 
+/** The pattern sees only what the answers show. To check its matches afterwards would not
+ * be enough: `^(?!.*sk-abc)` tells about a secret by a message that is missing. */
+function* maskedRows(rows: readonly ScannedRow[], redact: (text: string) => string) {
+  for (const row of rows) yield { ...row, text: redact(row.text) };
+}
+
 function scanPaged(
   store: LcmStore,
+  redact: (text: string) => string,
   pattern: CompiledPattern,
   params: {
     offset: number;
@@ -600,7 +704,7 @@ function scanPaged(
         cursor = more.at(-1)?.rowid ?? cursor;
       }
     }
-    const part = scanRows(page, {
+    const part = scanRows(maskedRows(page, redact), {
       pattern,
       offset: Math.max(0, params.offset - skipped),
       limit: params.limit - collected.hits.length,

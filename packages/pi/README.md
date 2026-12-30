@@ -64,11 +64,12 @@ second. That finds a part of a name, and words in languages written without spac
 regular expression over the full text of every message, which is what a pointer,
 a call, or a span needs, because an index cannot hold punctuation. A pattern is
 case-insensitive unless `case_sensitive` is set. Both paths page: hits come 20
-at a time, `offset` reaches the next page, and the query path reports its total
-while the pattern path says whether more matches exist rather than claiming a
-count it did not compute. Four filters narrow the search: `role` keeps
-only rows stored with that role, `date_start` and `date_end` bound rows by
-timestamp, and `tool_name` keeps only tool-result rows for that tool.
+at a time, `offset` reaches the next page, and the query path reports its total,
+or "more than" for a very common word, while the pattern path says whether more
+matches exist rather than claiming a count it did not compute. A query lists the best
+match first, a pattern the oldest. Neither path finds a part of a masked secret. Four
+filters narrow the search: `role` keeps only rows stored with that role, `date_start` and
+`date_end` bound rows by timestamp, and `tool_name` keeps only tool-result rows for that tool.
 
 All three take an address when you have one, so a known id does not have to be
 searched for: `lcm_grep` accepts `summary_id` to search inside one node, and
@@ -281,6 +282,11 @@ refused rather than quietly printing the block.
   holds a slash, a quote or a space, a key without a known shape or a telling name
   next to it, a key split over two messages, the end of a private key without its
   first line, and anything encoded again, for example a key inside base64.
+- What a search finds, its order and its count come from the text outside a mask. So
+  they do not tell whether a guess at a secret is right. How long a search takes can
+  still differ in very large stores. Masking is not a lock either: the store on disk
+  holds the text as it was, for any tool that can read files.
+- `NEAR` in a query leaves out messages with a masked secret.
 - The live messages of the session are not masked. The agent works with them, and
   the model saw them when they were new.
 - `redactSecrets: false` disables masking on every outbound seam. It changes

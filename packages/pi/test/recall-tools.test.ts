@@ -46,11 +46,11 @@ test("grep tool: basic match returns entry id, role, and text", async () => {
   assert.equal(lines[0], "Found 4 match(es):");
   assert.equal(
     lines[1],
-    `[e00] (user) message 0: discussing the compaction engine in detail ${"filler ".repeat(20)}`,
+    `[e06] (user) message 6: discussing the compaction engine in detail ${"filler ".repeat(20)}`,
   );
   assert.deepEqual(
     lines.slice(1).map((l) => l.slice(0, 12)),
-    ["[e00] (user)", "[e02] (user)", "[e04] (user)", "[e06] (user)"],
+    ["[e06] (user)", "[e04] (user)", "[e02] (user)", "[e00] (user)"],
   );
   assert.deepEqual(r.details, { hits: 4, offset: 0, total: 4 });
 });
@@ -89,7 +89,7 @@ test("grep tool: quoted phrase query works", async () => {
   assert.equal(lines[0], "Found 4 match(es):");
   assert.equal(
     lines[1],
-    `[e01] (assistant) message 1: discussing the recall pipeline in detail ${"filler ".repeat(20)}`,
+    `[e07] (assistant) message 7: discussing the recall pipeline in detail ${"filler ".repeat(20)}`,
   );
   assert.deepEqual(r.details, { hits: 4, offset: 0, total: 4 });
 });
@@ -191,7 +191,7 @@ test("grep tool: hits name the leaf that covers them; uncovered hits carry no po
   assert.equal(lines[0], "Found 3 match(es):");
   assert.deepEqual(
     lines.slice(1).map((l) => l.slice(0, l.indexOf(" message"))),
-    [`[e00] (user) #${l1}`, `[e02] (user) #${l2}`, "[e04] (user)"],
+    ["[e04] (user)", `[e02] (user) #${l2}`, `[e00] (user) #${l1}`],
   );
   s.close();
 });
@@ -205,7 +205,7 @@ test("grep tool: summary_id scopes hits to the messages a node covers, at any de
       .split("\n")
       .slice(1)
       .map((l) => l.slice(0, 5)),
-    ["[e00]", "[e01]"],
+    ["[e01]", "[e00]"],
   );
   const scopedCondensed = await tool.execute("t", { query: "message", summary_id: c });
   assert.equal(textOf(scopedCondensed).split("\n")[0], "Found 4 match(es):");

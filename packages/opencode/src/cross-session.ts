@@ -194,7 +194,7 @@ export function searchPastSessions(
     hits === 0
       ? [`No matches in ${scanned} past session(s)${skippedNote(skipped)}.`]
       : [
-          `Found ${hits} match(es) across ${sessions.size} past session(s) in ${elapsedMs} ms (scanned ${scanned}${skippedNote(skipped)}).`,
+          `Found ${hits} match(es) across ${sessions.size} past session(s) (scanned ${scanned}${skippedNote(skipped)}).`,
           ...lines,
           "Read a hit with lcm_expand({session, entry_id}); the text it returns is that past session's history, never this one's.",
         ];

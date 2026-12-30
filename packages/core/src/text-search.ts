@@ -1,3 +1,4 @@
+import { openText, signFor } from "./open-text.ts";
 import { PATTERN_PAGE_ROWS } from "./pattern-scan.ts";
 import type { ScannedRow } from "./pattern-scan.ts";
 import type { GrepHit, LcmStore, RecallFilter } from "./store.ts";
@@ -51,6 +52,40 @@ export function wordsOf(query: string): WordGroups | undefined {
   return groups.some((group) => group.length === 0) ? undefined : groups;
 }
 
+/** The phrases of a query, with a star behind those that are a beginning. */
+export function phrasesOf(query: string): string[] {
+  const phrases: string[] = [];
+  const tokens = /,\s*\d+|("(?:[^"]|"")*"|[^\t\n\r !-/:-@[-^`{-~]+)(\s*\*)?/g;
+  for (const [, phrase, star] of query.matchAll(tokens)) {
+    if (phrase === undefined || /^(?:AND|OR|NOT|NEAR)$/.test(phrase)) continue;
+    const quoted = phrase.startsWith('"') ? phrase : `"${phrase}"`;
+    phrases.push(star === undefined ? quoted : `${quoted}*`);
+  }
+  return phrases;
+}
+
+const WORD_OR_PHRASE = /"(?:[^"]|"")*"|[^\t\n\r !-/:-@[-^`{-~]+/g;
+
+/** A query that matches everything this one does, and also what only a NOT leaves
+ * out. Without brackets that is each part between ORs up to its first NOT. With them
+ * each NOT becomes an OR, which matches more than it needs to. */
+export function withoutNot(query: string): string {
+  const tokens = [...query.matchAll(WORD_OR_PHRASE)];
+  if (!tokens.some(([token]) => token === "NOT")) return query;
+  if (/[()]/.test(query.replace(/"(?:[^"]|"")*"/g, " "))) {
+    return query.replace(WORD_OR_PHRASE, (token) => (token === "NOT" ? "OR" : token));
+  }
+  let wider = "";
+  let from: number | undefined = 0;
+  for (const { 0: token, index } of tokens) {
+    if (token === "NOT" && from !== undefined) {
+      wider += query.slice(from, index);
+      from = undefined;
+    } else if (token === "OR") from ??= index;
+  }
+  return from === undefined ? wider : wider + query.slice(from);
+}
+
 const STUCK_TOGETHER =
   /[\p{sc=Han}\p{sc=Hiragana}\p{sc=Katakana}\p{sc=Hangul}\p{sc=Thai}\p{sc=Lao}\p{sc=Khmer}\p{sc=Myanmar}\p{sc=Tibetan}]/u;
 
@@ -81,11 +116,21 @@ export interface TextSearch {
 export interface TextSearchOptions extends RecallFilter {
   limit: number;
   offset?: number;
-  /** Rows that a caller has already. */
-  without?: ReadonlySet<number>;
+  /** Whether a caller has this row already. */
+  isKnown?: (row: ScannedRow) => boolean;
   redact: (text: string) => string;
   deadlineAt: number;
   now: () => number;
+}
+
+export function hitOf(store: LcmStore, row: ScannedRow): GrepHit {
+  return {
+    entryId: row.entryId,
+    role: row.role as GrepHit["role"],
+    text: row.text,
+    ...(row.removed ? { removed: true } : {}),
+    coveringSummaryId: store.coveringSummaryId(row.entryId),
+  };
 }
 
 /** Pages of rows, the newest first. A long list of ids goes to SQLite in pieces,
@@ -109,39 +154,33 @@ function* newestFirst(store: LcmStore, filter: RecallFilter): Generator<ScannedR
   }
 }
 
-/** The messages that hold the words, the newest first. A message counts only if the
- * words are still there after masking: otherwise the answer would tell whether a
- * guess at a part of a secret is right. */
+/** The messages that hold the words, the newest first. The words count only outside
+ * a masked secret, or the answer would tell whether a guess at one is right. */
 export function searchText(
   store: LcmStore,
   words: WordGroups,
   opts: TextSearchOptions,
 ): TextSearch {
-  const { limit, offset = 0, without, redact, deadlineAt, now, ...filter } = opts;
+  const { limit, offset = 0, isKnown, redact, deadlineAt, now, ...filter } = opts;
   const found: TextSearch = { hits: [], rows: 0, more: false, late: false };
   const holds = (text: string): boolean => {
     const folded = fold(text);
     return words.some((group) => group.every((word) => folded.includes(word)));
   };
+  const sign = signFor(words.flat().join(" "));
   let skipped = 0;
   for (const page of newestFirst(store, filter)) {
     for (const row of page) {
       if (now() > deadlineAt) return { ...found, late: true };
       found.rows++;
       found.lastRowId = row.rowid;
-      if (without?.has(row.rowid) || !holds(row.text) || !holds(redact(row.text))) continue;
+      if (!holds(row.text) || !holds(openText(redact(row.text), sign)) || isKnown?.(row)) continue;
       if (skipped < offset) {
         skipped++;
         continue;
       }
       if (found.hits.length >= limit) return { ...found, more: true };
-      found.hits.push({
-        entryId: row.entryId,
-        role: row.role as GrepHit["role"],
-        text: row.text,
-        ...(row.removed ? { removed: true } : {}),
-        coveringSummaryId: store.coveringSummaryId(row.entryId),
-      });
+      found.hits.push(hitOf(store, row));
     }
   }
   return found;

@@ -223,6 +223,85 @@ describe("a query that the index does not find", () => {
     store.close();
   });
 
+  describe("with a masked secret in a message", () => {
+    const SECRET = "sk-live-9f8e7d6c";
+    const redact = (text: string) => text.replaceAll(SECRET, "[REDACTED]");
+    const texts = ["walrus one", `walrus ${SECRET}`, "walrus two", "nothing here"];
+    const answer = (params: object, store = storeOf(texts)) => {
+      const view = grepView(store, redact, params);
+      store.close();
+      return view;
+    };
+
+    it.each([
+      ["9f8*", "9f9*"],
+      ["9f8e7d6c", "9f8e7d6d"],
+      ['"live 9f8"*', '"live 9f9"*'],
+      ["walrus 9f8*", "walrus 9f9*"],
+      ["walrus OR 9f8*", "walrus OR 9f9*"],
+      ["walrus NOT 9f8*", "walrus NOT 9f9*"],
+      ['walrus NOT "9f8" *', 'walrus NOT "9f9" *'],
+      ["walrus AND (two OR 9f8*)", "walrus AND (two OR 9f9*)"],
+      ["NEAR(walrus 9f8*)", "NEAR(walrus 9f9*)"],
+    ])("a query does not tell a right guess from a wrong one: %s", (right, wrong) => {
+      const plain = (query: string) =>
+        JSON.stringify(answer({ query })).replaceAll(/9f[89]\w*/g, "?");
+      expect(plain(right)).toBe(plain(wrong));
+    });
+
+    it.each([
+      ["9f8", "9f9"],
+      ["live-9f8|two", "live-9f9|two"],
+      ["^(?!.*9f8)", "^(?!.*9f9)."],
+      ["walrus (?!sk-live-9f8)", "walrus (?!sk-live-9f9)"],
+    ])("nor does a pattern: %s", (right, wrong) => {
+      const plain = (pattern: string) => {
+        const view = answer({ pattern: pattern.endsWith(")") ? `${pattern}.` : pattern });
+        return JSON.stringify(view)
+          .replaceAll(/9f[89]/g, "?")
+          .replaceAll("..", ".");
+      };
+      expect(plain(right)).toBe(plain(wrong));
+    });
+
+    it("is still found by its other words, and counted once", () => {
+      const all = answer({ query: "walrus" });
+      expect(all.text).toMatch(/^Found 3 match\(es\):/);
+      expect(all.text).toContain("walrus [REDACTED]");
+      expect(all.ok && all.details).toMatchObject({ hits: 3, total: 3 });
+      // The word is in the secret and beside it.
+      const both = storeOf([`live ${SECRET}`]);
+      expect(answer({ query: "live" }, both).text).toMatch(/^Found 1 match/);
+      const inside = storeOf([`alive ${SECRET}`]);
+      expect(answer({ query: "live" }, inside).text).toMatch(/^The index has no match\. Found 1/);
+    });
+
+    it("leaves no gap in the pages", () => {
+      const many = Array.from({ length: 130 }, (_, i) =>
+        i % 3 === 0 ? `row ${SECRET}` : `row live ${i}`,
+      );
+      const store = storeOf(many);
+      const seen: string[] = [];
+      for (let offset = 0; offset < 87; offset += 10) {
+        const page = grepView(store, redact, { query: "live", limit: 10, offset });
+        expect(page.ok && page.details.total).toBe(86);
+        seen.push(...idsIn(page.text));
+      }
+      expect(new Set(seen).size).toBe(86);
+      expect(seen).toHaveLength(86);
+      store.close();
+    });
+
+    it("counts no further than is quick, and says so", () => {
+      const store = storeOf(Array.from({ length: 60 }, () => `walrus ${"x".repeat(200_000)}`));
+      const page = grepView(store, redact, { query: "walrus", limit: 5, offset: 5 });
+      expect(page.text).toMatch(/^Match\(es\) 6\.\.10 of more than 10:/);
+      expect(page.text).toContain("more matches exist; pass offset 10 for the next page");
+      expect(page.ok && page.details).not.toHaveProperty("total");
+      store.close();
+    });
+  });
+
   it("points at an undone branch that has the exact word", () => {
     const store = storeOf(["concatenate", "the cat"]);
     store.setRemoved(["e1"], 1);
