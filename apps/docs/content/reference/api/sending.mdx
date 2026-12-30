@@ -1,0 +1,673 @@
+---
+title: Deciding what to send
+description: When the old part is replaced, what stands in its place, and how full the context is.
+---
+
+## Functions
+
+### applyContextPolicy
+
+```ts
+export declare function applyContextPolicy(input: ContextPolicyInput, deps: ContextPolicyDeps): ContextPolicyResult;
+```
+
+### buildSynthetic
+
+```ts
+export declare function buildSynthetic(summaries: readonly RenderableSummary[]): SyntheticMessage;
+```
+
+### calibrate
+
+```ts
+export declare function calibrate(samples: readonly EstimateSample[]): number | null;
+```
+
+### contextChars
+
+Characters the estimator counts for a context: the same rendering `cutIndexFor`
+measures, so a calibration describes the quantity every threshold here is
+compared against.
+
+```ts
+export declare function contextChars(messages: readonly AssemblyMsg[]): number;
+```
+
+### createWindowLookup
+
+The model window both assembly seams read. The context projection measures
+occupancy against it, and the blocking checkpoint reads the same figure for
+its metric rows, so the catalogue is asked once for the plugin lifetime. A
+catalogue that failed once is asked again on the next request: the host may
+still be starting.
+
+```ts
+export declare function createWindowLookup<M extends WindowModel = WindowModel>(ctx: WindowLookupContext, fallback: number): WindowOf<M>;
+```
+
+### cutIndexFor
+
+```ts
+export declare function cutIndexFor(messages: readonly AssemblyMsg[], keepRecentTokens: number): number | null;
+```
+
+### cutMayReplace
+
+```ts
+export declare function cutMayReplace(previous: CommitState | null, newCutCount: number): boolean;
+```
+
+### effectiveThresholds
+
+```ts
+export declare function effectiveThresholds(cfg: ThresholdConfig, contextWindow: number): ResolvedThresholds;
+```
+
+### estimateTokens
+
+```ts
+export declare function estimateTokens(text: string): number;
+```
+
+### mergeZone
+
+```ts
+export declare function mergeZone(global: ThresholdConfig, zone?: ZoneThresholds): ThresholdConfig;
+```
+
+### modelKey
+
+The spelling config zones and metric rows use: `provider/id`. A wrapper
+with a `model` field (a core `ModelRef` or a Pi context) is unwrapped, so a
+direct model and a ref to one spell the same. Missing or empty parts spell
+empty, the way Pi names no model before one is active.
+
+```ts
+export declare function modelKey(input: ModelIdentity | ModelKeyRef | undefined | null): string;
+```
+
+### nextAction
+
+```ts
+export declare function nextAction(state: CommitState | null, occupancy: number, swapRatio: number, recutRatio: number): AssemblyAction;
+```
+
+### projectionChars
+
+Characters of the projection a pin sends, by the same rendering: the
+synthetic plus the raw tail behind the cut. Null when the pin no longer
+matches these messages, so the caller counts the raw context instead.
+
+```ts
+export declare function projectionChars(pin: {
+  cutCount: number;
+  tailKey: string;
+  synthetic: AssemblyMsg;
+}, messages: readonly AssemblyMsg[]): number | null;
+```
+
+### renderableFrontier
+
+The frontier as the projection renders it: every node redacted on its way to
+a model, and the degradation ladder walked only until the render fits the
+summary budget. The blocking compaction hook calls this too, so the text it
+hands the host is the text the projection would have sent.
+
+```ts
+export declare function renderableFrontier(frontier: readonly SummaryNode[], summaryTokens: number, redact: (text: string) => string): {
+  applied: AppliedSummary[];
+  renderedTokens: number;
+};
+```
+
+### renderFrontier
+
+```ts
+export declare function renderFrontier(nodes: readonly PlainSummary[]): string;
+```
+
+### renderSummaries
+
+```ts
+export declare function renderSummaries(summaries: readonly RenderableSummary[]): string;
+```
+
+### resolveCompactionSpan
+
+Blocking-regime span (session_before_compact), computed the way Pi's
+prepareCompaction does: branch entries from the previous compaction's first
+kept entry up to but excluding the new one, minus compaction rows. Entry ids,
+not message text, so bash and branch-summary rows align. An unknown
+firstKeptEntryId yields an empty span, so the caller falls back to Pi.
+
+```ts
+export declare function resolveCompactionSpan(branchMsgs: readonly AlignedEntry[], bounds: CompactionBounds): AlignedEntry[];
+```
+
+### scaledBudget
+
+A configured token budget in the units `estimateTokens` counts. The estimator
+counts chars / 4, so a model whose real ratio is 6 needs 1.5 times the
+configured number of estimated tokens accumulated before it has kept the
+context the user asked for. Without a ratio the budget is left alone, which is
+the constant's own reading of it.
+
+```ts
+export declare function scaledBudget(tokens: number, charsPerToken: number | null): number;
+```
+
+### shouldKickBoundary
+
+```ts
+export declare function shouldKickBoundary(latch: FailedBoundary | undefined, now: number): boolean;
+```
+
+### tailKeyOf
+
+```ts
+export declare function tailKeyOf(m: AssemblyMsg | undefined): string;
+```
+
+### thresholdConflicts
+
+```ts
+export declare function thresholdConflicts(cfg: ThresholdConfig, scope?: string): string[];
+```
+
+### tokensFromChars
+
+```ts
+export declare function tokensFromChars(chars: number): number;
+```
+
+### windowFromError
+
+The window in tokens a provider stated in an overflow message, or null when
+the message does not name one. Null is an answer: the caller keeps Pi's belief
+and arms the one-shot floor, which is all a body like "400/413 status code (no
+body)" can support.
+
+```ts
+export declare function windowFromError(errorMessage: string | undefined): number | null;
+```
+
+## Constants
+
+### CALIBRATION_MIN_SAMPLES
+
+Samples below this count say nothing: with two points any line fits, and the
+first turns of a session are exactly where the overhead has not cancelled.
+
+```ts
+export declare const CALIBRATION_MIN_SAMPLES = 3;
+```
+
+### CALIBRATION_SAMPLE_CAP
+
+Samples kept in memory. A cap keeps the median describing the recent turns of
+the session rather than its whole history, which is what a model switch inside
+one session would otherwise be unable to move.
+
+```ts
+export declare const CALIBRATION_SAMPLE_CAP = 8;
+```
+
+### CHARS_PER_TOKEN
+
+```ts
+export declare const CHARS_PER_TOKEN = 4;
+```
+
+### DEFAULT_RECUT_RATIO
+
+```ts
+export declare const DEFAULT_RECUT_RATIO = 0.85;
+```
+
+### DEFAULT_SWAP_RATIO
+
+```ts
+export declare const DEFAULT_SWAP_RATIO = 0.7;
+```
+
+### KICK_BACKOFF_MS
+
+```ts
+export declare const KICK_BACKOFF_MS: number;
+```
+
+### KICK_MAX_ATTEMPTS
+
+```ts
+export declare const KICK_MAX_ATTEMPTS = 3;
+```
+
+### RECUT_CEILING
+
+Ceiling for the resolved recut fraction: a line above 1.0 is unreachable, so
+the pin never re-cuts and the raw tail grows past the window while "stable"
+is reported forever. Strictly above WINDOW_SAFETY_CEILING + RECUT_ABOVE_SWAP_MARGIN.
+
+```ts
+export declare const RECUT_CEILING = 0.95;
+```
+
+### REZONE_MARGIN
+
+```ts
+export declare const REZONE_MARGIN = 1.18;
+```
+
+### STALE_REPORT_SHARE
+
+A reported count below this share of the estimate describes a context other
+than the one on hand: Pi reports its last measurement, and after a resume that
+measurement belongs to the previous process. The estimator's own error is
+bounded by the calibration band, which is a factor of two in either direction
+around the constant, so anything below a quarter is a different turn rather
+than a miscount. A reported count too high only compacts early, which is why
+this looks one way.
+
+```ts
+export declare const STALE_REPORT_SHARE = 0.25;
+```
+
+### STUB_CHARS
+
+```ts
+export declare const STUB_CHARS = 200;
+```
+
+### SYNTHETIC_MARKER
+
+```ts
+export declare const SYNTHETIC_MARKER = "[LCM session memory";
+```
+
+### WINDOW_MAX
+
+```ts
+export declare const WINDOW_MAX = 100000000;
+```
+
+### WINDOW_MIN
+
+A window outside this band is a misread rather than a model: no provider
+serves a context under a thousand tokens or over a hundred million, and a
+number outside it means a pattern caught the request count, a status code, or
+something else that was not a limit. A refused parse is the floor path, which
+costs one conservative turn instead of a wrong permanent window.
+
+```ts
+export declare const WINDOW_MIN = 1000;
+```
+
+### WINDOW_PATTERN_EXAMPLES
+
+```ts
+export declare const WINDOW_PATTERN_EXAMPLES: readonly string[];
+```
+
+### WINDOW_SAFETY_CEILING
+
+```ts
+export declare const WINDOW_SAFETY_CEILING = 0.9;
+```
+
+## Types
+
+### AlignedEntry
+
+```ts
+export interface AlignedEntry {
+  entryId: string;
+  role: string;
+  text: string;
+  /** Raw content blocks when `text` is not a faithful rendering of them
+   * (`payloadOf`). Carried so ingest stores the same bytes at every call site. */
+  payload?: string;
+  fileHint?: {
+    path: string;
+  };
+}
+```
+
+### AppliedSummary
+
+```ts
+export interface AppliedSummary {
+  id: number;
+  depth: number;
+  text: string;
+  thoroughText?: string;
+  firstEntryId: string;
+  lastEntryId: string;
+  tier: SummaryTier;
+}
+```
+
+### AssemblyAction
+
+```ts
+export type AssemblyAction = "quiet" | "consider-apply" | "stable" | "recommit";
+```
+
+### AssemblyMsg
+
+```ts
+export interface AssemblyMsg {
+  role: string;
+  content?: unknown;
+  /** AgentMessage UserMessage compatibility (Pi requires it on outgoing messages). */
+  timestamp?: number;
+}
+```
+
+### BailReason
+
+```ts
+export type BailReason = "nothing-to-age" | "no-boundary" | "tail-exceeds-entries" | "aged-empty" | "aged-unstored" | "monotonic-refused" | "tail-shrunk" | "tail-mismatch" | "projection-over-budget";
+```
+
+### CommitState
+
+```ts
+export interface CommitState {
+  cutCount: number;
+  synthetic: SyntheticMessage;
+  applied: AppliedSummary[];
+  summaryId: number;
+  appliedAtOccupancy: number;
+  tailKey: string;
+}
+```
+
+### CompactionBounds
+
+```ts
+export interface CompactionBounds {
+  startEntryId?: string;
+  firstKeptEntryId: string;
+}
+```
+
+### ContextPolicyBase
+
+```ts
+export interface ContextPolicyBase {
+  commitState: CommitState | null;
+  metrics: LcmMetricRecord[];
+  pinnedModelKey: string;
+  pinnedWindow: number;
+  clampNotified: boolean;
+  clampWarning?: string;
+}
+```
+
+### ContextPolicyDeps
+
+```ts
+export interface ContextPolicyDeps {
+  thresholds: (cfg: ThresholdConfig, window: number) => ResolvedThresholds;
+  nextAction: (state: CommitState | null, occupancy: number, swap: number, recut: number) => AssemblyAction;
+  cutIndexFor: (msgs: readonly AssemblyMsg[], keepRecentTokens: number) => number | null;
+  cutMayReplace: (previous: CommitState | null, newCutCount: number) => boolean;
+  frontier: (firstEntryId: string, lastEntryId: string) => SummaryNode[];
+  /** Where the store holds each entry, without the ones it does not hold. Pi's
+   * context array is not branch order (it hoists the newest compaction entry to
+   * the front), so what a summary's span covers is decided by these rows. */
+  rowsOf: (entryIds: readonly string[]) => ReadonlyMap<string, number>;
+  buildSynthetic: (summaries: readonly RenderableSummary[]) => CommitState["synthetic"];
+  /** The mask node text passes through on its way to a model. The store keeps
+   * the bytes, so every read seam takes this rather than storing a masked
+   * copy; `makeRedact` is the provider a real caller passes. */
+  redact: (text: string) => string;
+}
+```
+
+### ContextPolicyInput
+
+```ts
+export interface ContextPolicyInput {
+  rawMessages: readonly AssemblyMsg[];
+  getCtxEntries: () => readonly AlignedEntry[];
+  occupancy: number;
+  tokens: number;
+  /** True when `tokens` is the estimator's count rather than Pi's, because the
+   * reported figure described a context other than the one on hand. */
+  tokensEstimated?: true;
+  contextWindow: number;
+  /** The window the ratio thresholds are measured against, when it differs from
+   * Pi's belief: a correction from a provider's overflow error, or the one-shot
+   * floor a refused request proved. The belief stays in `contextWindow` because a
+   * correction is not a window change the pin should be dropped over. */
+  thresholdWindow?: number;
+  modelKey: string;
+  zone?: string;
+  thresholds: ThresholdConfig;
+  keepRecentTokens: number;
+  summaryTokens: number;
+  clampNotified: boolean;
+  commitState: CommitState | null;
+  pinnedModelKey: string;
+  pinnedWindow: number;
+}
+```
+
+### ContextPolicyResult
+
+```ts
+export type ContextPolicyResult = ContextPolicyBase & ({
+  outcome: "quiet";
+} | {
+  outcome: "reapply";
+  messages: AssemblyMsg[];
+} | {
+  outcome: "swap";
+  messages: AssemblyMsg[];
+} | {
+  outcome: "bail";
+  reason: BailReason;
+  messages?: AssemblyMsg[];
+} | {
+  outcome: "kick";
+  reason: "summary-missing";
+  aged: NonEmpty<AlignedEntry>;
+  /** The span this kick is about, in the order the store resolves one. */
+  span: {
+    firstEntryId: string;
+    lastEntryId: string;
+  };
+  /** The oldest entry no replacement stands for yet. The adapter keys its
+   * latch on it: the end of the span moves with every turn, so a latch
+   * keyed there would allow a new pass per turn for as long as passes fail. */
+  waitingFrom: string;
+  messages?: AssemblyMsg[];
+});
+```
+
+### EstimateSample
+
+One observation of the same session: how many characters this build counted in
+the messages, and how many tokens Pi reported for the request that carried
+them. Sampling differences rather than totals is what cancels the system prompt
+and tool definitions, which this build never counts.
+
+```ts
+export interface EstimateSample {
+  chars: number;
+  tokens: number;
+}
+```
+
+### FailedBoundary
+
+```ts
+export interface FailedBoundary {
+  attempts: number;
+  lastAt: number;
+}
+```
+
+### ModelIdentity
+
+Either provider spelling hosts use: OpenCode names `providerID`, Pi names
+`provider`. The key ignores any other field, including an OpenCode variant,
+because a variant changes settings and not the model itself.
+
+```ts
+export interface ModelIdentity {
+  readonly providerID?: string;
+  readonly provider?: string;
+  readonly id?: string;
+}
+```
+
+### ModelKeyRef
+
+A ref wrapper hosts pass around: the model beside its computed key. Only
+the nested model matters for the spelling.
+
+```ts
+export interface ModelKeyRef {
+  readonly model?: ModelIdentity | undefined;
+  readonly key?: string;
+  readonly reasoning?: boolean;
+}
+```
+
+### NonEmpty
+
+```ts
+export type NonEmpty<T> = readonly [T, ...T[]];
+```
+
+### PlainSummary
+
+```ts
+export type PlainSummary = Omit<RenderableSummary, "tier" | "thoroughText">;
+```
+
+### RenderableSummary
+
+```ts
+export interface RenderableSummary {
+  id: number;
+  depth: number;
+  firstEntryId: string;
+  lastEntryId: string;
+  text: string;
+  thoroughText?: string;
+  tier: SummaryTier;
+}
+```
+
+### ResolvedThresholds
+
+```ts
+export interface ResolvedThresholds {
+  swap: number;
+  recut: number;
+  clamped: boolean;
+}
+```
+
+### SummaryTier
+
+```ts
+export type SummaryTier = "rich" | "terse" | "stub";
+```
+
+### SyntheticMessage
+
+```ts
+export interface SyntheticMessage {
+  role: "user";
+  content: string;
+  timestamp: number;
+}
+```
+
+### ThresholdConfig
+
+One model's thresholds. A token field takes precedence over its ratio
+counterpart when both are set.
+
+```ts
+export interface ThresholdConfig {
+  /** Swap when the request reaches this share of the model window. */
+  swapAtRatio?: number;
+  /** Swap when the request reaches this many tokens; takes precedence over
+   * `swapAtRatio`. */
+  swapAtTokens?: number;
+  /** Re-cut when the request reaches this share of the model window. */
+  recutAtRatio?: number;
+  /** Re-cut when the request reaches this many tokens; takes precedence over
+   * `recutAtRatio`. */
+  recutAtTokens?: number;
+  /** Swap at this absolute token count, deriving the recut from it. */
+  smartZone?: number;
+}
+```
+
+### WindowCatalogEntry
+
+One catalogue entry reduced to what the lookup reads.
+
+```ts
+export interface WindowCatalogEntry {
+  readonly providerID: string;
+  readonly id: string;
+  readonly limit: {
+    readonly context: number;
+  };
+}
+```
+
+### WindowListDomain
+
+The catalogue source the lookup reads. It is the `list` half of the host
+model domain; the synchronous `get` stays host side.
+
+```ts
+export interface WindowListDomain {
+  list(input?: unknown): Promise<unknown>;
+}
+```
+
+### WindowLookupContext
+
+The context the lookup reads the catalogue from. Only the optional model
+domain matters, so any host context with that shape satisfies it.
+
+```ts
+export interface WindowLookupContext {
+  readonly model?: WindowListDomain | undefined;
+}
+```
+
+### WindowModel
+
+The fields a window lookup matches on. An OpenCode `ModelRef` carries an
+optional variant besides these, which still satisfies this shape.
+
+```ts
+export interface WindowModel {
+  readonly providerID: string;
+  readonly id: string;
+}
+```
+
+### WindowOf
+
+The model window lookup both assembly seams read.
+
+```ts
+export type WindowOf<M extends WindowModel = WindowModel> = (model: M) => Promise<number>;
+```
+
+### ZoneThresholds
+
+```ts
+export type ZoneThresholds = ThresholdConfig;
+```

@@ -1,0 +1,920 @@
+---
+title: Writing summaries
+description: The connection to your model, a pass over old messages, and repairing what was cut off.
+---
+
+## Functions
+
+### classifyFailure
+
+Which bucket a provider's error text falls in. A 5xx or a dropped connection
+is `unavailable` before it is `timeout`, because the gateway's own timeout is
+a request that never reached a model.
+
+```ts
+export declare function classifyFailure(text: string | undefined): SummarizerFailureCategory;
+```
+
+### condensationGroup
+
+The next group to condense: the oldest run of adjacent same-depth nodes, at
+the shallowest depth with a run of two or more, capped at MAX_DAG_FANOUT.
+Shallowest first keeps the tree balanced and the depth cap unreachable, since
+a parent mixing depths grows the frontier instead of shrinking it.
+
+```ts
+export declare function condensationGroup(frontier: readonly SummaryNode[], opts?: {
+  maxDepth?: number;
+}): SummaryNode[] | undefined;
+```
+
+### describeSummarizerChain
+
+```ts
+export declare function describeSummarizerChain<Model>(chain: ResolvedChain<Model>): ChainReport;
+```
+
+### deterministicTruncate
+
+```ts
+export declare function deterministicTruncate(text: string, targetTokens: number): string;
+```
+
+### healBudgets
+
+The calibrated heal target and source window. A null ratio keeps the
+configured reading, which is what an uncalibrated host passes.
+
+```ts
+export declare function healBudgets(options?: HealBudgetOptions, charsPerToken?: number | null): HealBudgets;
+```
+
+### healSourceBudget
+
+The source window a repair is allowed to read, in estimated tokens.
+
+The default is a multiple of the summary target, so the one quality knob a
+user already tunes moves the source with it. A fixed source window has the
+failure this policy exists to remove: every larger input clips at the same
+place forever. The window is still bounded by the request cap, so a large
+source cannot turn into a prompt the provider will refuse.
+
+```ts
+export declare function healSourceBudget(input?: HealSourceBudgetInput): number;
+```
+
+### isMechanicalToolMessage
+
+Normalized here, so callers may pass raw config values.
+
+```ts
+export declare function isMechanicalToolMessage(message: {
+  text: string;
+  payload?: string;
+  role?: string;
+}, tools: readonly string[]): boolean;
+```
+
+### makeLlm
+
+```ts
+export declare function makeLlm<Model>(host: ModelHost<Model>, config: SummarizerConfig, opts: MakeLlmOptions): LlmComplete | null;
+```
+
+### mechanicalToolNameOf
+
+The tool name a message carries, if any. Reads both hosts: `tool <name>`
+(OpenCode), `[tool:<name>]` (core), `tool-call: <name>`, plus a JSON
+payload that names the call. Lowercased, else undefined.
+
+A marker only counts at a block start: `entryToText` joins content blocks
+with newlines, so a genuine call marker opens a line while prose quoting one
+sits mid-line. The caller may pass the stored role: `user` and `custom` rows
+never carry calls, and an `assistant` row mixing prose with a call keeps the
+prose on the summarizer path (tool-only rows still skip).
+
+```ts
+export declare function mechanicalToolNameOf(message: {
+  text: string;
+  payload?: string;
+  role?: string;
+}): string | undefined;
+```
+
+### normalizeMechanicalTools
+
+```ts
+export declare function normalizeMechanicalTools(tools: readonly string[] | undefined): string[];
+```
+
+### resetSummarizerState
+
+Sessions share the process, so each one gets to see the config it runs, and
+a session that starts fresh should not inherit a refusal from the last one.
+
+```ts
+export declare function resetSummarizerState(): void;
+```
+
+### resolveModels
+
+Expand the configured chain: `auto` (the session model) goes last unless the
+chain names it, so one bad entry still leaves the session able to summarize.
+
+```ts
+export declare function resolveModels<Model>(host: ModelHost<Model>, config: SummarizerConfig): ResolvedChain<Model>;
+```
+
+### retriableCategory
+
+```ts
+export declare function retriableCategory(category: SummarizerFailureCategory): boolean;
+```
+
+### runCompaction
+
+```ts
+export declare function runCompaction(store: PassStore, input: CompactionInput, llm: LlmComplete, opts?: {
+  leafChunkTokens?: number;
+  maxChunks?: number;
+  /** Masks stored text on its way to a model: the summarizer input, every
+   * recall view, and the summary this pass stores. It never changes what is
+   * written to the messages table. */
+  redact?: (text: string) => string;
+  /** Session tag for every metric this pass writes; without it a
+   * fallback event cannot be attributed to a session. */
+  session?: string;
+  maxDepth?: number;
+  stage?: CompactionStage;
+  /** Empty keeps the LLM path. */
+  mechanicalTools?: readonly string[];
+}): Promise<CompactionOutcome>;
+```
+
+### runHeal
+
+Re-derive mechanical summaries from the source they still point at, then
+recompute every ancestor whose child changed. The messages table is never
+written: a leaf is rebuilt from its exact provenance rows, a condensed node
+from its exact children, and only a node whose text still matches the read
+that produced the replacement is written at all.
+
+```ts
+export declare function runHeal(store: HealStore, input: HealInput, llm: LlmComplete): Promise<HealOutcome>;
+```
+
+### spanFingerprint
+
+What a failed span is identified by: the two ends a caller asked about and
+the chain it asked. A different model is a different attempt, not the same
+failure, so the chain is part of the key.
+
+```ts
+export declare function spanFingerprint(span: SummarizedSpan, chain: readonly string[]): string;
+```
+
+### summarizerConfig
+
+The engine config for these options. An unresolved budget keeps the core
+default, which is also what a direct caller that passes no options gets.
+
+```ts
+export declare function summarizerConfig(options: SummarizerOptions): SummarizerConfig;
+```
+
+### summarizeTerse
+
+Summarize with the terse rung only, for a source that is already a summary:
+the thorough ladder would spend two provider calls re-summarizing text that
+was made thorough once. Here the terse answer is the only ask, so a result
+that does not reduce the source falls to the deterministic truncate.
+
+```ts
+export declare function summarizeTerse(items: Array<{
+  role: string;
+  text: string;
+}>, targetTokens: number, llm: LlmComplete, session?: string): Promise<EscalationResult>;
+```
+
+### summarizeWithEscalation
+
+```ts
+export declare function summarizeWithEscalation(items: Array<{
+  role: string;
+  text: string;
+}>, targetTokens: number, llm: LlmComplete, session?: string): Promise<EscalationResult>;
+```
+
+## Classes
+
+### SummarizerFailure
+
+A call that reached no usable answer. `category` is what the provider's own
+text says: a best-effort read that answers `unknown` rather than guessing, and
+`capped` when the caller should stop asking rather than the provider failing.
+
+```ts
+export declare class SummarizerFailure extends Error {
+  readonly category: SummarizerFailureCategory;
+  constructor(message: string, category: SummarizerFailureCategory);
+}
+```
+
+## Constants
+
+### DEFAULT_MECHANICAL_TOOLS
+
+Empty default: callers opt in and existing passes keep their spend.
+
+```ts
+export declare const DEFAULT_MECHANICAL_TOOLS: readonly string[];
+```
+
+### DEFAULT_SUMMARY_TOKENS
+
+Tokens one repaired node targets when the caller names none. It matches
+the heal engine's own fallback, so an unresolved option still repairs.
+
+```ts
+export declare const DEFAULT_SUMMARY_TOKENS = 1500;
+```
+
+### FAILED_SPAN_TTL_MS
+
+How long a span whose calls were capped is left alone. Shorter than the kick
+backoff (`KICK_BACKOFF_MS`) on purpose: this guards a retry inside one turn,
+it is not the breaker that stops re-kicks across turns.
+
+```ts
+export declare const FAILED_SPAN_TTL_MS = 60000;
+```
+
+### HEAL_LEAF_CHUNK_TOKENS
+
+Kept for callers that still name the old constant. The value is the floor,
+not a fixed per-message clip.
+
+```ts
+export declare const HEAL_LEAF_CHUNK_TOKENS = 3000;
+```
+
+### HEAL_MAX_NODES
+
+```ts
+export declare const HEAL_MAX_NODES = 32;
+```
+
+### HEAL_MAX_WINDOWS_PER_NODE
+
+One repair may read a source larger than its window, but only as a bounded
+map-reduce: the fanout matches the DAG's maximum child count, so a windowed
+repair cannot grow calls without a limit.
+
+```ts
+export declare const HEAL_MAX_WINDOWS_PER_NODE = 8;
+```
+
+### HEAL_PROMPT_TOKENS
+
+Room for the system prompt and the summary instruction under a call cap.
+
+```ts
+export declare const HEAL_PROMPT_TOKENS = 1024;
+```
+
+### HEAL_SOURCE_MAX_TOKENS
+
+```ts
+export declare const HEAL_SOURCE_MAX_TOKENS = 24000;
+```
+
+### HEAL_SOURCE_MIN_TOKENS
+
+```ts
+export declare const HEAL_SOURCE_MIN_TOKENS = 3000;
+```
+
+### HEAL_SOURCE_TARGET_FACTOR
+
+The source-to-summary ratio the default window follows. A heal reads more
+than it writes, but a repair that cannot see the source cannot be clean.
+
+```ts
+export declare const HEAL_SOURCE_TARGET_FACTOR = 8;
+```
+
+### HEAL_TARGET_TOKENS
+
+```ts
+export declare const HEAL_TARGET_TOKENS = 1500;
+```
+
+### HEAL_TOKEN_BUDGET
+
+```ts
+export declare const HEAL_TOKEN_BUDGET = 250000;
+```
+
+### HEAL_TRUNCATED_PREFIX
+
+The mechanical marker shared with the store migration and import fallback.
+Detection prefers the quality verdict and keeps this as the legacy signal.
+
+```ts
+export declare const HEAL_TRUNCATED_PREFIX = "[lcm:truncated]";
+```
+
+### LEVEL3_TOKENS
+
+Same budget the ladder falls back to, so heal sees one shape.
+
+```ts
+export declare const LEVEL3_TOKENS = 512;
+```
+
+### MAX_DAG_DEPTH
+
+Deepest condensed node the DAG may grow. With MAX_DAG_FANOUT children this
+covers 8^8 leaf chunks, so it is a structural assert, not a tuning knob: a
+pass that cannot meet its budget reports `condensation-stalled` rather than
+stopping here silently.
+
+```ts
+export declare const MAX_DAG_DEPTH = 8;
+```
+
+### MAX_DAG_FANOUT
+
+```ts
+export declare const MAX_DAG_FANOUT = 8;
+```
+
+### PARALLEL_SUMMARIES
+
+Summaries one pass asks for at a time. Leaves cover disjoint ranges and the
+groups of one batch cover disjoint nodes, so no call waits on another's text.
+
+```ts
+export declare const PARALLEL_SUMMARIES = 4;
+```
+
+### REASONING_HEADROOM
+
+Thinking tokens are charged against the completion budget, so a reasoning
+model can spend the whole cap before it emits any text. The headroom sits on
+top of the caller's request, so the requested output size does not change.
+
+```ts
+export declare const REASONING_HEADROOM = 4096;
+```
+
+### SUMMARIZER_CALL_TOKENS
+
+What one request may cost before it is refused instead of paid for. It exists
+for a pathological chunk rather than for a normal one.
+
+```ts
+export declare const SUMMARIZER_CALL_TOKENS = 60000;
+```
+
+### SUMMARIZER_FAILURE_CAP
+
+Failed walks in a row before a pass stops calling the model and lets the
+ladder's deterministic truncate finish the span. One is too eager, because a
+single transport blip would turn a whole span mechanical; past three, another
+call carries no new information about the provider and costs its latency.
+
+```ts
+export declare const SUMMARIZER_FAILURE_CAP = 3;
+```
+
+### SUMMARIZER_HEAL_TOKENS
+
+Tokens one bounded repair run may spend across all of its calls. A heal
+re-derives nodes a pass already paid for, so it carries its own budget.
+
+```ts
+export declare const SUMMARIZER_HEAL_TOKENS = 120000;
+```
+
+### SUMMARIZER_PASS_TOKENS
+
+What one pass may spend across all of its calls.
+
+```ts
+export declare const SUMMARIZER_PASS_TOKENS = 250000;
+```
+
+## Types
+
+### ChainReport
+
+The one rendering of a resolved chain. The level travels with the warning so
+no caller can pick a different notify level for the same chain.
+
+```ts
+export type ChainReport = {
+  level: "info";
+  state: string;
+} | {
+  level: "warning";
+  state: string;
+  warning: string;
+};
+```
+
+### CompactionInput
+
+```ts
+export interface CompactionInput {
+  span: readonly CompactionSpanEntry[];
+  previousSummary?: string;
+  targetTokens?: number;
+  /** Where the returned summary must reach back to; defaults to the span start. */
+  frontierFrom?: string;
+  /** Read at compaction time only; ingest stores every message verbatim. */
+  mechanicalTools?: readonly string[];
+}
+```
+
+### CompactionOutcome
+
+```ts
+export type CompactionOutcome = {
+  kind: "stored";
+  summaryText: string;
+  leafSummaryIds: number[];
+  condensedSummaryIds: number[];
+  ingested: number;
+  /** Leaves stored without a model call on the configured mechanical path. */
+  mechanicalLeaves?: number;
+  /** Condensed nodes built without a model call from mechanical children. */
+  mechanicalCondensed?: number;
+} |
+/** No text, and why. A span another live run claimed, a span an existing node
+ * already covers, and a span the store holds no row for are all states a pass
+ * is allowed to find itself in, so the caller decides what to do with the state
+ * instead of receiving a throw. A pass in this state stored nothing: every row
+ * it writes sits inside the span it renders.
+ */
+```
+
+### CompactionSpanEntry
+
+```ts
+export interface CompactionSpanEntry {
+  entryId: string;
+  role: LcmRole;
+  text: string;
+  payload?: string;
+}
+```
+
+### CompletionRequest
+
+```ts
+export interface CompletionRequest {
+  readonly prompt: string;
+  readonly maxTokens: number;
+}
+```
+
+### EscalationResult
+
+```ts
+export interface EscalationResult {
+  text: string;
+  level: 1 | 2 | 3;
+  sourceTokens: number;
+  retried: boolean;
+  thoroughText?: string;
+}
+```
+
+### HealBudgetOptions
+
+```ts
+export interface HealBudgetOptions {
+  /** Tokens one repaired node targets. */
+  readonly summaryTokens?: number;
+  /** Estimated tokens one heal node may read as source. Unset derives the
+   * engine default; this is the explicit override for large sources. */
+  readonly healSourceTokens?: number;
+  /** Tokens one summarizer request may cost. */
+  readonly summarizerTokensPerCall?: number;
+}
+```
+
+### HealBudgets
+
+Calibrated heal budgets in tokens: node target, per-call cap, and optional source window.
+
+```ts
+export interface HealBudgets {
+  readonly targetTokens: number;
+  readonly callBudgetTokens: number;
+  readonly sourceTokens?: number;
+}
+```
+
+### HealCandidate
+
+```ts
+export interface HealCandidate {
+  id: number;
+  nodeKind: "leaf" | "condensed";
+  depth: number;
+  quality: SummaryQuality;
+  /** The node's own text is the deterministic truncate, either by verdict or by
+   * the prefix fallback. */
+  mechanical: boolean;
+  /** The node is a seed: its quality is not clean, or its text carries the
+   * mechanical prefix. */
+  tainted: boolean;
+  /** Candidate parents, in id order. A dry run reports the dependency shape
+   * through these edges; repair order is always child before parent. */
+  parents: number[];
+}
+```
+
+### HealCounts
+
+```ts
+export interface HealCounts {
+  candidates: number;
+  tainted: number;
+  attempted: number;
+  /** Nodes whose new text is clean. An improved node is not a repair. */
+  repaired: number;
+  /** Nodes whose text changed but remains clipped or derived. */
+  improved: number;
+  failed: number;
+  /** Dependency-blocked plus source-blocked nodes. */
+  blocked: number;
+  /** The source-blocked subset of `blocked`. */
+  blockedSource: number;
+  skipped: number;
+  changed: number;
+  notAttempted: number;
+}
+```
+
+### HealInput
+
+```ts
+export interface HealInput {
+  /** Session tag for every engine row and every ladder call this run makes. */
+  session?: string;
+  /** Tokens one repaired node targets. A result above twice this is rejected. */
+  targetTokens?: number;
+  /** Estimated tokens one map window may read. Defaults to `8 * targetTokens`,
+   * clamped to 3,000 through 24,000 and to the request budget. A larger leaf
+   * source uses up to eight windows and one reduce; it is never clipped to a
+   * per-message slice. */
+  sourceTokens?: number;
+  /** @deprecated Use `sourceTokens`. Kept so a caller from the first heal
+   * release keeps working; it now means the same per-window budget. */
+  leafChunkTokens?: number;
+  /** Tokens one summarizer request may cost. The source window is clamped so
+   * its prompt, output, and reserve fit this cap. */
+  callBudgetTokens?: number;
+  /** Nodes this run may attempt. Ancestors only run after their children. */
+  maxNodes?: number;
+  /** Model calls this run may make. Defaults to twice `maxNodes`. */
+  maxCalls?: number;
+  /** Estimated tokens this run may spend. The provider's own budget still runs. */
+  maxTokens?: number;
+  /** Report the plan and make no model call. */
+  dryRun?: boolean;
+  /** Masks text on its way to the model and into the replacement node. */
+  redact?: (text: string) => string;
+  /** Override for tests and imports; the deterministic prefix is the default. */
+  truncatedPrefix?: string;
+}
+```
+
+### HealNodeResult
+
+```ts
+export interface HealNodeResult {
+  id: number;
+  nodeKind: "leaf" | "condensed";
+  depth: number;
+  tainted: boolean;
+  qualityBefore: SummaryQuality;
+  /** The quality this run stored, or absent when the old row stands. A failed
+   * node keeps its persisted verdict, which is what the next run seeds on. */
+  qualityAfter?: SummaryQuality;
+  outcome: HealNodeOutcomeKind;
+  reason?: string;
+  /** 3 when the text is the deterministic truncate, null otherwise. */
+  levelBefore: SummaryLevel | null;
+  /** The level stored by this run, or null when the old text stands. */
+  levelAfter: SummaryLevel | null;
+  beforeTokens: number;
+  afterTokens: number | null;
+  calls: number;
+  /** Source facts for the attempted node. They never include source text. */
+  sourceTokens?: number;
+  sourceChars?: number;
+  sourceClipped?: boolean;
+}
+```
+
+### HealOutcome
+
+```ts
+export interface HealOutcome {
+  dryRun: boolean;
+  stop: HealStopReason;
+  /** The effective map window for this run, in estimated tokens. */
+  sourceTokens: number;
+  callBudgetTokens: number;
+  candidates: HealCandidate[];
+  nodes: HealNodeResult[];
+  repaired: number[];
+  improved: number[];
+  failed: number[];
+  blocked: number[];
+  /** The subset of `blocked` whose source exceeded the window. */
+  blockedSource: number[];
+  skipped: number[];
+  changed: number[];
+  notAttempted: number[];
+  calls: number;
+  tokens: number;
+  counts: HealCounts;
+}
+```
+
+### HealSourceBudgetInput
+
+```ts
+export interface HealSourceBudgetInput {
+  targetTokens?: number;
+  /** An explicit source window. The derived default is `8 * targetTokens`,
+   * clamped to the source floor and ceiling and then to the call budget. */
+  sourceTokens?: number;
+  callBudgetTokens?: number;
+}
+```
+
+### LlmComplete
+
+```ts
+export interface LlmComplete {
+  (systemPrompt: string, userText: string, maxTokens: number): Promise<string>;
+  /** Where this completer's rows go. Absent means the metrics log. */
+  readonly metrics?: MetricsSink;
+}
+```
+
+### MakeLlmOptions
+
+```ts
+export interface MakeLlmOptions {
+  session: string;
+  stage?: SummarizerStage;
+  span: SummarizedSpan;
+  /** Where every row this completer writes goes. Defaults to the metrics log. */
+  sink?: MetricsSink;
+}
+```
+
+### ModelAnswer
+
+What a call came back with. `stop` is the host's own word, kept verbatim for
+metric rows; `capped` is the host saying the answer was cut short, which is
+the one thing a caller must never store.
+
+```ts
+export type ModelAnswer = {
+  outcome: "answer";
+  text: string;
+  stop: string;
+  usage: Usage | undefined;
+} | {
+  outcome: "failed";
+  reason: string;
+  capped: boolean;
+  stop: string;
+  usage: Usage | undefined;
+};
+```
+
+### ModelHost
+
+```ts
+export interface ModelHost<Model> {
+  readonly notices: Notices;
+  session(): ModelRef<Model> | undefined;
+  find(requested: ModelRequest): ModelRef<Model> | undefined;
+  complete(model: ModelRef<Model>, request: CompletionRequest): Promise<ModelAnswer>;
+}
+```
+
+### ModelRef
+
+One model the host can call. `key` is the spelling config zones and metric
+rows already use; `model` is the host's own handle, opaque here.
+
+```ts
+export interface ModelRef<Model> {
+  readonly key: string;
+  readonly reasoning: boolean;
+  readonly model: Model;
+}
+```
+
+### ModelRequest
+
+```ts
+export interface ModelRequest {
+  readonly provider: string;
+  readonly id: string;
+}
+```
+
+### Notices
+
+How core tells the operator something. A host with no UI is `none` rather
+than a dropped callback, so a caller has one branch and no optional to miss.
+
+```ts
+export type Notices = {
+  readonly kind: "none";
+} | {
+  readonly kind: "ui";
+  notify(text: string, level: "info" | "warning"): void;
+};
+```
+
+### Reader
+
+```ts
+export interface Reader {
+  begin(request: ReaderRequest): Reading;
+}
+```
+
+### ReaderCall
+
+```ts
+export interface ReaderCall {
+  readonly id: string;
+  readonly name: string;
+  readonly arguments: Record<string, unknown>;
+}
+```
+
+### ReaderReply
+
+What one reader step produced. `reads` asks the caller to run the calls;
+`answered` means the reader is done, with whatever text it accumulated.
+
+```ts
+export type ReaderReply = {
+  outcome: "reads";
+  calls: readonly ReaderCall[];
+  text: string;
+  usage: Usage | undefined;
+} | {
+  outcome: "answered";
+  text: string;
+  usage: Usage | undefined;
+} | {
+  outcome: "failed";
+  reason: string;
+  usage: Usage | undefined;
+};
+```
+
+### ReaderRequest
+
+```ts
+export interface ReaderRequest {
+  readonly systemPrompt: string;
+  readonly brief: string;
+  readonly tools: readonly ReaderTool[];
+}
+```
+
+### ReaderResult
+
+```ts
+export interface ReaderResult {
+  readonly call: ReaderCall;
+  readonly text: string;
+}
+```
+
+### ReaderTool
+
+A tool the reader may call. The schema is the host's, passed through rather
+than rebuilt.
+
+```ts
+export interface ReaderTool {
+  name: string;
+  description: string;
+  parameters: TSchema;
+}
+```
+
+### Reading
+
+One reader conversation. The host owns the transcript: `next` appends the
+results it is handed, appends its own reply, and calls the model.
+
+```ts
+export interface Reading {
+  next(results: readonly ReaderResult[]): Promise<ReaderReply>;
+}
+```
+
+### ResolvedChain
+
+```ts
+export interface ResolvedChain<Model> {
+  /** The models to try, in order and deduped. Empty when nothing resolves. */
+  models: ModelRef<Model>[];
+  /** Configured entries the host could not resolve, in order. */
+  unresolved: string[];
+  requested: string[];
+}
+```
+
+### SummarizedSpan
+
+The span every call from one completer summarizes. The failure cap is per
+span, so a completer is built with the span it will be asked about.
+
+```ts
+export interface SummarizedSpan {
+  firstEntryId: string;
+  lastEntryId: string;
+}
+```
+
+### SummarizerConfig
+
+```ts
+export interface SummarizerConfig {
+  /** One model id, or an ordered fallback chain. `auto` is the session model. */
+  summarizer?: string | string[];
+  /** Tokens one request may cost, estimate plus output cap, before it is refused
+   * rather than paid for. A backstop, not a throttle. */
+  summarizerTokensPerCall?: number;
+  /** Tokens one pass may spend across all its calls, counted from what the
+   * provider reported. Reaching it finishes the pass mechanically. */
+  summarizerTokensPerPass?: number;
+}
+```
+
+### SummarizerOptions
+
+```ts
+export interface SummarizerOptions {
+  /** One model id, or an ordered fallback chain. `auto` is the session model. */
+  readonly summarizer?: string | string[];
+  /** Tokens one request may cost, estimate plus output cap, before it is
+   * refused rather than paid for. */
+  readonly summarizerTokensPerCall?: number;
+  /** Tokens one pass may spend across all of its calls. */
+  readonly summarizerTokensPerPass?: number;
+  /** Tokens one on-demand heal run may spend across all of its calls. */
+  readonly summarizerTokensPerHeal?: number;
+  /** Fires at compaction time only; ingest still stores every message verbatim. */
+  readonly mechanicalTools?: readonly string[];
+}
+```
+
+### Usage
+
+What one call was billed, in numbers, so a pass can sum its spend.
+`UsageLike` in `metrics.ts` is the tolerant reader of the same facts at the
+metrics boundary, and a `Usage` satisfies it.
+
+```ts
+export interface Usage {
+  input: number;
+  output: number;
+  cacheRead: number;
+  cacheWrite: number;
+  /** A subset of `cacheWrite`, reported by hosts that split retention. */
+  cacheWrite1h?: number;
+  /** A subset of `output`, reported by hosts that expose the breakdown. */
+  reasoning?: number;
+  /** The host derived the counters from characters because the provider
+   * reported none. A cost beside it is a bounded estimate, not a bill. */
+  estimated?: true;
+  totalTokens: number;
+  cost: {
+    input: number;
+    output: number;
+    cacheRead: number;
+    cacheWrite: number;
+    total: number;
+  };
+}
+```
