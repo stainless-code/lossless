@@ -140,6 +140,12 @@ export async function runLosslessPass(
   if (llm === null) throw new Error("lcm: no summarizer model is available for this pass");
 
   const store = deps.store(sessionID);
+  /** The host has reloaded or stopped the plugin. Closing the store has dropped the run
+   * already, and the next plugin does the work again. */
+  const endedByClose = (): CompactionOutcome => {
+    record({ outcome: "nothing", answers: tally.answers, reason: "store-closed" });
+    return { kind: "nothing", reason: "store-closed", ingested: 0 };
+  };
   if (isPassGettingOn(store, opts.stalledMs)) {
     // The next request starts one again if something is still missing then.
     if (stage === "async") {
@@ -148,9 +154,10 @@ export async function runLosslessPass(
     }
     // After it, the engine does only what is missing.
     const from = Date.now();
-    while (isPassGettingOn(store, opts.stalledMs)) {
+    while (!store.isClosed && isPassGettingOn(store, opts.stalledMs)) {
       await new Promise((resolve) => setTimeout(resolve, LOOK_EVERY_MS));
     }
+    if (store.isClosed) return endedByClose();
     sink({
       event: "lcm",
       kind: "compaction-awaited",
@@ -209,6 +216,7 @@ export async function runLosslessPass(
     }
     return outcome;
   } catch (error) {
+    if (store.isClosed) return endedByClose();
     record({ outcome: "failed", answers: tally.answers, error: errorText(error) });
     const dropped = store.abandonRun(token);
     if (dropped > 0) {
@@ -222,7 +230,7 @@ export async function runLosslessPass(
     }
     throw error;
   } finally {
-    store.abandonRun(token);
+    if (!store.isClosed) store.abandonRun(token);
   }
 }
 

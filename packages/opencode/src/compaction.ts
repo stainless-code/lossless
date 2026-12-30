@@ -174,7 +174,7 @@ export function createCheckpointWriter(deps: CheckpointDeps): CheckpointWriter {
     if (!covered(store, nodes, span)) {
       source = "pass";
       try {
-        await runLosslessPass(
+        const outcome = await runLosslessPass(
           {
             store: () => store,
             ctx: deps.ctx,
@@ -195,6 +195,16 @@ export function createCheckpointWriter(deps: CheckpointDeps): CheckpointWriter {
             },
           },
         );
+        // Reading the store would fail now. The host compacts by itself this time.
+        if (outcome.kind === "nothing" && outcome.reason === "store-closed") {
+          appendRow(deps.sidecars.dir, sessionID, {
+            action: "skip",
+            occupancy,
+            tokens,
+            reason: "store-closed",
+          });
+          return;
+        }
       } catch (error) {
         fail("pass-failed", error);
         return;

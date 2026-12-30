@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
 import { LcmStore, cutIndexFor, ingestEntries, normalizeRole } from "lossless-core";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 
 import type { SessionMessageInfo } from "../src/host.ts";
 import { storedEntries } from "../src/map.ts";
@@ -246,6 +246,31 @@ describe("async pass", () => {
     const { rows } = await chat(16, () => Promise.reject(new Error("no model")));
     const failed = rows.filter((row) => row.kind === "pass" && row.outcome === "failed");
     expect(failed).toHaveLength(3);
+  });
+
+  it("ends quietly when the plugin is reloaded or stopped while it runs", async () => {
+    const seeded = await setup();
+    const unhandled: unknown[] = [];
+    const listen = (error: unknown) => void unhandled.push(error);
+    process.on("unhandledRejection", listen);
+    try {
+      await seeded.host.sessionHooks.context?.(event(outgoing()));
+      expect(seeded.calls()).toBe(1);
+      await seeded.cleanup();
+      seeded.release();
+      await vi.waitFor(() =>
+        expect(lastAction(seeded.dir)).toMatchObject({
+          kind: "pass",
+          outcome: "nothing",
+          reason: "store-closed",
+        }),
+      );
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(unhandled).toEqual([]);
+      expect(committedSummaries(sidecarPath(seeded.dir))).toBe(0);
+    } finally {
+      process.off("unhandledRejection", listen);
+    }
   });
 
   it("starts none while another pass of the session runs, and does not count that as a try", async () => {

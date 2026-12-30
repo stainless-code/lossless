@@ -618,6 +618,7 @@ export class LcmStore {
    * token names a run and not the handle. Whether a run this handle does not
    * hold is still running is read from the `runs` table, never from here. */
   private liveTokens = new Set<string>();
+  private closed = false;
   private reapedInRun = new Map<string, number>();
   /** Leaves of other live runs that a run found where it wanted to store its own.
    * It answers with their text, so its commit keeps them, whatever their run
@@ -1008,10 +1009,16 @@ export class LcmStore {
     }
   }
 
+  /** Whether somebody has closed this handle. Work that was going on then ends. */
+  get isClosed(): boolean {
+    return this.closed;
+  }
+
   /** Close the handle: no run of this handle survives it, and the connection is
    * released even when a run could not be abandoned, so a failure here cannot
    * leave a connection and a set of invisible rows behind. */
   close(): void {
+    this.closed = true;
     if (this.readOnly) {
       this.db.close();
       return;

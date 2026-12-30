@@ -513,17 +513,35 @@ describe("a pass while another one of the session is running", () => {
     store.close();
   });
 
-  it("stops waiting when the plugin is reloaded and closes the store", async () => {
-    const { store, model, pass } = twoPasses();
+  it("ends quietly when the plugin is reloaded and closes the store, waiting or not", async () => {
+    const { store, model, rows, pass } = twoPasses();
     const first = pass("async");
     await started(model);
     const second = pass("blocking");
     await settle();
     store.close();
+    const closed = { kind: "nothing", reason: "store-closed" };
     // The first one still waits for its answer, which nobody has given yet.
-    await expect(second).rejects.toThrow();
-    model.answer();
-    await expect(finish(model, first)).rejects.toThrow();
+    expect(await second).toMatchObject(closed);
+    expect(await finish(model, first)).toMatchObject([closed]);
+    expect(rows.filter((row) => row.kind === "pass").map((row) => row.outcome)).toEqual([
+      "nothing",
+      "nothing",
+    ]);
+  });
+
+  it("still tells an error of a store that is open", async () => {
+    const { store, model, rows, pass } = twoPasses();
+    const first = pass("async");
+    const told = expect(first).rejects.toThrow("no such table");
+    await started(model);
+    vi.spyOn(store, "uncoveredMessagesInSpan").mockImplementation(() => {
+      throw new Error("no such table: messages");
+    });
+    for (let i = 0; i < model.prompts.length; i++) model.answer();
+    await told;
+    expect(rows.at(-1)).toMatchObject({ outcome: "failed" });
+    store.close();
   });
 
   it("does not wait for an hour when the clock was set back by one", async () => {
