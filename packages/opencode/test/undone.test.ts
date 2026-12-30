@@ -7,7 +7,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 
 import type { SessionMessageInfo } from "../src/host.ts";
 import { setupOpencodeLossless } from "../src/plugin.ts";
-import { hostSaysOf, markUndone, restoreListed } from "../src/undone.ts";
+import { hostSaysOf, markUndone, restoreListed, stageListed, stageUndo } from "../src/undone.ts";
 import { fakeHost, tick } from "./support/opencode-fake.ts";
 
 const SESSION = "ses_undo";
@@ -37,16 +37,12 @@ const removed = (store: LcmStore): string[] =>
   store.entryMarks().flatMap((row) => (row.removed ? [row.entryId.split(":")[2]!] : []));
 
 describe("undone messages", () => {
-  const idsOf = (store: LcmStore) => ({
-    rows: new Set(store.entryMarks().map((row) => row.entryId)),
-  });
-
   it("are the rows from the one the host names on, and what comes back loses its mark", () => {
     const store = storeOf(4);
-    const staged = idsOf(store);
-    expect(markUndone(store, SESSION, history("u1", "a1"), "u3", staged)).toBe(6);
+    stageUndo(store, "u3");
+    expect(markUndone(store, SESSION, history("u1", "a1"), "u3")).toBe(6);
     expect(removed(store)).toEqual(["u3", "a3", "a3", "u4", "a4", "a4"]);
-    expect(markUndone(store, SESSION, history("u1", "a1"), "u3", staged)).toBe(0);
+    expect(markUndone(store, SESSION, history("u1", "a1"), "u3")).toBe(0);
     expect(restoreListed(store, SESSION, history("u1", "a1", "u3", "a3"))).toBe(3);
     expect(removed(store)).toEqual(["u4", "a4", "a4"]);
     store.close();
@@ -56,12 +52,15 @@ describe("undone messages", () => {
     const compaction: SessionMessageInfo = { id: "c1", type: "compaction", status: "completed" };
     // Compact after turn 1, undo turn 2.
     const store = storeOf(2);
-    markUndone(store, SESSION, [compaction], "u2", idsOf(store));
+    stageUndo(store, "u2");
+    markUndone(store, SESSION, [compaction], "u2");
     expect(removed(store)).toEqual(["u2", "a2", "a2"]);
     store.close();
     // Undo turn 3, then compact: a turn after the compaction stays.
     const later = storeOf(4);
-    markUndone(later, SESSION, [compaction, ...history("u4", "a4")], "u3", idsOf(later));
+    stageUndo(later, "u3");
+    stageListed(later, history("u1", "a1", "u2", "a2", "u3", "a3"), "u3");
+    markUndone(later, SESSION, [compaction, ...history("u4", "a4")], "u3");
     expect(removed(later)).toEqual(["u3", "a3", "a3"]);
     later.close();
   });
@@ -73,10 +72,10 @@ describe("undone messages", () => {
 
   it("are not the messages stored after the undo, whatever the history says", () => {
     const store = storeOf(2);
-    const staged = idsOf(store);
+    stageUndo(store, "u2");
     prompt(store, "u3");
     prompt(store, "u4");
-    markUndone(store, SESSION, history("u1", "a1"), "u2", staged);
+    markUndone(store, SESSION, history("u1", "a1"), "u2");
     expect(removed(store)).toEqual(["u2", "a2", "a2"]);
     store.close();
   });
@@ -102,7 +101,8 @@ describe("undone messages", () => {
     }
     markUndone(store, SESSION, history("msg_1"), "msg_5");
     expect(removed(store)).toEqual([]);
-    markUndone(store, SESSION, history("msg_1"), "msg_2", idsOf(store));
+    stageUndo(store, "msg_2");
+    markUndone(store, SESSION, history("msg_1"), "msg_2");
     expect(removed(store)).toEqual(["msg_3", "msg_4"]);
     store.close();
   });
@@ -248,10 +248,25 @@ describe("undone messages", () => {
     const dir = mkdtempSync(join(tmpdir(), "opencode-lossless-undone-"));
     const path = join(dir, `${SESSION}.sqlite`);
     storeOf(turns, path).close();
-    const host = fakeHost({ sidecarDir: dir, assembly: false }, { history: history(...listed) });
+    return follow(dir, history(...listed));
+  }
+
+  /** One OpenCode that runs on the sidecars of `dir`. */
+  async function follow(dir: string, listed: readonly SessionMessageInfo[]) {
+    const host = fakeHost({ sidecarDir: dir, assembly: false }, { history: [...listed] });
     const cleanup = await setupOpencodeLossless(host.ctx, host.options);
-    const store = new LcmStore(path, { queryOnly: true });
+    const store = new LcmStore(join(dir, `${SESSION}.sqlite`), { queryOnly: true });
+    const stop = async () => {
+      store.close();
+      await cleanup();
+    };
     return {
+      stop,
+      another: () => follow(dir, host.history),
+      restart: async () => {
+        await stop();
+        return follow(dir, host.history);
+      },
       host,
       marked: () => removed(store),
       prompt: (messageID: string) =>
@@ -272,10 +287,6 @@ describe("undone messages", () => {
         host.events.push({ id: `evt_${type}`, type, data: { sessionID: SESSION, ...data } });
         await tick();
         await tick();
-      },
-      stop: async () => {
-        store.close();
-        await cleanup();
       },
     };
   }
@@ -312,14 +323,132 @@ describe("undone messages", () => {
     await s.stop();
   });
 
-  it("are only those that are sure, when the plugin missed how the undo began", () => {
+  it("are not a prompt that went into the running turn, ahead of the undone one", async () => {
+    // `u2` waits for the end of the first turn, and `steer` goes into that turn.
+    const s = await running(1);
+    s.prompt("u2");
+    s.prompt("steer");
+    s.tool("a1_end");
+    s.tool("a2");
+    const compaction = { id: "z", type: "compaction", status: "completed" };
+    s.host.history.push(compaction, ...history("u2", "a2"));
+    await s.event("session.revert.staged", { revert: { messageID: "u2" } });
+    s.host.history.splice(1);
+    await s.event("session.revert.committed", { to: "u2" });
+    await vi.waitFor(() => expect(s.marked()).toEqual(["u2", "a2"]));
+    await s.stop();
+  });
+
+  it("are right when the undo takes effect at once and the host answers late", async () => {
+    const s = await running(1);
+    s.prompt("u2");
+    s.tool("a1_end");
+    s.tool("a2");
+    const compaction = { id: "z", type: "compaction", status: "completed" };
+    s.host.history.push(compaction, ...history("u2", "a2"));
+    const { session } = s.host.ctx;
+    // Only the first answer is late, so the one for the commit overtakes it.
+    let wait = 60;
+    session.context = async () => {
+      const listed = [...s.host.history];
+      const ms = wait;
+      wait = 0;
+      await new Promise((resolve) => setTimeout(resolve, ms));
+      return listed;
+    };
+    await s.event("session.revert.staged", { revert: { messageID: "u2" } });
+    s.host.history.splice(1);
+    await s.event("session.revert.committed", { to: "u2" });
+    await vi.waitFor(() => expect(s.marked()).toEqual(["u2", "a2"]));
+    await s.stop();
+  });
+
+  describe("after a restart between the undo and the next prompt", () => {
     const compaction: SessionMessageInfo = { id: "z", type: "compaction", status: "completed" };
-    const store = storeOf(4);
-    markUndone(store, SESSION, [compaction], "u2");
-    expect(removed(store)).toEqual(["u2"]);
-    markUndone(store, SESSION, [compaction, ...history("u3"), assistant("a3")], "u4");
-    expect(removed(store)).toEqual(["u2", "u4", "a4", "a4"]);
-    store.close();
+    /** Two turns, a compaction, two more turns, and an undo of these two. */
+    async function staged() {
+      const s = await running(4);
+      s.host.history.push(compaction, ...history("u3", "a3", "u4", "a4"));
+      await s.event("session.revert.staged", { revert: { messageID: "u3" } });
+      return s;
+    }
+    const UNDONE = ["u3", "a3", "a3", "u4", "a4", "a4"];
+
+    it("are all of them", async () => {
+      const s = await (await staged()).restart();
+      s.host.history.splice(1);
+      s.prompt("u5");
+      await s.event("session.revert.committed", { to: "u3" });
+      await vi.waitFor(() => expect(s.marked()).toEqual(UNDONE));
+      await s.stop();
+    });
+
+    it("are not the end of a turn that still ran when the undone prompt was sent", async () => {
+      const before = await running(1);
+      before.prompt("u2");
+      before.tool("a1_end");
+      before.tool("a2");
+      before.host.history.push(compaction, ...history("u2", "a2"));
+      await before.event("session.revert.staged", { revert: { messageID: "u2" } });
+      const s = await before.restart();
+      s.host.history.splice(1);
+      s.prompt("u3");
+      await s.event("session.revert.committed", { to: "u2" });
+      await vi.waitFor(() => expect(s.marked()).toEqual(["u2", "a2"]));
+      await s.stop();
+    });
+
+    it("are none when the undo was taken back, before the restart or after it", async () => {
+      for (const isBefore of [true, false]) {
+        let s = await staged();
+        if (isBefore) await s.event("session.revert.cleared", {});
+        s = await s.restart();
+        if (!isBefore) await s.event("session.revert.cleared", {});
+        s.prompt("u5");
+        s.tool("a5");
+        await s.request();
+        expect(s.marked()).toEqual([]);
+        // An undo that the plugin did not see begin, back to the same message: what the
+        // first one covered does not say where this one ends.
+        s.host.history.splice(1);
+        await s.event("session.revert.committed", { to: "u3" });
+        await vi.waitFor(() => expect(s.marked()).toEqual([...UNDONE, "u5", "a5"]));
+        await s.stop();
+      }
+    });
+
+    it("are the same when two processes follow the session", async () => {
+      const one = await staged();
+      const two = await one.another();
+      two.prompt("u5");
+      for (const s of [two, one, two]) {
+        s.host.history.splice(1);
+        await s.event("session.revert.committed", { to: "u3" });
+        await vi.waitFor(() => expect(s.marked()).toEqual(UNDONE));
+      }
+      await one.stop();
+      await two.stop();
+    });
+
+    it("are found by their place when an older version saw the undo begin", async () => {
+      const before = await running(4);
+      const s = await before.restart();
+      s.host.history.push(compaction);
+      s.prompt("u5");
+      await s.event("session.revert.committed", { to: "u3" });
+      await vi.waitFor(() => expect(s.marked()).toEqual(UNDONE));
+      await s.stop();
+    });
+
+    it("are not told by an earlier undo that began elsewhere", async () => {
+      const s = await staged();
+      s.prompt("u5");
+      s.tool("a5");
+      s.host.history.splice(1, 4, ...history("u3", "a3", "u4", "a4"));
+      await s.event("session.revert.committed", { to: "u5" });
+      await vi.waitFor(() => expect(s.marked()).toEqual(["u5", "a5"]));
+      await s.stop();
+    });
   });
 
   it("are not a message queued right behind the prompt that ends an undo", async () => {

@@ -11,28 +11,55 @@ import type { HostSays, LcmStore } from "lossless-core";
 
 import type { SessionMessageInfo } from "./host.ts";
 
-/** What was there when somebody asked for an undo. */
-export interface StagedUndo {
-  /** The rows of the store. Later ones belong to what came after the undo. */
-  readonly rows: ReadonlySet<string>;
+/** What was there when somebody asked for an undo. It takes effect later, with the next
+ * prompt, and OpenCode can have been restarted by then. So the store keeps it. */
+interface StagedUndo {
+  /** The first message that the undo takes back. */
+  readonly from: string;
+  /** The last row of the store. Later ones belong to what came after the undo. */
+  readonly until?: string | undefined;
   /** The messages that the undo covers, by their place in the history of that moment,
    * which still lists them. Undefined when the history does not have the first one. */
-  readonly messages?: ReadonlySet<string> | undefined;
+  readonly messages?: readonly string[];
   /** That history went back to the beginning, so a prompt it lacks waited in the queue. */
   readonly isComplete?: boolean;
 }
 
-export function stagedUndo(
+const STAGED = "staged-undo";
+
+export function stageUndo(store: LcmStore, from: string): void {
+  const staged: StagedUndo = { from, until: store.entryMarks().at(-1)?.entryId };
+  store.setNote(STAGED, JSON.stringify(staged));
+}
+
+/** Add what the undo covers, unless it was taken back or took effect meanwhile. */
+export function stageListed(
   store: LcmStore,
   history: readonly SessionMessageInfo[],
-  from: unknown,
-): StagedUndo {
+  from: string,
+): void {
   const at = history.findIndex((message) => message.id === from);
-  return {
-    rows: new Set(store.entryMarks().map((row) => row.entryId)),
-    messages: at === -1 ? undefined : new Set(history.slice(at).map((message) => message.id)),
-    isComplete: answersSinceCompaction(history) === undefined,
-  };
+  if (at === -1) return;
+  const messages = history.slice(at).map((message) => message.id);
+  const isComplete = answersSinceCompaction(history) === undefined;
+  store.transaction(() => {
+    const staged = stagedFrom(store, from);
+    if (staged === undefined) return;
+    store.setNote(STAGED, JSON.stringify({ ...staged, messages, isComplete }));
+  });
+}
+
+export function unstageUndo(store: LcmStore): void {
+  store.setNote(STAGED, null);
+}
+
+/** What the store knows about the undo that begins with this message. The note stays
+ * after the undo: another process can follow the same one, and the host never gives
+ * the id of the message again. */
+function stagedFrom(store: LcmStore, from: string): StagedUndo | undefined {
+  const note = store.note(STAGED);
+  const staged = note === undefined ? undefined : (JSON.parse(note) as StagedUndo);
+  return staged?.from === from ? staged : undefined;
 }
 
 /** Mark what an undo took back. The place of a row in the store does not tell it: a
@@ -40,40 +67,29 @@ export function stagedUndo(
  * answers then stand behind it. So the messages that were listed when the undo was asked
  * for count.
  *
- * When the plugin missed that, the rows from the first undone message on count. After a
- * compaction only those behind an answer the history still lists, and prompts at the end
- * are left alone, since nobody answered them yet. */
+ * Without them, the rows from the first undone message on count, up to the last one of
+ * that moment. When the plugin missed that too, the prompts at the end are left alone,
+ * since nobody answered them yet. */
 export function markUndone(
   store: LcmStore,
   sessionID: string,
   history: readonly SessionMessageInfo[],
   from: string,
-  staged?: StagedUndo,
 ): number {
   const rows = rowsOf(store, sessionID, history);
+  const staged = stagedFrom(store, from);
   const start = firstRowFrom(rows, from);
-  const lastAnswer = rows.findLastIndex((row) => row.kind === "text" || row.kind === "tool");
-  const later = answersSinceCompaction(history);
-  const lastListed = rows.findLastIndex(
-    (row) => row.message !== undefined && later?.has(row.message),
-  );
+  const until = rows.findLastIndex((row) => row.entryId === staged?.until);
+  const end =
+    until === -1 ? rows.findLastIndex((row) => row.kind === "text" || row.kind === "tool") : until;
+  const covered = staged?.messages === undefined ? undefined : new Set(staged.messages);
   const isUndone = (row: Row, index: number): boolean => {
-    if (row.message === from) return true;
-    if (staged?.messages !== undefined && row.message !== undefined) {
-      if (staged.messages.has(row.message)) return true;
-      const waited = row.kind === "prompt" && staged.isComplete === true;
-      return waited && index >= start && staged.rows.has(row.entryId);
-    }
-    if (index < start) return false;
-    if (staged !== undefined) return staged.rows.has(row.entryId);
-    return (
-      index <= lastAnswer && (later === undefined || (lastListed !== -1 && index > lastListed))
-    );
+    if (row.message === undefined) return false;
+    if (row.message === from || covered?.has(row.message) === true) return true;
+    if (index < start || index > end) return false;
+    return covered === undefined || (row.kind === "prompt" && staged?.isComplete === true);
   };
-  const undone = rows.filter(
-    (row, index) =>
-      row.message !== undefined && !row.listed && !row.removed && isUndone(row, index),
-  );
+  const undone = rows.filter((row, index) => !row.listed && !row.removed && isUndone(row, index));
   return store.setRemoved(
     undone.map((row) => row.entryId),
     Date.now(),
