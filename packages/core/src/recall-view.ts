@@ -395,12 +395,18 @@ const OWN_CALL = /^\s*(?:\[tool:|tool\s+)lcm_/im;
  * its result repeat the words, which says nothing about where else they are. In
  * OpenCode one row holds both. In Pi a result does not name its tool, so with
  * several calls at once all of their results count as ours. */
-export function isEarlierSearch(store: LcmStore, hit: GrepHit): boolean {
-  if (hit.role === "assistant") return OWN_CALL.test(hit.text);
+export function isEarlierSearch(
+  store: LcmStore,
+  hit: GrepHit,
+  redact: (text: string) => string,
+): boolean {
+  // How far a search goes depends on this, so it must not tell what a secret holds.
+  const text = redact(hit.text);
+  if (hit.role === "assistant") return OWN_CALL.test(text);
   if (hit.role !== "toolResult") return false;
-  const [head = ""] = hit.text.trimStart().split("\n", 1);
+  const [head = ""] = text.trimStart().split("\n", 1);
   if (/^tool\s+[\w:/.-]+ /i.test(head)) return OWN_CALL.test(head);
-  return OWN_CALL.test(store.callerOf(hit.entryId)?.text ?? "");
+  return OWN_CALL.test(redact(store.callerOf(hit.entryId)?.text ?? ""));
 }
 
 function queryView(
@@ -489,10 +495,11 @@ function queryView(
       offset,
       ...(total === undefined ? {} : { total }),
       ...(params.look === "index"
-        ? { earlierSearches: indexed.filter((hit) => isEarlierSearch(store, hit)).length }
+        ? { earlierSearches: indexed.filter((hit) => isEarlierSearch(store, hit, redact)).length }
         : {}),
       ...(fromText.length > 0 ? { inText: fromText.length } : {}),
       ...(text?.late ? { late: true } : {}),
+      ...(params.look === "text" && (text?.more || isCut) ? { hasMore: true } : {}),
       ...(params.look === "text" && text !== undefined ? { textRows: text.rows } : {}),
     },
   };

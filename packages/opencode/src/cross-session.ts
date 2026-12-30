@@ -170,10 +170,12 @@ export function searchPastSessions(
         }
         for (const line of found) lines.push(`[lcm:session ${ref.id}] ${line}`);
         const isLate = view.details.late === true;
+        const hasMore = view.details.hasMore === true;
         return {
           found: found.length,
           earlierSearches: Number(view.details.earlierSearches ?? 0),
-          isDone: look === "index" || (view.details.textRows !== undefined && !isLate),
+          isDone: look === "index" || (view.details.textRows !== undefined && !isLate && !hasMore),
+          hasMore,
           isLast: isLate,
         };
       } catch {

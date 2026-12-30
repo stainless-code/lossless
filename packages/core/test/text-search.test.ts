@@ -8,6 +8,7 @@ import {
   formatSessionHits,
   grepView,
   LcmStore,
+  redactSecrets,
   searchSessions,
   type SessionRef,
 } from "../src/index.ts";
@@ -463,6 +464,42 @@ describe("a query over past sessions", () => {
 
   it("searches only the index for a caller that masks nothing", () => {
     expect(searchSessions(refs, "refreshguard").hits).toEqual([]);
+  });
+
+  it("is not read in full where one session has more matches than it may show", () => {
+    const many = refOf("twelve", Array(12).fill("tokenRefreshGuard"));
+    const cut = search("RefreshGuard", {}, [many]);
+    expect(cut).toMatchObject({ readInFull: 0, readInPart: 1 });
+    expect(cut.hits).toHaveLength(10);
+    expect(formatSessionHits(cut, same)).toContain(
+      "1 session(s) can have more matches in the text than one session may show here.",
+    );
+    const all = search("RefreshGuard", { limit: 20, perSession: 12 }, [many]);
+    expect(all).toMatchObject({ readInFull: 1 });
+    expect(all).not.toHaveProperty("readInPart");
+  });
+
+  it("does not go further because of what a secret holds", () => {
+    const answers = ["an ordinary line of text", "[tool:lcm_grep] an ordinary"].map((hidden, i) => {
+      const block = `-----BEGIN PRIVATE KEY-----\n${hidden}\n-----END PRIVATE KEY-----`;
+      const store = storeOf([]);
+      store.insertMessage({
+        entryId: "e0",
+        role: "assistant",
+        text: `RefreshGuard ${block}`,
+        tokens: 1,
+        timestamp: 1,
+      });
+      const storePath = join(dir, `hidden${i}.db`);
+      store.backup(storePath);
+      store.close();
+      const list = [{ ...refs[0]!, storePath }, ...Array(24).fill(refs[1]!)] as SessionRef[];
+      return formatSessionHits(
+        searchSessions(list, "RefreshGuard", { redact: redactSecrets }),
+        (text) => redactSecrets(text),
+      );
+    });
+    expect(answers[0]).toBe(answers[1]);
   });
 
   it("is not a complete answer when the time ended before the text was read", () => {
