@@ -237,7 +237,16 @@ export async function setupOpencodeLossless(
           sessionId === undefined ? undefined : sidecars.peek(reader.storeSession(sessionId)),
         redact,
         record,
-        pastSessions: { list: (excludeSessionId) => sidecars.list(excludeSessionId) },
+        pastSessions: {
+          list: (excludeSessionId) => sidecars.list(excludeSessionId),
+          projectOf: async (sessionID) => {
+            const { projectID, location } = await ctx.session.get({ sessionID });
+            return {
+              ...(projectID === undefined || projectID === "global" ? {} : { id: projectID }),
+              ...(location?.directory === undefined ? {} : { directory: location.directory }),
+            };
+          },
+        },
         sessionOf: (sessionID) => reader.storeSession(sessionID),
         isReader: (sessionID) => reader.isReader(sessionID),
       });

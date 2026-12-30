@@ -12,20 +12,26 @@ import { basename, join } from "node:path";
 import { Type, type Static } from "typebox";
 import { Compile } from "typebox/compile";
 
-import { runQuery } from "./recall-view.ts";
+import { isEarlierSearch, runQuery } from "./recall-view.ts";
 import { hashSessionPath } from "./retention.ts";
 import { LcmStore, StaleStoreError, type GrepHit, type RecallFilter } from "./store.ts";
+import { hasPieces, isStuckTogether } from "./text-search.ts";
 
 /** How much of a session file is read to get its header. The cap never reads a
  * transcript and still bounds the read. */
 const HEADER_CHARS = 8_192;
 
-/** How many past sessions one search looks at, the newest ones. A cap, not a
- * promise: the deadline below is what bounds the work. */
-export const SESSION_SCAN_LIMIT = 20;
+/** How many past sessions one search looks at, the newest ones. The deadline below
+ * is what bounds the work: the indexes of 300 stores of 600 messages take about
+ * 0.3 s, and one that reads them from the disk for the first time reaches 100 to 200. */
+export const SESSION_SCAN_LIMIT = 300;
+
+/** How many of them, the newest ones, get their text read even when the index had a
+ * match somewhere. */
+export const SESSION_TEXT_LIMIT = 20;
 
 /** Wall-clock budget for one cross-session search. A scan that runs out returns
- * what it found and says it was truncated. */
+ * what it found and says how many sessions it did not reach. */
 export const SESSION_SEARCH_DEADLINE_MS = 1_500;
 
 export const SESSION_HITS_LIMIT = 40;
@@ -101,6 +107,7 @@ export interface SessionListOptions {
   sessionsRoot: string;
   storesDir: StoreFolders;
   cwd?: string;
+  /** Only the newest ones. Without it, every session. */
   limit?: number;
   /** How deep to walk. Pi nests one directory per project cwd, so 4 is slack. */
   maxDepth?: number;
@@ -116,7 +123,6 @@ export function listSessions(opts: SessionListOptions): SessionRef[] {
 
 /** The newest sessions, and how many files the time was too short for. */
 function readSessions(opts: SessionListOptions): { refs: SessionRef[]; unread: number } {
-  const limit = Math.max(1, opts.limit ?? SESSION_SCAN_LIMIT);
   const now = opts.now ?? Date.now;
   // Every session is read before the newest are picked: a limit on the walk would
   // keep the first ones a directory happens to list. A header is one small read.
@@ -170,7 +176,7 @@ function readSessions(opts: SessionListOptions): { refs: SessionRef[]; unread: n
     });
   }
   refs.sort((a, b) => b.when - a.when || descending(a.sessionFile, b.sessionFile));
-  return { refs: refs.slice(0, limit), unread };
+  return { refs: refs.slice(0, opts.limit), unread };
 }
 
 function descending(a: string, b: string): number {
@@ -230,14 +236,144 @@ export interface SessionHit extends GrepHit {
   when: number;
 }
 
-export interface SessionSearchResult {
-  hits: SessionHit[];
+/** What ended a search over past sessions, and how many it left out. They are the
+ * oldest ones. */
+export interface SearchStop {
+  by: "sessions" | "hits" | "deadline";
+  notReached: number;
+}
+
+export interface SessionWalk {
+  /** Sessions whose index was asked. */
   scanned: number;
+  /** Those of them whose text was read to its end as well. */
+  readInFull: number;
+  /** Absent when the index of every session was asked. */
+  stopped?: SearchStop;
+  /** What kept the text of the others from being read. */
+  textStopped?: "enough" | "hits" | "deadline";
+  /** A search for pieces of the words would read further. Not so for words of one or
+   * two letters, whose pieces are words somewhere. */
+  hasPieces?: true;
+}
+
+/** What one session gave. */
+export interface SessionVisit {
+  found: number;
+  /** Those among them that are only an earlier search. */
+  earlierSearches?: number;
+  /** The place was searched to its end. */
+  isDone: boolean;
+  /** The time is over, or another session would say no more. */
+  isLast?: boolean;
+}
+
+/** Walk the past sessions from the newest on, for Pi and OpenCode alike: first the
+ * index of each one, then the text. That is much to read, so it goes on behind the
+ * newest ones only if the index found nothing but earlier searches, or if it is likely
+ * to miss the word. */
+export function walkSessions<Ref>(
+  refs: readonly Ref[],
+  opts: {
+    query: string;
+    limit: number;
+    perSession: number;
+    deadline: number;
+    now: () => number;
+    /** Sessions that are not in `refs`, because listing them took too long. */
+    unread?: number;
+    withText: boolean;
+    visit: (ref: Ref, look: "index" | "text", room: number) => SessionVisit;
+  },
+): SessionWalk {
+  const within = refs.slice(0, SESSION_SCAN_LIMIT);
+  const beyond = refs.length - within.length;
+  const left = beyond + (opts.unread ?? 0);
+  const places = within.map((ref) => ({ ref, taken: 0 }));
+  /** Those whose store can be searched. */
+  const readable: typeof places = [];
+  let hits = 0;
+  let matches = 0;
+  const pass = (look: "index" | "text", list: typeof places) => {
+    let done = 0;
+    for (const [index, place] of list.entries()) {
+      const notReached = list.length - index;
+      if (hits >= opts.limit) return { done, stopped: { by: "hits", notReached } as const };
+      if (opts.now() > opts.deadline) {
+        return { done, stopped: { by: "deadline", notReached } as const };
+      }
+      const room = Math.min(opts.perSession - place.taken, opts.limit - hits);
+      if (room <= 0) continue;
+      const visit = opts.visit(place.ref, look, room);
+      hits += visit.found;
+      const real = visit.found - (visit.earlierSearches ?? 0);
+      matches += real;
+      place.taken += real;
+      if (visit.isDone) done++;
+      if (visit.isDone && look === "index") readable.push(place);
+      if (visit.isLast) return { done, stopped: { by: "deadline", notReached } as const };
+    }
+    return { done };
+  };
+  const { done: scanned, stopped } = pass("index", places);
+  if (stopped !== undefined) {
+    const notReached = stopped.notReached + left;
+    return {
+      scanned,
+      readInFull: 0,
+      stopped: { by: stopped.by, notReached },
+      textStopped: stopped.by,
+    };
+  }
+  const goesOn = matches === 0 || isStuckTogether(opts.query);
+  const count = goesOn ? readable.length : Math.min(SESSION_TEXT_LIMIT, readable.length);
+  const text = opts.withText ? pass("text", readable.slice(0, count)) : { done: 0 };
+  const isEnough = text.done > 0 && count < readable.length;
+  const textStopped = text.stopped?.by ?? (isEnough ? "enough" : undefined);
+  return {
+    scanned,
+    readInFull: text.done,
+    ...(textStopped === undefined ? {} : { textStopped }),
+    ...(textStopped === "enough" && hasPieces(opts.query) ? { hasPieces: true } : {}),
+    ...(left === 0
+      ? {}
+      : { stopped: { by: beyond > 0 ? "sessions" : "deadline", notReached: left } }),
+  };
+}
+
+/** Said to the model, so that "no match" is never claimed for what was not read. */
+export function sessionWalkNotes(walk: SessionWalk): string[] {
+  const { scanned, readInFull, stopped, textStopped } = walk;
+  const notes: string[] = [];
+  if (stopped !== undefined) {
+    const count = stopped.notReached;
+    const left = `${count} older ${count === 1 ? "session was" : "sessions were"} not searched`;
+    notes.push(
+      {
+        sessions: `This covers the newest ${SESSION_SCAN_LIMIT} sessions; ${left}.`,
+        hits: `Stopped at the limit of matches; ${left}. Narrow the query to reach them.`,
+        deadline: `Stopped after ${SESSION_SEARCH_DEADLINE_MS / 1_000} seconds; ${left}. The same search again can reach further.`,
+      }[stopped.by],
+    );
+  }
+  if (readInFull < scanned) {
+    const further = {
+      enough: walk.hasPieces
+        ? " To read further back, search for a piece of each word that is not a word by itself."
+        : "",
+      deadline: " The time was over.",
+      hits: "",
+    };
+    notes.push(
+      `The text itself was read in ${readInFull} of ${scanned} session(s), from the newest on. The others were searched by index only, which knows whole words.${textStopped === undefined || stopped?.by === "deadline" ? "" : further[textStopped]}`,
+    );
+  }
+  return notes;
+}
+
+export interface SessionSearchResult extends SessionWalk {
+  hits: SessionHit[];
   skipped: Record<SessionSkip, number>;
-  /** True when the deadline or the hit cap ended the scan early. */
-  truncated: boolean;
-  /** The time was over before the text of every session was read. */
-  textCut: boolean;
   elapsedMs: number;
 }
 
@@ -272,42 +408,38 @@ export function searchSessions(
     ...(opts?.dateStart === undefined ? {} : { dateStart: opts.dateStart }),
     ...(opts?.dateEnd === undefined ? {} : { dateEnd: opts.dateEnd }),
   };
-  let scanned = 0;
-  let truncated = (opts?.unread ?? 0) > 0;
   const skipped: Record<SessionSkip, number> = {
     missing: 0,
     unreadable: 0,
     "older-generation": 0,
   };
-  const perHash = new Map<string, number>();
+  const redact = opts?.redact;
   const search = { query, filter: filters, offset: 0, now, ...(toolName ? { toolName } : {}) };
-  /** Search each session in one of the two places. False when the time was over. */
-  const scan = (look: "index" | "text", redact: (text: string) => string): boolean => {
-    for (const ref of refs) {
-      const taken = perHash.get(ref.hash) ?? 0;
-      const room = Math.min(perSession - taken, limit - hits.length);
-      if (hits.length >= limit) {
-        truncated = true;
-        return true;
-      }
-      if (now() > deadline) return false;
-      if (room <= 0) continue;
+  const walk = walkSessions(refs, {
+    query,
+    limit,
+    perSession,
+    deadline,
+    now,
+    ...(opts?.unread === undefined ? {} : { unread: opts.unread }),
+    withText: redact !== undefined,
+    visit(ref, look, room) {
       const opened = openSessionStore(ref);
       if (opened.kind === "skipped") {
         if (look === "index") skipped[opened.reason]++;
-        continue;
+        return { found: 0, isDone: false };
       }
       const { store } = opened;
       try {
-        const found = runQuery(store, {
+        const result = runQuery(store, {
           ...search,
           limit: room,
           look,
-          redact,
+          redact: redact ?? ((text) => text),
           textDeadlineAt: deadline,
         });
-        if (look === "index") scanned++;
-        for (const hit of found ? [...found.indexed, ...found.inText] : []) {
+        const found = result === undefined ? [] : [...result.indexed, ...result.inText];
+        for (const hit of found) {
           hits.push({
             ...hit,
             ...(look === "text" ? { inText: true } : {}),
@@ -316,23 +448,25 @@ export function searchSessions(
             cwd: ref.cwd,
             when: ref.when,
           });
-          perHash.set(ref.hash, (perHash.get(ref.hash) ?? 0) + 1);
         }
-        if (found?.text?.late) return false;
+        const isLate = result?.text?.late === true;
+        return {
+          found: found.length,
+          ...(look === "index"
+            ? { earlierSearches: found.filter((hit) => isEarlierSearch(store, hit)).length }
+            : {}),
+          isDone: look === "index" || (result?.text !== undefined && !isLate),
+          isLast: isLate,
+        };
       } catch {
         if (look === "index") skipped.unreadable++;
+        return { found: 0, isDone: false };
       } finally {
         store.close();
       }
-    }
-    return true;
-  };
-  const { redact } = opts ?? {};
-  if (!scan("index", (text) => text)) truncated = true;
-  // The text is much to read, so what the index has comes first, of every session.
-  const textCut =
-    redact !== undefined && !truncated && hits.length < limit && !scan("text", redact);
-  return { hits, scanned, skipped, truncated, textCut, elapsedMs: now() - started };
+    },
+  });
+  return { hits, skipped, ...walk, elapsedMs: now() - started };
 }
 
 export const SEARCH_SCOPE_HELP =
@@ -349,15 +483,10 @@ export function formatSessionHits(
   result: SessionSearchResult,
   redact: (text: string) => string,
 ): string {
+  const notes = sessionWalkNotes(result);
   if (result.hits.length === 0) {
     const skipped = skippedNote(result.skipped);
-    // A scan that ran out of clock is not the same answer as a scan that read
-    // everything and found nothing: "no matches" would claim stores were read.
-    const stopped =
-      result.truncated || result.textCut
-        ? "; the scan was truncated before it finished, so this is not a complete answer"
-        : "";
-    return `No matches in ${result.scanned} past session(s)${skipped}${stopped}.`;
+    return [`No matches in ${result.scanned} past session(s)${skipped}.`, ...notes].join(" ");
   }
   const sessions = new Set(result.hits.map((h) => h.session)).size;
   const lines = [
@@ -374,14 +503,7 @@ export function formatSessionHits(
       `[lcm:session ${hit.session} ${new Date(hit.when).toISOString().slice(0, 10)} ${hit.cwd}] [${hit.entryId}] (${hit.role})${pointer}${removed} ${shown}`,
     );
   }
-  if (result.truncated) {
-    lines.push(
-      `… scan truncated (deadline or ${SESSION_HITS_LIMIT}-hit cap). Narrow the query or search a specific session.`,
-    );
-  }
-  if (result.textCut) {
-    lines.push("… the time ended before the text of every session was read, so there can be more.");
-  }
+  lines.push(...notes);
   return lines.join("\n");
 }
 

@@ -309,9 +309,10 @@ function searchPastSessions(
   return textResult(formatSessionHits(result, deps.redact), {
     hits: result.hits.length,
     scanned: result.scanned,
+    readInFull: result.readInFull,
     skipped: result.skipped,
     sessions: [...new Set(result.hits.map((h) => h.session))],
-    truncated: result.truncated,
+    ...(result.stopped === undefined ? {} : { stopped: result.stopped }),
     elapsedMs: result.elapsedMs,
   });
 }

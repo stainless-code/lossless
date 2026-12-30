@@ -8,4 +8,4 @@
 
 This works in a session, in one summary, for one tool, and over earlier sessions, in Pi and in OpenCode. It ends after one second, or with the time a search over sessions has. The answer then says that it is not complete, and in one session also how to go on.
 
-For code that uses `lossless-core`: `searchSessions` looks into the text only when it gets `redact`, and answers `textCut`. Such hits carry `inText`.
+For code that uses `lossless-core`: `searchSessions` looks into the text only when it gets `redact`. Such hits carry `inText`.

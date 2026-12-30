@@ -57,7 +57,8 @@ stays in any case. A session that is in two databases which share one folder can
 when you delete it in one of them; the export has all its messages.
 
 The model gets recall tools: `lcm_grep` (search this session, `scope`
-reaches past sessions, `role`, `date_start`, `date_end`, and `tool_name`
+`sessions` reaches past sessions of this project and `all_sessions` those of
+every project, `role`, `date_start`, `date_end`, and `tool_name`
 filter rows), `lcm_describe` (inspect one summary without expanding
 it), `lcm_expand` (read the originals a summary covers, `anchor` centers
 the listing on one entry), and

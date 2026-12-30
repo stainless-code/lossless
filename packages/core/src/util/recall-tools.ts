@@ -8,7 +8,7 @@ export const NO_STORE =
 
 /** Search scopes `lcm_grep` accepts: this session only, plus the past-session scopes. */
 export const RECALL_SCOPES = ["session", "sessions", "all_sessions"] as const;
-/** One of `RECALL_SCOPES`; `sessions` and `all_sessions` are equivalent and both read past sidecars. */
+/** One of `RECALL_SCOPES`; `sessions` reads the past ones of this project, `all_sessions` those of every project. */
 export type RecallScope = (typeof RECALL_SCOPES)[number];
 
 /** What `lcm_expand` reads: a summary listing by id (optionally centered on an

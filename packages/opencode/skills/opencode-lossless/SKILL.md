@@ -76,7 +76,7 @@ bun run opencode:compact # compaction gate, makes real model calls
 ## Common mistakes
 
 - **`assembly: false` drops `/lossless-pass` and `lcm_expand_query`.** Keep the default `true` unless the host must own compaction. With `false`, compaction falls back to the host.
-- **`scope` equivalence.** `scope: "session"` (default) reads this session only. Pass `scope: "sessions"` or `"all_sessions"` to reach past sessions.
+- **Mixing up the scopes.** `scope: "session"` (default) reads this session only, `"sessions"` the past sessions of this project, `"all_sessions"` those of every project. OpenCode tells the project; a deleted session has none, so only `"all_sessions"` reads it.
 - **Reader is session-scoped.** `lcm_expand_query` returns findings only through its child session, never the raw transcript. Ask a question it can answer from the sources, not for a dump.
 - **Forgetting is file deletion.** Remove that session's sidecar file. There is no delete tool.
 - **Expecting host compaction to summarize.** With assembly on, the checkpoint is the DAG frontier, not a prose summary. Read it with `lcm_describe`, not by asking the host.

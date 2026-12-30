@@ -297,6 +297,20 @@ export function runQuery(store: LcmStore, params: QueryParams): QueryResult | un
   return { ...result, inText: text.hits, text };
 }
 
+const OWN_CALL = /^\s*(?:\[tool:|tool\s+)lcm_/im;
+
+/** Whether a hit is only an earlier search or reading in the history. Its call and
+ * its result repeat the words, which says nothing about where else they are. In
+ * OpenCode one row holds both. In Pi a result does not name its tool, so with
+ * several calls at once all of their results count as ours. */
+export function isEarlierSearch(store: LcmStore, hit: GrepHit): boolean {
+  if (hit.role === "assistant") return OWN_CALL.test(hit.text);
+  if (hit.role !== "toolResult") return false;
+  const [head = ""] = hit.text.trimStart().split("\n", 1);
+  if (/^tool\s+[\w:/.-]+ /i.test(head)) return OWN_CALL.test(head);
+  return OWN_CALL.test(store.callerOf(hit.entryId)?.text ?? "");
+}
+
 function queryView(
   store: LcmStore,
   redact: (text: string) => string,
@@ -322,7 +336,12 @@ function queryView(
     return {
       ok: true,
       text: removed > 0 ? undone : result.onlyWords && total === 0 ? `${miss}${wordsOnly}` : miss,
-      details: { hits: 0, ...(removed > 0 ? { removed } : {}), ...(cut ? { late: true } : {}) },
+      details: {
+        hits: 0,
+        ...(removed > 0 ? { removed } : {}),
+        ...(cut ? { late: true } : {}),
+        ...(params.look === "text" && text !== undefined ? { textRows: text.rows } : {}),
+      },
     };
   }
   // Both parts share the room of one answer.
@@ -372,8 +391,12 @@ function queryView(
       hits: shown.length,
       offset,
       total,
+      ...(params.look === "index"
+        ? { earlierSearches: indexed.filter((hit) => isEarlierSearch(store, hit)).length }
+        : {}),
       ...(fromText.length > 0 ? { inText: fromText.length } : {}),
       ...(text?.late ? { late: true } : {}),
+      ...(params.look === "text" && text !== undefined ? { textRows: text.rows } : {}),
     },
   };
 }

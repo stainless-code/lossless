@@ -1,22 +1,24 @@
 /** Cross-session recall over the sidecar directory. OpenCode keeps one global
- * sidecar directory, so "past sessions in this project" has no index here: the
- * two scopes scan the same files, and this module says so rather than inventing
- * a project boundary. A hit is a labelled pointer, never text folded into the
+ * sidecar directory, so the host is asked which project each session belongs to. A hit is a labelled pointer, never text folded into the
  * caller's history, and the past store is opened with `queryOnly` so a scan can
  * never rewrite a session it is only reading.
  *
  * The scan is capped three ways, because an unbounded directory read inside a
- * tool call is a latency bug: 20 stores, 40 hits, and 1.5 s. Whichever cap
- * stops the scan is named in the answer, so "no match" never silently means
- * "stopped early". */
+ * tool call is a latency bug: by sessions, hits and time, with the numbers Pi
+ * uses. The answer names what stopped it and how many sessions it left out. */
 
-import { LcmStore, grepView } from "lossless-core";
+import {
+  LcmStore,
+  grepView,
+  sessionWalkNotes,
+  SESSION_HITS_LIMIT,
+  SESSION_SEARCH_DEADLINE_MS,
+  walkSessions,
+  type SessionWalk,
+} from "lossless-core";
 
 import type { SidecarRef } from "./sidecars.ts";
 
-export const CROSS_SESSION_STORE_LIMIT = 20;
-export const CROSS_SESSION_HITS_LIMIT = 40;
-export const CROSS_SESSION_DEADLINE_MS = 1_500;
 /** Hits one past session may contribute. A single chatty store must not fill
  * the whole page while newer stores go unread. */
 export const CROSS_SESSION_PER_STORE_HITS = 10;
@@ -25,6 +27,68 @@ export const CROSS_SESSION_PER_STORE_HITS = 10;
  * session, so no scope can reach the store a normal grep already searched. */
 export interface PastSessions {
   list(excludeSessionId: string | undefined): readonly SidecarRef[];
+  /** The project of a session. Undefined when the host cannot tell, as for a deleted
+   * one. */
+  projectOf?(sessionId: string): Promise<SessionProject | undefined>;
+}
+
+export interface SessionProject {
+  readonly id?: string;
+  readonly directory?: string;
+}
+
+/** The past sessions of one project. */
+export interface ProjectSessions {
+  readonly refs: readonly SidecarRef[];
+  /** Sessions whose project the host does not tell. They are left out. */
+  readonly unknown: number;
+}
+
+/** How long the host may take to tell the projects. For 300 sessions it takes 0.04 s. */
+const PROJECT_MS = 1_000;
+
+/** The past sessions in the project of the calling one, so that the text of one project
+ * does not come up in another. Undefined when the calling one has no known project. */
+export async function sessionsOfProject(
+  past: PastSessions,
+  callingSessionId: string,
+  waitMs = PROJECT_MS,
+): Promise<ProjectSessions | undefined> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<undefined>((resolve) => {
+    timer = setTimeout(() => resolve(undefined), waitMs);
+  });
+  const projectOf = async (id: string): Promise<SessionProject | undefined> => {
+    try {
+      return await Promise.race([past.projectOf?.(id), late]);
+    } catch {
+      return undefined;
+    }
+  };
+  try {
+    const own = await projectOf(callingSessionId);
+    if (own?.id === undefined && own?.directory === undefined) return undefined;
+    const refs: SidecarRef[] = [];
+    let unknown = 0;
+    await Promise.all(
+      past.list(callingSessionId).map(async (ref) => ({ ref, project: await projectOf(ref.id) })),
+    ).then((all) => {
+      for (const { ref, project } of all) {
+        if (project?.id === undefined && project?.directory === undefined) unknown++;
+        else if (isSame(own, project)) refs.push(ref);
+      }
+    });
+    return { refs, unknown };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function isSame(a: SessionProject, b: SessionProject): boolean {
+  return (
+    (a.id !== undefined && a.id === b.id) ||
+    (a.directory !== undefined && a.directory === b.directory)
+  );
 }
 
 export interface PastSearchDeps {
@@ -34,16 +98,12 @@ export interface PastSearchDeps {
   readonly now?: () => number;
 }
 
-export type PastSearchStop = "stores" | "hits" | "deadline" | "text";
-
-export interface PastSearchResult {
+export interface PastSearchResult extends SessionWalk {
   readonly text: string;
   readonly hits: number;
-  readonly scanned: number;
   readonly skipped: number;
   readonly sessions: number;
   readonly elapsedMs: number;
-  readonly stoppedBy?: PastSearchStop;
 }
 
 /** Search every past sidecar for `query` and format the labelled hits. A store
@@ -60,46 +120,31 @@ export function searchPastSessions(
     dateStart?: number;
     dateEnd?: number;
     toolName?: string;
+    /** Only these. Every past session by default. */
+    project?: ProjectSessions;
   } = {},
 ): PastSearchResult {
   const now = opts.now ?? deps.now ?? Date.now;
   const started = now();
-  const hitLimit = clampLimit(opts.limit, CROSS_SESSION_HITS_LIMIT);
-  const deadline = started + CROSS_SESSION_DEADLINE_MS;
-  const all = deps.past.list(callingSessionId);
-  const refs = all.slice(0, CROSS_SESSION_STORE_LIMIT);
-
+  const deadline = started + SESSION_SEARCH_DEADLINE_MS;
   const lines: string[] = [];
   const sessions = new Set<string>();
-  let hits = 0;
-  let scanned = 0;
   let skipped = 0;
-  let stoppedBy: PastSearchStop | undefined = all.length > refs.length ? "stores" : undefined;
+  /** Why the query itself is refused. Every store would say the same. */
+  let refused: string | undefined;
+  let firstInText: number | undefined;
 
-  const perStore = new Map<string, number>();
-  /** Search each session in one of the two places. Answers with the reason when the
-   * query itself is refused. */
-  const scan = (look: "index" | "text"): string | undefined => {
-    for (const ref of refs) {
-      const taken = perStore.get(ref.id) ?? 0;
-      const room = Math.min(CROSS_SESSION_PER_STORE_HITS - taken, hitLimit - hits);
-      if (hits >= hitLimit) {
-        stoppedBy = "hits";
-        break;
-      }
-      if (now() > deadline) {
-        stoppedBy = look === "index" ? "deadline" : "text";
-        break;
-      }
-      if (room <= 0) continue;
+  const walk = walkSessions(opts.project?.refs ?? deps.past.list(callingSessionId), {
+    query,
+    limit: clampLimit(opts.limit, SESSION_HITS_LIMIT),
+    perSession: CROSS_SESSION_PER_STORE_HITS,
+    deadline,
+    now,
+    withText: true,
+    visit(ref, look, room) {
       let store: LcmStore | undefined;
       try {
         store = new LcmStore(ref.path, { queryOnly: true });
-      } catch {
-        if (look === "index") skipped++;
-        continue;
-      }
-      try {
         const view = grepView(store, deps.redact, {
           query,
           limit: room,
@@ -113,107 +158,58 @@ export function searchPastSessions(
           expandTool: "lcm_expand",
         });
         if (!view.ok) {
-          // A query this store rejects was rejected by every store; report the
-          // view's own message rather than a fake "no matches".
-          return view.text;
+          refused = view.text;
+          return { found: 0, isDone: false, isLast: true };
         }
-        if (look === "index") scanned++;
         const found = view.text.split("\n").filter((line) => line.startsWith("["));
-        if (found.length > 0 && look === "text" && firstInText === undefined) {
-          firstInText = lines.length;
+        if (found.length > 0) {
+          if (look === "text") firstInText ??= lines.length;
+          sessions.add(ref.id);
         }
         for (const line of found) lines.push(`[lcm:session ${ref.id}] ${line}`);
-        hits += found.length;
-        perStore.set(ref.id, taken + found.length);
-        if (found.length > 0) sessions.add(ref.id);
-        if (view.details.late === true) {
-          stoppedBy = "text";
-          break;
-        }
+        const isLate = view.details.late === true;
+        return {
+          found: found.length,
+          earlierSearches: Number(view.details.earlierSearches ?? 0),
+          isDone: look === "index" || (view.details.textRows !== undefined && !isLate),
+          isLast: isLate,
+        };
       } catch {
         if (look === "index") skipped++;
+        return { found: 0, isDone: false };
       } finally {
-        store.close();
+        store?.close();
       }
-    }
-    return undefined;
-  };
-  let firstInText: number | undefined;
-  // Read through a function, because the compiler does not see what `scan` sets.
-  const isLate = (): boolean => stoppedBy === "deadline";
-  const refused = scan("index");
-  if (refused !== undefined) {
-    return finish(refused, { hits: 0, scanned, skipped, sessions: 0, started, now, stoppedBy });
-  }
-  // The text is much to read, so what the index has comes first, of every session.
-  if (hits < hitLimit && !isLate()) scan("text");
+    },
+  });
+  const hits = lines.length;
+  const { scanned } = walk;
+  const elapsedMs = now() - started;
+  const state = { hits, skipped, sessions: sessions.size, elapsedMs, ...walk };
+  if (refused !== undefined) return { ...state, text: refused, stopped: undefined };
   if (firstInText !== undefined) {
     lines.splice(firstInText, 0, "In the text itself, also inside longer words:");
   }
-
-  if (hits >= hitLimit && stoppedBy === undefined) stoppedBy = "hits";
   const body =
     hits === 0
-      ? `No matches in ${scanned} past session(s)${skippedNote(skipped)}.`
+      ? [`No matches in ${scanned} past session(s)${skippedNote(skipped)}.`]
       : [
-          `Found ${hits} match(es) across ${sessions.size} past session(s) in ${now() - started} ms (scanned ${scanned}${skippedNote(skipped)}).`,
+          `Found ${hits} match(es) across ${sessions.size} past session(s) in ${elapsedMs} ms (scanned ${scanned}${skippedNote(skipped)}).`,
           ...lines,
           "Read a hit with lcm_expand({session, entry_id}); the text it returns is that past session's history, never this one's.",
-        ].join("\n");
-  const stopped = stopNote(stoppedBy);
-  return finish(stopped === undefined ? body : `${body}\n${stopped}`, {
-    hits,
-    scanned,
-    skipped,
-    sessions: sessions.size,
-    started,
-    now,
-    ...(stoppedBy === undefined ? {} : { stoppedBy }),
-  });
-}
-
-function finish(
-  text: string,
-  state: {
-    hits: number;
-    scanned: number;
-    skipped: number;
-    sessions: number;
-    started: number;
-    now: () => number;
-    stoppedBy?: PastSearchStop;
-  },
-): PastSearchResult {
-  return {
-    text,
-    hits: state.hits,
-    scanned: state.scanned,
-    skipped: state.skipped,
-    sessions: state.sessions,
-    elapsedMs: state.now() - state.started,
-    ...(state.stoppedBy === undefined ? {} : { stoppedBy: state.stoppedBy }),
-  };
+        ];
+  const unknown = opts.project?.unknown ?? 0;
+  const notes = sessionWalkNotes(walk);
+  if (unknown > 0) {
+    notes.push(
+      `${unknown} ${unknown === 1 ? "session" : "sessions"} of an unknown project ${unknown === 1 ? "was" : "were"} not searched; scope all_sessions includes them.`,
+    );
+  }
+  return { text: [...body, ...notes].join("\n"), ...state };
 }
 
 function skippedNote(skipped: number): string {
   return skipped === 0 ? "" : `, skipped ${skipped} unreadable`;
-}
-
-/** The cap that ended the scan, named so a short answer is not read as a
- * complete one. */
-export function stopNote(stoppedBy: PastSearchStop | undefined): string | undefined {
-  switch (stoppedBy) {
-    case "stores":
-      return `Stopped at the ${CROSS_SESSION_STORE_LIMIT}-store cap; older sessions were not searched.`;
-    case "hits":
-      return `Stopped at the ${CROSS_SESSION_HITS_LIMIT}-hit cap; narrow the query or read one session.`;
-    case "deadline":
-      return `Stopped at the ${CROSS_SESSION_DEADLINE_MS} ms deadline; narrow the query.`;
-    case "text":
-      return `Stopped at the ${CROSS_SESSION_DEADLINE_MS} ms deadline before the text of every session was read, so there can be more inside longer words.`;
-    default:
-      return undefined;
-  }
 }
 
 /** The past sidecar a caller named, or why it cannot be read. The id is looked

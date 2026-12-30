@@ -69,7 +69,7 @@ Where this implementation departs from the paper, and what it does not claim:
    generator. This is the first item to build, because it is the only source of
    measured evidence for the rest of this list.
 2. **Cross-session recall, phase 2: a per-session digest index.** Gated on a
-   measurement that asks for it. A search walks at most 20 stores under a
+   measurement that asks for it. A search walks at most 300 stores under a
    1.5-second deadline and stops at 40 hits, so one call already covers a fixed
    slice of the archive, and what an index would buy is reach beyond those caps.
    What defers the index is unchanged: a second copy of summary text needs

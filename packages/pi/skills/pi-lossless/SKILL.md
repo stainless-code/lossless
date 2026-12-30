@@ -79,6 +79,6 @@ lcm_grep({ query: "migration plan", scope: "sessions", limit: 20 });
 
 - **Expecting the settings UI outside the TUI** — `/lcm settings` is an interactive cockpit; in print/RPC mode there is no live gauge, use `/lcm status` and `/lcm doctor`.
 - **`query` vs `pattern` confusion** — `query` cannot see punctuation, ids, or spans; anything a pointer, call signature, or exact span needs must be `pattern`.
-- **Assuming cross-session search is unbounded** — stops at 20 stores, 40 hits, or 1.5s, whichever comes first; older-generation stores are counted, not read, until `/lcm migrate`.
+- **Assuming cross-session search is unbounded.** It stops at 300 sessions, 40 hits, or 1.5s, whichever comes first, and says how many older ones it left out; older-generation stores are counted, not read, until `/lcm migrate`.
 - **Treating a gc transcript as searchable** — a store `/lcm gc` deletes is no longer readable by any scope; the export beside the stores keeps bytes only.
 - **Disabling redaction and expecting disk changes** — `redactSecrets: false` (config flag, default on) affects outbound reads only; stored rows are never rewritten.
