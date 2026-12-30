@@ -305,6 +305,14 @@
   line-height: 0.8rem;
 }
 
+/* The file itself, as it is on the disk. */
+.desk li[data-role="log"] {
+  grid-template-columns: 0 minmax(0, 1fr);
+  padding-inline-start: 5.3rem;
+  font: 500 0.6875rem / 1.3 var(--blume-font-mono);
+  letter-spacing: -0.02em;
+}
+
 .desk .screen li[data-role="read"] span {
   --paper-read: #3d3d3a;
   color: #9a9a95;
@@ -470,7 +478,7 @@
 .desk li[data-role="note"] span {
   display: -webkit-box;
   -webkit-box-orient: vertical;
-  -webkit-line-clamp: 6;
+  -webkit-line-clamp: 11;
   font: 500 0.75rem / 1.5 var(--blume-font-mono);
   overflow-wrap: anywhere;
   white-space: normal;
@@ -633,6 +641,15 @@
 
   .desk .paper li b {
     display: none;
+  }
+
+  .desk .paper li[data-role="log"] {
+    padding-inline-start: 0.5rem;
+  }
+
+  .desk .paper li[data-role="log"] span {
+    font-size: 0.5rem;
+    text-overflow: "";
   }
 
   .desk .paper li span {

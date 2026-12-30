@@ -90,11 +90,13 @@ const topics = ["the port", "the refund rule", "the failing test"];
 <style>
   .stage {
     --edge: max(var(--gutter), (100vw - 85rem) / 2);
+    /* The height of the header and the words. */
+    --taken: 25.25rem;
     position: relative;
     display: flex;
     flex-direction: column;
     justify-content: flex-end;
-    min-height: max(100svh, 49rem);
+    min-height: max(100svh, 41rem);
     margin-top: -4rem;
     overflow: clip;
   }
@@ -108,9 +110,9 @@ const topics = ["the port", "the refund rule", "the failing test"];
     translate: -46% 0;
     /* As large as the words below and the sides leave room for. */
     scale: clamp(
-      0.74,
+      0.58,
       min(
-        tan(atan2(max(100svh, 49rem) - 25.25rem, 31rem)),
+        tan(atan2(max(100svh, 41rem) - var(--taken), 31rem)),
         tan(atan2(100vw, 86rem))
       ),
       1.25
@@ -237,6 +239,33 @@ const topics = ["the port", "the refund rule", "the failing test"];
     color: var(--sc-label);
     font-size: 0.8125rem;
     line-height: 1.4;
+  }
+
+  /* A laptop: the command to install has to be on the first screen. */
+  @media (min-width: 77.01rem) and (max-height: 52rem) {
+    .stage {
+      --taken: 22.25rem;
+    }
+
+    .object {
+      top: 4rem;
+    }
+
+    .row {
+      padding-bottom: 1.375rem;
+    }
+
+    .words :global(.lead) {
+      margin-block: 0.75rem 0.875rem;
+    }
+
+    .got {
+      min-height: 4rem;
+    }
+
+    .got b {
+      font-size: 3.25rem;
+    }
   }
 
   /* The headline, the object, what came back, and then the rest. */

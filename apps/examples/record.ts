@@ -64,15 +64,34 @@ function output(path: string, text: string): void {
   files.set(join(here, "output", path), `// #region code\n${text.trimEnd()}\n// #endregion\n`);
 }
 
-/** Only the parts of a long output that a page explains. */
-function parts(text: string, headings: readonly string[]): string {
-  const [head = "", ...sections] = text.split(/\n(?=## )/u);
-  const shown = sections.filter((section) => headings.some((name) => section.includes(name)));
-  return [head.trimEnd(), ...shown.map((section) => section.trimEnd()), "…"].join("\n\n");
+/** Only the lines that a page explains, with a mark where some are left out. */
+function only(text: string, wanted: readonly RegExp[]): string {
+  const shown: string[] = [];
+  for (const line of text.trimEnd().split("\n")) {
+    if (wanted.some((pattern) => pattern.test(line))) shown.push(line);
+    else if (shown.at(-1) !== "…") shown.push("…");
+  }
+  for (const pattern of wanted) {
+    if (!shown.some((line) => pattern.test(line))) throw new Error(`no line for ${pattern}`);
+  }
+  return shown.join("\n");
 }
 
-const linesOf = (text: string, count: number): string =>
-  [...text.split("\n").slice(0, count), "…"].join("\n");
+/** What the guide says about the checks, in both agents. */
+const CHECKS = [
+  /integrity:/u,
+  /coverage \(/u,
+  /summarizer:/u,
+  /assembly:/u,
+  /effective for this model/u,
+];
+/** The list of summaries at the top of a dump, and the first one that a file went into. */
+function summariesIn(dump: string): string {
+  const [head = ""] = dump.split(/^summaries: /mu);
+  const second = /^Summary #2 [\s\S]*?\n\n[^\n]*/mu.exec(dump)?.[0];
+  if (!second) throw new Error("the dump has no second summary");
+  return `${head.trimEnd()}\n…\n${second}\n…`;
+}
 
 const inSession = (requests: readonly Request[]): Request[] =>
   requests.filter(({ kind }) => kind === "session");
@@ -124,12 +143,20 @@ async function recordPi(): Promise<Omit<Recording, "largeFile" | "twice" | "vers
     const { requests } = pi.model;
 
     output("pi/status.txt", stable(await pi.run("/lcm status")));
-    output("pi/doctor.txt", stable(await pi.run("/lcm doctor")));
-    // Cut first: the rest names the slowest summary, which is another one each time.
+    output("pi/doctor.txt", stable(only(await pi.run("/lcm doctor"), [/^LCM doctor/u, ...CHECKS])));
     const report = await pi.run("/lcm report");
-    const shown = parts(report, ["Swap cadence", "Summarizer spend", "Recall tool use"]);
-    output("pi/report.txt", stable(shown));
-    output("pi/dump.txt", stable(linesOf(await pi.run("/lcm dump"), 22)));
+    output(
+      "pi/report.txt",
+      stable(
+        only(report, [
+          /^## Swap cadence/u,
+          /^## Summarizer spend/u,
+          /^\| total \| \|/u,
+          /^## Recall/u,
+        ]),
+      ),
+    );
+    output("pi/dump.txt", stable(summariesIn(await pi.run("/lcm dump"))));
 
     const asked = requests.filter(({ kind }) => kind === "summary");
     const calls = {
@@ -265,9 +292,17 @@ async function recordLargeFile(): Promise<Recording["largeFile"]> {
     );
     output("pi/large-file.txt", description);
     const store = openStoreOf(place);
-    const characters = Math.max(...store.allMessages().map((message) => message.text.length));
+    const log = store.allMessages().find(({ text }) => text.startsWith("02:00:00"))!.text;
     store.close();
-    return { question: largeFile.user, path: largeFile.path, characters, description };
+    const lines = log.split("\n");
+    return {
+      question: largeFile.user,
+      path: largeFile.path,
+      characters: log.length,
+      lines: lines.length,
+      start: lines.slice(0, 20),
+      description,
+    };
   } finally {
     await pi.stop();
     place.remove();
@@ -282,9 +317,15 @@ async function recordOpenCode(program: string): Promise<void> {
     for (const { user } of turns) await opencode.say(user);
     await opencode.say(question.user);
     output("opencode/status.txt", stable(await opencode.run("lossless-status")));
-    output("opencode/report.txt", stable(await opencode.run("lossless-report")));
-    output("opencode/dump.txt", stable(linesOf(await opencode.run("lossless-dump"), 20)));
-    output("opencode/diagnose.txt", stable(linesOf(await opencode.run("lossless-diagnose"), 18)));
+    const report = await opencode.run("lossless-report");
+    output(
+      "opencode/report.txt",
+      stable(
+        only(report, [/^projections/u, /^checkpoints/u, /^summary nodes/u, /^recall/u, /^last/u]),
+      ),
+    );
+    output("opencode/dump.txt", stable(summariesIn(await opencode.run("lossless-dump"))));
+    output("opencode/diagnose.txt", stable(only(await opencode.run("lossless-diagnose"), CHECKS)));
   } finally {
     await opencode.stop();
     place.remove();

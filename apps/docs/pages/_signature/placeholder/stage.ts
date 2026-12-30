@@ -146,7 +146,7 @@ export function startStage(stage: HTMLElement): () => void {
         if (desk.dataset.scene !== "ask") show("ask");
         showFound(found);
         press("[data-topic]", (button) => button === target);
-        say(found.words, "are the exact words, from the message itself.");
+        say(found.words, "word for word, from the message itself.");
         find("[data-status]").textContent = `${found.question} ${found.text}`;
       } else if (covers) {
         const keys = covers.split(" ");

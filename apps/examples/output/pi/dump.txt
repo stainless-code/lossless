@@ -6,17 +6,10 @@ history:
 #17 leaf depth 0, 4 tokens, source 10, 3310c60f .. 3310c60f
 #19 condensed depth 1, 59 tokens, source 31689, b09b50f3 .. d8fb3b5f
 #18 condensed depth 1, 72 tokens, source 31682, cd3d4eb4 .. 19c79ca7
-summaries: 10 shown of 19
-Summary #1 (leaf, depth 0, 8 tokens)
-Quality: clean
-Span: cd3d4eb4 .. 444ea325
-Costs: source 23 tokens across 2 messages; subtree 8 tokens
-Parents: #18
-
-Goal: the new payment service.
+…
 Summary #2 (leaf, depth 0, 467 tokens)
 Quality: clipped
-Span: 86b7cece .. 86b7cece
+Span: 444ea325 .. 444ea325
 Costs: source 7900 tokens across 1 messages; subtree 467 tokens
 Parents: #18
 

@@ -1,21 +1,11 @@
 // #region code
-sidecar: ~/.local/share/opencode/lossless (default:home)
-LCM diagnose bundle: opencode-lossless 0.1.5, opencode v2, node …, …, mode plugin
-session: store ses_teashop.sqlite, file (opencode v2 session), format opencode v2
-store:
-  messages: 36, summaries: 12, size: 800 KB
+…
   integrity: 11 checks, 1 finding(s)
     coverage (info): 23 x 23 of 36 message(s) have no leaf yet
-    depth 0 (leaf): 11 summaries, 2.6k tokens total, 232 avg
-    depth 1 (condensed): 1 summaries, 77 tokens total, 77 avg
-  pinned projection: none
-  model: stand-in/model, window: 128.0k
+…
   summarizer: auto
-  active zone: none (global thresholds)
+…
   assembly: enabled, swap: 70%, recut: 85%, keepRecent: 20000
   effective for this model: swap 70% · recut 85%
-config (opencode.json plugin options):
-  {"assembly":true,"swapAtRatio":0.7,"recutAtRatio":0.85,"keepRecentTokens":20000,"summarizerTokensPerCall":60000,"summarizerTokensPerPass":250000,"summarizerTokensPerHeal":120000}
-metrics: 61 row(s) for this session, 25 shown, 36 not shown
 …
 // #endregion
