@@ -333,7 +333,7 @@
     {
       "question": "Which port did we give staging, and why?",
       "search": "staging port",
-      "found": "Found 1 match(es):\n[96fa7d0d] (user) #5 Staging runs on port 48213, the old shop still has 5432.",
+      "found": "Found 1 match(es):\n[50d52105] (user) #5 Staging runs on port 48213, the old shop still has 5432.",
       "row": "m5",
       "words": "48213",
       "answer": "Port 48213, because the old shop still has 5432."
@@ -341,7 +341,7 @@
     {
       "question": "What was my rule for refunds, word for word?",
       "search": "refund twice support",
-      "found": "Found 1 match(es):\n[7684f170] (user) #9 Never refund an order twice. Ask support first.",
+      "found": "Found 1 match(es):\n[b59d0bfd] (user) #9 Never refund an order twice. Ask support first.",
       "row": "m9",
       "words": "Never refund an order twice.",
       "answer": "“Never refund an order twice. Ask support first.”"
@@ -349,7 +349,7 @@
     {
       "question": "What did the checkout test expect?",
       "search": "checkout test instead",
-      "found": "Found 1 match(es):\n[97be1595] (user) #13 The checkout test fails: 1998 instead of 1999.",
+      "found": "Found 1 match(es):\n[e3b551e2] (user) #13 The checkout test fails: 1998 instead of 1999.",
       "row": "m13",
       "words": "1999",
       "answer": "1999. It got 1998."
@@ -357,8 +357,8 @@
   ],
   "nextDay": {
     "question": "Which port did we give staging yesterday?",
-    "pointer": "Found 4 match(es) across 1 past session(s) in 40 ms (scanned 1).\n[lcm:session 327fbcafc916e187 2026-12-30 ~/tea-shop] [4823a870] (assistant) [tool:lcm_grep] {\"query\":\"staging port\"}\n[lcm:session 327fbcafc916e187 2026-12-30 ~/tea-shop] [28e7b211] (user) Which port did we give staging, and why?\n[lcm:session 327fbcafc916e187 2026-12-30 ~/tea-shop] [96fa7d0d] (user) #5 Staging runs on port 48213, the old shop still has 5432.\n[lcm:session 327fbcafc916e187 2026-12-30 ~/tea-shop] [926c77c8] (toolResult) Found 1 match(es): [96fa7d0d] (user) #5 Staging runs on port 48213, the old shop still has 5432.",
-    "found": "Read a past session's history (session 327fbcafc916e187) in 2 step(s) (24 of 10000 tokens).\n<recovered_findings session=\"327fbcafc916e187\">\nPort 48213. The old shop still has 5432. (96fa7d0d)\n</recovered_findings>",
+    "pointer": "Found 4 match(es) across 1 past session(s) in 40 ms (scanned 1).\n[lcm:session 327fbcafc916e187 2026-12-30 ~/tea-shop] [3b87bfbb] (assistant) [tool:lcm_grep] {\"query\":\"staging port\"}\n[lcm:session 327fbcafc916e187 2026-12-30 ~/tea-shop] [a22a5fa6] (user) Which port did we give staging, and why?\n[lcm:session 327fbcafc916e187 2026-12-30 ~/tea-shop] [50d52105] (user) #5 Staging runs on port 48213, the old shop still has 5432.\n[lcm:session 327fbcafc916e187 2026-12-30 ~/tea-shop] [88bc5d2c] (toolResult) Found 1 match(es): [50d52105] (user) #5 Staging runs on port 48213, the old shop still has 5432.",
+    "found": "Read a past session's history (session 327fbcafc916e187) in 2 step(s) (24 of 10000 tokens).\n<recovered_findings session=\"327fbcafc916e187\">\nPort 48213. The old shop still has 5432. (50d52105)\n</recovered_findings>",
     "answer": "Port 48213. The old shop still has 5432."
   },
   "twice": {

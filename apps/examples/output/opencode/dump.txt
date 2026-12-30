@@ -1,23 +1,23 @@
 // #region code
 LCM sidecar dump: ses_teashop
-store: ses_teashop.sqlite, generation 2, 35 messages, 17 summaries, 808 KB
+store: ses_teashop.sqlite, generation 2, 32 messages, 12 summaries, 736 KB
 history:
-2 top-level summaries cover messages ses_teashop:prompt:msg_327fbcafc916 .. ses_teashop:text:msg_cd3d4eb485fd:0:
-#17 condensed depth 1, 54 tokens, source 35235, ses_teashop:tool:msg_cb4aec889ac8:call-7 .. ses_teashop:text:msg_3310c60fd7f1:0
-#12 condensed depth 1, 77 tokens, source 35231, ses_teashop:prompt:msg_327fbcafc916 .. ses_teashop:prompt:msg_b09b50f3c46c
-summaries: 10 shown of 17
+4 top-level summaries cover messages ses_teashop:prompt:msg_cd3d4eb485fd .. ses_teashop:text:msg_cb4aec889ac8:0:
+#11 leaf depth 0, 11 tokens, source 38, ses_teashop:compaction:327fbcafc916 .. ses_teashop:text:msg_3310c60fd7f1:0
+#10 leaf depth 0, 421 tokens, source 8794, ses_teashop:tool:msg_b09b50f3c46c:call-8 .. ses_teashop:tool:msg_b09b50f3c46c:call-8
+#9 leaf depth 0, 416 tokens, source 8794, ses_teashop:tool:msg_d8fb3b5f55a1:call-7 .. ses_teashop:tool:msg_d8fb3b5f55a1:call-7
+#12 condensed depth 1, 77 tokens, source 35231, ses_teashop:prompt:msg_cd3d4eb485fd .. ses_teashop:prompt:msg_19c79ca7b1d4
+summaries: 10 shown of 12
 Summary #1 (leaf, depth 0, 8 tokens)
 Quality: clean
-Span: ses_teashop:prompt:msg_327fbcafc916 .. ses_teashop:prompt:msg_327fbcafc916
+Span: ses_teashop:prompt:msg_cd3d4eb485fd .. ses_teashop:prompt:msg_cd3d4eb485fd
 Costs: source 12 tokens across 1 messages; subtree 8 tokens
 Parents: #12
 
 Goal: the new payment service.
 Summary #2 (leaf, depth 0, 418 tokens)
 Quality: clipped
-Span: ses_teashop:tool:msg_d8fb3b5f55a1:call-1 .. ses_teashop:tool:msg_d8fb3b5f55a1:call-1
+Span: ses_teashop:tool:msg_444ea3255198:call-1 .. ses_teashop:tool:msg_444ea3255198:call-1
 Costs: source 8793 tokens across 1 messages; subtree 418 tokens
-Parents: #12
-
 …
 // #endregion

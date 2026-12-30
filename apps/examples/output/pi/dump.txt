@@ -2,21 +2,21 @@
 LCM sidecar dump: 327fbcafc916e187.db
 store: 327fbcafc916e187.db, generation 2, 40 messages, 19 summaries, 592 KB
 history:
-3 top-level summaries cover messages cb4aec88 .. 3310c60f:
-#17 leaf depth 0, 4 tokens, source 10, b09b50f3 .. b09b50f3
-#19 condensed depth 1, 59 tokens, source 31689, d8fb3b5f .. 19c79ca7
-#18 condensed depth 1, 72 tokens, source 31682, cb4aec88 .. 444ea325
+3 top-level summaries cover messages cd3d4eb4 .. cb4aec88:
+#17 leaf depth 0, 4 tokens, source 10, 3310c60f .. 3310c60f
+#19 condensed depth 1, 59 tokens, source 31689, b09b50f3 .. d8fb3b5f
+#18 condensed depth 1, 72 tokens, source 31682, cd3d4eb4 .. 19c79ca7
 summaries: 10 shown of 19
 Summary #1 (leaf, depth 0, 8 tokens)
 Quality: clean
-Span: cb4aec88 .. 86b7cece
+Span: cd3d4eb4 .. 444ea325
 Costs: source 23 tokens across 2 messages; subtree 8 tokens
 Parents: #18
 
 Goal: the new payment service.
 Summary #2 (leaf, depth 0, 467 tokens)
 Quality: clipped
-Span: 50d52105 .. 50d52105
+Span: 86b7cece .. 86b7cece
 Costs: source 7900 tokens across 1 messages; subtree 467 tokens
 Parents: #18
 

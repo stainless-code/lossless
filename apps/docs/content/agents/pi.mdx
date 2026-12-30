@@ -67,7 +67,7 @@ Your agent then searches with a tool called `lcm_grep`. For the words `staging p
 
 ```txt
 Found 1 match(es):
-[96fa7d0d] (user) #5 Staging runs on port 48213, the old shop still has 5432.
+[50d52105] (user) #5 Staging runs on port 48213, the old shop still has 5432.
 ```
 
 {/* end */}
@@ -98,7 +98,7 @@ This is what the model gets in place of the first 24 messages:
 ```txt
 [LCM session memory: earlier conversation is compacted into the summaries below. Originals are recoverable verbatim: lcm_expand_query(query, prompt) reads them from the store, lcm_grep(query) finds them.
 
-[lcm:summary #18 depth 1 span cb4aec88..444ea325]
+[lcm:summary #18 depth 1 span cd3d4eb4..19c79ca7]
 Goal: the new payment service.
 An order is paid in one call, in src/checkout/pay.ts.
 The new payment service needs two calls: reserve, then take.
@@ -106,7 +106,7 @@ The tests go to staging.
 The tests use the staging database, through src/db/pool.ts.
 src/db/health.ts checks the connection before each test.
 
-[lcm:summary #19 depth 1 span d8fb3b5f..19c79ca7]
+[lcm:summary #19 depth 1 span b09b50f3..d8fb3b5f]
 A rule for refunds.
 Refunds are made in src/refunds/refund.ts.
 Decision: no order is refunded twice. Support is asked first.
@@ -114,7 +114,7 @@ A test is off by one.
 The checkout test was wrong by one cent.
 Fixed: src/money/round.ts cut off half a cent.
 
-[lcm:summary #17 depth 0 span b09b50f3..b09b50f3]
+[lcm:summary #17 depth 0 span 3310c60f..3310c60f]
 It rounds now.
 ```
 
