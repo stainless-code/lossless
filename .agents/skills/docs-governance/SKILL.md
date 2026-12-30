@@ -7,28 +7,25 @@ description: Doc lanes for this repo. Use when creating or editing README.md, do
 
 Each doc has exactly one job, keep content in its lane:
 
-| File                                                  | Is for                                                                                        | Never contains                                                                  |
-| ----------------------------------------------------- | --------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
-| `README.md`                                           | Repo map: the three packages, where to work, the gates, doc links                             | Install, config or usage sections; version history; roadmap; internal rationale |
-| `packages/pi/README.md`                               | The adapter's npm landing: what it does, install, commands, config pointers                   | Version history, roadmap, repo map, engine internals                            |
-| `packages/opencode/README.md`                         | The OpenCode adapter's npm landing: what it does, install, commands, tools, live loop         | Version history, roadmap, repo map, engine internals                            |
-| `packages/*/CHANGELOG.md`                             | Each package's version history, written by changesets                                         | Marketing prose, roadmap                                                        |
-| `apps/docs/content/reference/pi/comparison.mdx`       | Audited Pi peer comparison; the page and the source are one file                              | Feature marketing, unverified cells                                             |
-| `apps/docs/content/reference/opencode/comparison.mdx` | Audited OpenCode v2 peer comparison; the page and the source are one file                     | Feature marketing, unverified cells                                             |
-| `apps/docs/content/_snippets/**`                      | Shared Markdown or MDX fragments, spliced into the per-harness wrapper pages with `<include>` | Frontmatter, a second full copy of a page, or the other harness's content       |
-| `packages/core/README.md`                             | The engine's API: the entry, the two ports, the boundary rule                                 | Pi-specific behaviour, the split's rationale                                    |
-| `docs/roadmap.md`                                     | Forward-looking work, evidence gates, rejected items                                          | Shipped-feature history                                                         |
-| `.agents/**`                                          | Agent rules, skills, lessons                                                                  | Product docs                                                                    |
+| File                                 | Is for                                                                                  | Never contains                                                                  |
+| ------------------------------------ | --------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
+| `README.md`                          | Repo map: the three packages, where to work, the gates, doc links                       | Install, config or usage sections; version history; roadmap; internal rationale |
+| `packages/pi/README.md`              | The adapter's npm landing: what it does, install, commands, config pointers             | Version history, roadmap, repo map, engine internals                            |
+| `packages/opencode/README.md`        | The OpenCode adapter's npm landing: what it does, install, commands, tools, live loop   | Version history, roadmap, repo map, engine internals                            |
+| `packages/*/CHANGELOG.md`            | Each package's version history, written by changesets                                   | Marketing prose, roadmap                                                        |
+| `apps/docs/content/**`               | The site for users. [`docs-voice`](../docs-voice/SKILL.md) says what each folder is for | A copy of a package README, rationale for people who work on the engine         |
+| `apps/docs/content/compare.mdx`      | The audited comparison with other packages. The page and the source are one file        | Feature marketing, unverified cells                                             |
+| `apps/docs/content/reference/api/**` | Written by `bun run api` from the types of the engine                                   | Anything written by hand                                                        |
+| `apps/examples/**`                   | Recorded outputs, settings and programs that the pages print                            | Prose, real sessions                                                            |
+| `packages/core/README.md`            | The engine's API: the entry, the two ports, the boundary rule                           | Pi-specific behaviour, the split's rationale                                    |
+| `docs/roadmap.md`                    | Forward-looking work, evidence gates, rejected items                                    | Shipped-feature history                                                         |
+| `.agents/**`                         | Agent rules, skills, lessons                                                            | Product docs                                                                    |
 
 ## Rules
 
 1. **Never duplicate content across these docs**, package READMEs included, link
-   instead. The per-harness guide and reference pages are the one exception in
-   form, not in content: `apps/docs/content/_snippets/**` holds the shared
-   fragments, plus one partial per harness where the page differs. The wrappers
-   under `apps/docs/content/{guides,reference}/{pi,opencode}/*.mdx` hold
-   frontmatter and `<include>` statements only. Edit the snippet, never the
-   wrapper body.
+   instead. On the site, a page is there once for both agents. Where a step
+   differs, each agent has its own part of the same page.
 2. **Version bumps flow through changesets**, run `bun run changeset` with
    your change; `bun run version` generates the CHANGELOG entry. Every changeset
    names the package it bumps in the frontmatter, the engine included: all
@@ -44,35 +41,36 @@ Each doc has exactly one job, keep content in its lane:
    them would 404.
    Consume the pending set with `bun run version` at each milestone; a
    backlog of unconsumed changesets is release notes for releases that were
-   never cut. `apps/docs` is private and ships nothing to npm, so a site-only
-   change takes no changeset.
+   never cut. `apps/docs` and `apps/examples` ship nothing to npm, so a
+   site-only change takes no changeset. A new version of the engine gets its page
+   in `apps/docs/content/changelog/`, written for users by hand, and the versions
+   in `content/reference/imports.mdx` go along. `bun run check:reference --release`
+   in `apps/docs` names what is missing.
 3. **Comparison claims are verified against tarballs, dated, and peer-named
-   only in the comparison sources.** Check a peer package against its published
+   only on the comparison page.** Check a peer package against its published
    tarball and npm metadata (`npm view <pkg> peerDependencies dependencies
-   time.modified`), never against its README, and stamp each source with
-   "Last verified: …" before treating a cell as settled. Credit a peer's win in
+   time.modified`), never against its README, and name
+   the version of each package and the day on the page before treating a cell as settled. Credit a peer's win in
    the cell: a comparison that shows only our wins is marketing.
    Peer package names appear in
-   `apps/docs/content/reference/{pi,opencode}/comparison.mdx`, and nowhere else
-   in this repo or on the site (owner policy). Those two pages are both the
-   audited source and the rendered page: edit a cell there, with its
-   verification note and date, never in a second copy. There are no inspiration
+   `apps/docs/content/compare.mdx`, and nowhere else in this repo or on the site
+   (owner policy). That page is both the audited source and the rendered page:
+   edit a cell there, with its version and date, never in a second copy. There are no inspiration
    credits: the design cites the LCM paper (algorithmic
    spec) and the smart-zone framing (Matt Pocock) only, because the code is an
    original implementation. The docs site carries no credit line; a concept page
    cites the paper where a mechanism comes from, as
-   [how it works](../../../apps/docs/content/concepts/how-it-works.mdx) does.
-   Attribution lives in `packages/*/README.md`, the comparison sources, and
+   [the rules behind it](../../../apps/docs/content/concepts/principles.mdx) does.
+   Attribution lives in `packages/*/README.md`, the comparison page, and
    the licence preamble (owner decision).
-   The comparison sources are not a spec: a design decision cites a paper section or a
+   The comparison page is not a spec: a design decision cites a paper section or a
    measured result, never a comparison cell, and a cell that scores a
    mechanism as a peer's cost is not a reason to lack it.
 4. **Each published package owns its landing docs.** `packages/<name>/README.md` is
    the landing npm shows, `packages/<name>/CHANGELOG.md` is the version history
    changesets writes in place, and `packages/<name>/LICENSE` is a copy of the root
-   licence. The comparisons live in
-   `apps/docs/content/reference/{pi,opencode}/comparison.mdx`, so the tarball
-   no longer ships them. The
+   licence. The comparison lives in `apps/docs/content/compare.mdx`, so the
+   tarball doesn't ship it. The
    holder named there is the org brand, `stainless-code`, as in every other
    stainless-code package, never a personal name. npm
    always includes `README` and `LICENSE` from the package directory, so the
