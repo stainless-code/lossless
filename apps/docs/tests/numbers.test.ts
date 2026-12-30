@@ -52,3 +52,49 @@ test("cost, and what is still without a summary", () => {
   const [leftThere] = found(output("opencode/diagnose"), /coverage \(info\): (\d+)/u);
   assert.ok(guide.includes(`${left} messages in Pi, or ${leftThere} in OpenCode`));
 });
+
+test("what one session cost", () => {
+  const cost = read("content/start/cost.mdx");
+  const table = output("cost");
+  const row = (name: string): [number, number] => {
+    const [alone, lossless] = found(table, new RegExp(`${name} +([\\d,]+) +([\\d,]+)`, "u"));
+    const number = (value = ""): number => Number(value.replaceAll(",", ""));
+    return [number(alone), number(lossless)];
+  };
+  const sent = row("all requests");
+  const fresh = row("fresh ones");
+  const read_ = row("tokens read for summaries");
+  // Text from the cache costs a tenth, and summaries are read without one.
+  const [alone, lossless] = ([0, 1] as const).map(
+    (side) => fresh[side] + (sent[side] - fresh[side]) / 10 + read_[side],
+  ) as [number, number];
+  assert.ok(cost.includes(`about ${Math.round((lossless / alone - 1) * 100)}% **more**`));
+  const [messages, size] = found(
+    output("pi/status"),
+    /LCM: (\d+) messages, \d+ summaries, (\d+ KB)/u,
+  );
+  assert.ok(cost.includes(`${messages} messages`) && cost.includes(`took ${size}`));
+});
+
+/** The numbers of every row, in any order of the rows. */
+const rowsOf = (text: string, apart: RegExp): string[] =>
+  text
+    .split("\n")
+    .map((line) =>
+      line
+        .split(apart)
+        .filter((cell) => /^\d[\d,]*$/u.test(cell))
+        .join(" "),
+    )
+    .filter(Boolean)
+    .toSorted();
+
+test("tables have the recorded numbers", () => {
+  for (const [page, recorded] of [
+    ["start/cost", "cost"],
+    ["settings/when-to-replace", "settings/lines"],
+  ] as const) {
+    const [table] = found(read(`content/${page}.mdx`), /(?:^\|.*---:.*\|\n)((?:^\|.*\n)+)/mu);
+    assert.deepEqual(rowsOf(table ?? "", /\s*\|\s*/u), rowsOf(output(recorded), /\s{2,}/u), page);
+  }
+});

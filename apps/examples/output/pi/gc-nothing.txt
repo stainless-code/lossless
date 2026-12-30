@@ -1,0 +1,3 @@
+// #region code
+LCM gc: nothing eligible (all session files still exist).
+// #endregion

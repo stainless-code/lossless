@@ -1,12 +1,85 @@
 ---
 title: Only search, replace nothing
 seo:
-  title: "Search your agent's history without changing it"
+  title: Search your agent's history without changing it
 sidebar:
   label: Only search
 description: Keep every message and let the model search it, while your agent goes on compacting the way it always did. One setting.
+search:
+  keywords: ["assemblyEnabled", "assembly", "recall only", "turn off", "disable", "history search", "without compaction"]
+related:
+  - /guides/find-something
+  - /guides/earlier-sessions
+  - /settings/when-to-replace
+  - /start/cost
 ---
 
-{/* stub */}
+You can have the search without the rest. Lossless then keeps every message, and your agent makes room the way it always did. No summaries are written in the background, so nothing is added to your bill. It is a careful way to begin.
 
-This page isn't written yet.
+<Frameworks />
+
+<View title="Pi">
+
+{/* example: settings/pi/search-only.json */}
+
+```json title="search-only.json"
+{
+  "assemblyEnabled": false
+}
+```
+
+{/* end */}
+
+This goes into `~/.pi/agent/lcm.json`. `/lcm settings` has a switch for it, too.
+
+One thing stays: when Pi compacts by itself or with `/compact`, it still asks Lossless for the summary.
+
+</View>
+
+<View title="OpenCode">
+
+{/* example: settings/opencode/search-only.json */}
+
+```json title="search-only.json"
+{
+  "plugins": [
+    {
+      "package": "opencode-lossless",
+      "options": { "assembly": false }
+    }
+  ]
+}
+```
+
+{/* end */}
+
+This goes into `opencode.json`.
+
+</View>
+
+## What you still have
+
+- Every message in a file on your computer, with an index.
+- `lcm_grep`, so that your agent can search this session and earlier ones.
+- `lcm_describe` for summaries that are there already.
+- All commands for looking after the files.
+
+## What goes
+
+<View title="Pi">
+
+- Nothing is replaced at 70 percent.
+
+`lcm_expand_query`, with which a second reader looks through the messages, stays.
+
+</View>
+
+<View title="OpenCode">
+
+- Nothing is replaced at 70 percent, and OpenCode writes its own summaries.
+- `lcm_expand_query` isn't there. `lcm_expand` still reads messages directly into your session.
+- `/lossless-pass` isn't there.
+
+</View>
+
+Turn it on again whenever you like. Everything that was kept in the meantime can then be summarized.

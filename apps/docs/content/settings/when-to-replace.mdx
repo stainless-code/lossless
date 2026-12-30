@@ -3,8 +3,193 @@ title: When the old part is replaced
 seo:
   title: "Compact earlier: thresholds per model"
 description: At 70 percent of the window, at a fixed number of tokens, or different for each model. How to choose, and what the second line at 85 does.
+search:
+  boost: 2
+  keywords: ["smartZone", "swapAtRatio", "recutAtRatio", "swapAtTokens", "recutAtTokens", "zones", "keepRecentTokens", "threshold", "compact earlier", "1M context", "contextWindow"]
+related:
+  - /settings/summary-model
+  - /settings/search-only
+  - /concepts/counting
+  - /guides/look-inside
 ---
 
-{/* stub */}
+Lossless replaces the old part of your session when the context is 70% full. For most sessions that is right, and you can leave it.
 
-This page isn't written yet.
+Change it when your model has a very large context. 70% of a million tokens is 700,000, and every request until then carries all of it.
+
+<Frameworks />
+
+<View title="Pi">
+
+In Pi, the settings are in `~/.pi/agent/lcm.json`. You can also change them with `/lcm settings`.
+
+</View>
+
+<View title="OpenCode">
+
+In OpenCode, the settings are options of the plugin, in `opencode.json`.
+
+</View>
+
+## At a number of tokens
+
+One number, and the old part is replaced when a request gets that long:
+
+<View title="Pi">
+
+{/* example: settings/pi/at-a-number.json */}
+
+```json title="at-a-number.json"
+{
+  "smartZone": 110000
+}
+```
+
+{/* end */}
+
+</View>
+
+<View title="OpenCode">
+
+{/* example: settings/opencode/at-a-number.json */}
+
+```json title="at-a-number.json"
+{
+  "plugins": [
+    {
+      "package": "opencode-lossless",
+      "options": { "smartZone": 110000 }
+    }
+  ]
+}
+```
+
+{/* end */}
+
+</View>
+
+## At a share of the context
+
+`swapAtRatio` is the line where the old part is replaced, and `recutAtRatio` the one where it is cut again:
+
+<View title="Pi">
+
+{/* example: settings/pi/earlier.json */}
+
+```json title="earlier.json"
+{
+  "swapAtRatio": 0.5,
+  "recutAtRatio": 0.7
+}
+```
+
+{/* end */}
+
+</View>
+
+<View title="OpenCode">
+
+{/* example: settings/opencode/earlier.json */}
+
+```json title="earlier.json"
+{
+  "plugins": [
+    {
+      "package": "opencode-lossless",
+      "options": { "swapAtRatio": 0.5, "recutAtRatio": 0.7 }
+    }
+  ]
+}
+```
+
+{/* end */}
+
+</View>
+
+## For each model
+
+`zones` has a part for each model, by the name of its provider and its own. What isn't in there comes from the settings above.
+
+<View title="Pi">
+
+{/* example: settings/pi/per-model.json */}
+
+```json title="per-model.json"
+{
+  "zones": {
+    "anthropic/claude-opus-5-6": { "smartZone": 200000 },
+    "openai/gpt-5-mini": { "swapAtRatio": 0.6 }
+  }
+}
+```
+
+{/* end */}
+
+</View>
+
+<View title="OpenCode">
+
+{/* example: settings/opencode/per-model.json */}
+
+```json title="per-model.json"
+{
+  "plugins": [
+    {
+      "package": "opencode-lossless",
+      "options": {
+        "zones": {
+          "anthropic/claude-opus-5-6": { "smartZone": 200000 },
+          "openai/gpt-5-mini": { "swapAtRatio": 0.6 }
+        }
+      }
+    }
+  ]
+}
+```
+
+{/* end */}
+
+</View>
+
+## What your numbers come to
+
+This was worked out by Lossless itself, for contexts of different sizes:
+
+| Setting | Context | Replaced at | Again at |
+| --- | ---: | ---: | ---: |
+| None | 128,000 | 89,600 | 108,800 |
+| None | 200,000 | 140,000 | 170,000 |
+| None | 1,000,000 | 700,000 | 850,000 |
+| 0.5 and 0.7 | 200,000 | 100,000 | 140,000 |
+| `110000` | 128,000 | 110,000 | 121,600 |
+| `110000` | 200,000 | 110,000 | 129,800 |
+| `110000` | 1,000,000 | 110,000 | 129,800 |
+| `200000` for one model | 1,000,000 | 200,000 | 236,000 |
+
+- With `smartZone`, the second line is 18% above the first.
+- The first line is never above 90% of the context, and the second never above 95%. If your number is too large for a model, Lossless takes these and writes `(clamped)` behind them.
+- When there is a number and a share, the number counts.
+
+## Why there are two lines
+
+After the old part has been replaced, the beginning of each request stays exactly the same. That is good for you, because providers charge less for text that they have seen before.
+
+But the session goes on and fills the context again. At the second line, Lossless replaces what has become old in the meantime, too. That happens again and again, as long as the session lasts.
+
+## How much stays as it is
+
+The last 20,000 tokens or so are never replaced. `keepRecentTokens` changes that. With a small context, take less: 20,000 is a lot of 32,000.
+
+## When the size is unknown
+
+<View title="Pi">
+
+Pi knows the size of the context for each model. When a provider answers that a request was too long and names a smaller size, Lossless remembers it for this session and uses it.
+
+</View>
+
+<View title="OpenCode">
+
+Lossless takes the size from OpenCode's list of models. If yours isn't in there, it counts with 128,000 tokens. Set `contextWindow` to the right number.
+
+</View>

@@ -1,0 +1,18 @@
+// #region code
+masked      OpenAI, Anthropic, OpenRouter
+masked      GitHub
+not masked  GitLab
+masked      AWS access key
+masked      Slack
+masked      Google
+not masked  Stripe
+masked      npm
+masked      Bearer token
+not masked  Basic login
+masked      JSON web token
+not masked  Password in an address
+masked      Variable in an .env file
+not masked  Password in a sentence
+not masked  Password in a setting, without a digit
+not masked  Card number
+// #endregion

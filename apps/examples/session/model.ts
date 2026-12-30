@@ -22,6 +22,10 @@ export interface Request {
   tokens: number;
 }
 
+/** A long session is made of steps: some files are read, and then there is an answer. */
+export const STEP_READS = 4;
+export const stepPath = (step: number, read: number): string => `src/steps/${step}-${read}.ts`;
+
 type Reply = { text: string } | { tool: string; input: Record<string, unknown> };
 
 /** The provider's own count would come from its tokenizer. This is the usual estimate. */
@@ -46,8 +50,8 @@ function summaryOf(text: string): string {
   const files = all
     .flatMap(({ reads }) => reads)
     .filter(({ path }) => text.includes(`// ${path}\n`));
-  if (files.length > 0) {
-    const names = [...text.matchAll(/export function (\w+\([^)]*\))/gu)].map(([, name]) => name);
+  const names = [...text.matchAll(/export function (\w+\([^)]*\))/gu)].map(([, name]) => name);
+  if (names.length > 0) {
     return [...files.map(({ note }) => note), `Functions: ${names.join(", ")}.`].join("\n");
   }
   if (text.includes(largeFile.path)) return largeFile.answer;
@@ -66,6 +70,12 @@ function nextOf(messages: Message[]): Reply {
   if (turn) {
     const path = turn.reads[results.length]?.path;
     return path ? { tool: "read", input: { path } } : { text: turn.answer };
+  }
+  const [, step] = /^Step (\d+)\b/u.exec(asked) ?? [];
+  if (step) {
+    return results.length < STEP_READS
+      ? { tool: "read", input: { path: stepPath(Number(step), results.length) } }
+      : { text: `Step ${step} is done. ${"The files agree with each other. ".repeat(30)}` };
   }
   const lookedUp = questions.find(({ user }) => asked.includes(user));
   if (lookedUp) {
@@ -140,6 +150,8 @@ function send(response: ServerResponse, reply: Reply, tokens: number, id: number
 
 export async function startModel() {
   const requests: Request[] = [];
+  /** While this is true, the model writes nothing when it is asked for a summary. */
+  const mood = { failsAtSummaries: false };
   let answered = 0;
   let lastSummary = 0;
   let line = Promise.resolve();
@@ -170,7 +182,8 @@ export async function startModel() {
     }
     const source = messages.map(textOf).join("\n");
     const isReader = source.startsWith("You answer questions about a coding session");
-    const ownReply = isReader ? readerOf(messages) : { text: summaryOf(source) };
+    const summary = { text: mood.failsAtSummaries ? "" : summaryOf(source) };
+    const ownReply = isReader ? readerOf(messages) : summary;
     const reply = isSession ? nextOf(messages) : ownReply;
     send(response, reply, tokens, id);
     if (isSession && "text" in reply) answered += 1;
@@ -179,5 +192,11 @@ export async function startModel() {
   const { port } = server.address() as AddressInfo;
   /** How often it has answered the session with a text, and not with a tool. */
   const answers = (): number => answered;
-  return { answers, requests, url: `http://127.0.0.1:${port}/v1`, stop: () => server.close() };
+  return {
+    answers,
+    mood,
+    requests,
+    url: `http://127.0.0.1:${port}/v1`,
+    stop: () => server.close(),
+  };
 }

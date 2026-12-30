@@ -1,10 +1,79 @@
 ---
 title: Where it is kept
 seo:
-  title: "Where Lossless stores sessions, and who can read them"
-description: One SQLite file per session, on your computer, readable by you only. How to move the folder, and what is in the files.
+  title: Where Lossless stores sessions, and who can read them
+description: One SQLite file per session, on your computer, readable by you only. What is in the files, what leaves your computer, and how to move the folder.
+search:
+  boost: 2
+  keywords: ["sidecarDir", "folder", "sqlite", "privacy", "security", "file permissions", "XDG_DATA_HOME", "PI_CODING_AGENT_DIR", "gitignore", "telemetry"]
+related:
+  - /reference/files
+  - /guides/secrets
+  - /guides/clean-up
+  - /guides/another-computer
 ---
 
-{/* stub */}
+Every session has a file of its own, on your computer:
 
-This page isn't written yet.
+| Agent | Folder |
+| --- | --- |
+| Pi | `~/.pi/agent/lcm/` |
+| OpenCode on macOS and Linux | `~/.local/share/opencode/lossless/` |
+| OpenCode on Windows | `%LOCALAPPDATA%\opencode\lossless\` |
+
+## Who can read it
+
+The folder and the files belong to you, and other users of the computer can't open them. On Windows, the rights of your user folder count.
+
+The text in them is **not encrypted**. Whoever can read your files can read your sessions, and that includes a backup of your disk.
+
+## What is in it
+
+Everything that was said: your messages, the answers, and what tools gave back, such as files that were read. A key that a tool printed is in there as well. [A key ended up in the session](/guides/secrets) says what to do then.
+
+It is a normal SQLite file. Any program for SQLite opens it. Please only read: Lossless checks what it finds, and a change from outside can break that.
+
+## What leaves your computer
+
+Lossless has no server and sends no statistics. Parts of your session go to a model in three cases:
+
+- when summaries are written, to [the model you chose](/settings/summary-model), or that of your session,
+- when your agent looks something up, to the model of your session,
+- when you type a command in OpenCode, because its answer goes through the model.
+
+Before that, known kinds of keys are masked.
+
+## Move it
+
+<Frameworks />
+
+<View title="Pi">
+
+You can't choose another folder in Pi. Lossless uses `~/.pi/agent/lcm/` even when you moved Pi's own folder with `PI_CODING_AGENT_DIR`.
+
+</View>
+
+<View title="OpenCode">
+
+Set `sidecarDir` to a folder of your choice, with its whole path:
+
+{/* example: settings/opencode/folder.json */}
+
+```json title="folder.json"
+{
+  "plugins": [
+    {
+      "package": "opencode-lossless",
+      "options": { "sidecarDir": "/Users/ada/lossless" }
+    }
+  ]
+}
+```
+
+{/* end */}
+
+Without it, the folder follows `XDG_DATA_HOME`, if you have set that.
+
+A path that starts with `./` is a folder in your project. Then add it to `.gitignore`: your whole conversation is in there.
+
+</View>

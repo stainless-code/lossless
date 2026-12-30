@@ -1,0 +1,17 @@
+// #region code
+[lcm:summary #18 depth 1 span 327fbcaf..cd3d4eb4]
+[lcm:truncated]
+[summary]
+[lcm:truncated]
+[user]
+Move the checkout to the new payment service.
+
+[assistant]
+[tool:read] {"path":"src/checkout/pay.ts"}
+
+[summary]
+[lcm:truncated]
+[toolResult]
+// src/checkout/pay.ts
+export function loadPrice(price: Price, shop: Shop): Result {…
+// #endregion

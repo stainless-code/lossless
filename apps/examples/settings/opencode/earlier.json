@@ -1,0 +1,8 @@
+{
+  "plugins": [
+    {
+      "package": "opencode-lossless",
+      "options": { "swapAtRatio": 0.5, "recutAtRatio": 0.7 }
+    }
+  ]
+}

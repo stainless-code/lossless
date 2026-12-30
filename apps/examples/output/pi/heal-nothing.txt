@@ -1,0 +1,3 @@
+// #region code
+LCM heal dry-run: no truncated summaries or stale ancestors; nothing to repair.
+// #endregion

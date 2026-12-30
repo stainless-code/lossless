@@ -3,8 +3,65 @@ title: What it costs
 seo:
   title: "Lossless: extra tokens, model calls and disk space"
 description: Lossless is free, but the summaries are model calls. What one run cost next to Pi alone, and how you measure your own session.
+search:
+  boost: 2
+  keywords: ["price", "cost", "tokens", "cache", "prompt caching", "summarizer", "free", "disk space"]
+related:
+  - /settings/summary-model
+  - /guides/look-inside
+  - /settings/when-to-replace
+  - /concepts/what-is-kept
 ---
 
-{/* stub */}
+Lossless is free, with an MIT licence. But it asks a model to write summaries, and you pay for that model.
 
-This page isn't written yet.
+## One session, twice
+
+The same session of 30 steps ran in Pi 1.12.0, once alone and once with `pi-lossless` 0.1.7. Each step reads four files and ends with an answer. The context holds 128,000 tokens, and all settings are the ones that you get.
+
+| 150 requests | Pi alone | Lossless |
+| --- | ---: | ---: |
+| Tokens sent, all requests | 9,000,000 | 8,500,000 |
+| Of these, fresh ones | 290,000 | 320,000 |
+| Largest request | 110,000 | 110,000 |
+| Requests for summaries | 4 | 58 |
+| Tokens read for summaries | 55,000 | 250,000 |
+
+**Sent** is all the text of all requests together. Most of it is the same as in the request before, and many providers charge less for that, because they have it in a cache. **Fresh** is the rest, which they can't have there.
+
+So Lossless sent a little less, and asked for summaries far more often: it writes many small ones where Pi writes a few large ones. If text from the cache costs a tenth, the input of this session cost about 14% **more** with Lossless.
+
+Read that with care:
+
+- It is one session, made up, and tokens are counted as four characters each.
+- A stand-in took the place of a paid model, with short answers.
+- How often the agent looks something up isn't in it, because nobody asked.
+
+What you get for it isn't a smaller bill. It is that nothing you wrote is out of reach.
+
+## Which requests there are
+
+| Request | When | Whose model |
+| --- | --- | --- |
+| A summary of messages | From 70% on, one for about 3,000 tokens of messages | [The one you set](/settings/summary-model), or that of your session |
+| A summary of summaries | When there are too many of them | The same |
+| Reading for an answer | When the agent asks a second reader, up to 6 requests in Pi | That of your session |
+| A command in OpenCode | Each time you type one | That of your session |
+
+Searching with `lcm_grep` and looking at a summary with `lcm_describe` need no extra model. Only their answers go into the context.
+
+## Make it cheaper
+
+- Let [a small model write the summaries](/settings/summary-model).
+- Name the tools whose output [no summary has to read](/guides/large-files), such as long listings.
+- Turn the summaries off, and [keep only the search](/settings/search-only).
+
+There are limits, too: one request for a summary reads at most 60,000 tokens, and all requests of one pass together 250,000. What is left then is cut by a rule instead of a model. [All limits](/reference/limits) has every number.
+
+## Measure your own
+
+In Pi, `/lcm report` says how many requests the summaries needed, and what they cost. In OpenCode, `/lossless-report` counts the summaries. [See what it does](/guides/look-inside) explains both.
+
+## Disk space
+
+Lossless keeps a copy of your session, with an index for the search. In the session of this page, 40 messages with about 100,000 tokens took 592 KB. When you don't need a session any more, [clean up](/guides/clean-up).

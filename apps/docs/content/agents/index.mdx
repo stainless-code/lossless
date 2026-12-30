@@ -1,8 +1,36 @@
 ---
 title: Lossless in your agent
 description: Lossless works in Pi, in OpenCode v2, and in an agent that you build yourself. What each one gets, and what is different between them.
+search:
+  keywords: ["pi", "opencode", "difference", "which agent", "support", "plugin", "extension"]
+related:
+  - /agents/pi
+  - /agents/opencode
+  - /engine/first-loop
+  - /concepts/what-is-kept
 ---
 
-{/* stub */}
+The idea is the same everywhere: every message is kept, the old part becomes summaries, and the model can look things up. What differs is how much an agent lets a plugin see.
 
-This page isn't written yet.
+| | [Pi](/agents/pi) | [OpenCode v2](/agents/opencode) |
+| --- | --- | --- |
+| Package | `pi-lossless` | `opencode-lossless` |
+| Install | `pi install npm:pi-lossless` | `opencode plugin add opencode-lossless` |
+| Run for these pages with | Pi 1.12.0 | OpenCode 2.7.0 |
+| What was said before the install | All of it, when you open the session | What is still in OpenCode's context |
+| Pictures and thinking | Kept beside the text | Only the name of a picture |
+| Large files | Described by a rule for the summaries | Read like any other text |
+| Commands | One, `/lcm`, with twelve parts | Eleven, `/lossless-status` and so on |
+| Answers of commands | Shown to you | Go through the model, one request each |
+| Settings | A file, or the panel of `/lcm settings` | Options of the plugin in `opencode.json` |
+| Searching earlier sessions | Of this project, or of all | Of all projects together |
+
+The tools of the model have the same names in both. [The tools of the model](/reference/tools) shows which agent has which.
+
+## Both at once
+
+They don't get in each other's way, and they don't share anything. A session in Pi can't be searched from OpenCode.
+
+## Another agent
+
+The part that does the work is a package of its own, `lossless-core`. It knows no agent. If you build one, start with [Lossless in your own agent](/engine/first-loop).

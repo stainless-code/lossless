@@ -1,0 +1,5 @@
+// #region code
+LCM gc dry-run: 1 removable DB(s):
+  327fbcafc916e187.db: 268 KB (session-gone)
+Run `/lcm gc --apply` to export-then-delete (backups are never touched).
+// #endregion

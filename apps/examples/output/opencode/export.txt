@@ -1,0 +1,3 @@
+// #region code
+LCM export: 10 messages + 0 summaries -> ~/tea-shop/tea-shop.jsonl (mode 0600).
+// #endregion
