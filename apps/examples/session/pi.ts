@@ -5,8 +5,11 @@
  */
 import { spawn } from "node:child_process";
 import {
+  existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
+  readFileSync,
   realpathSync,
   rmSync,
   writeFileSync,
@@ -15,7 +18,9 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { createInterface } from "node:readline";
 
+import { LcmStore } from "../../../packages/core/dist/index.mjs";
 import { startModel } from "./model.ts";
+import type { Progress } from "./model.ts";
 import { writeProject } from "./project.ts";
 
 const packages = resolve(import.meta.dirname, "../../../packages");
@@ -69,11 +74,41 @@ export function makeHome() {
 
 export type Home = ReturnType<typeof makeHome>;
 
+/** Lossless notes when it begins with summaries, each answer it reads, and the end. */
+function progressOf({ home }: Home): Progress {
+  const folder = join(home, ".pi/agent/lcm");
+  const log = join(folder, "metrics.jsonl");
+  const isLive = (name: string): boolean => {
+    const store = new LcmStore(join(folder, name), { queryOnly: true });
+    try {
+      return store.hasLiveRun();
+    } finally {
+      store.close();
+    }
+  };
+  return {
+    isSummarizing: () =>
+      existsSync(folder) &&
+      readdirSync(folder)
+        .filter((name) => name.endsWith(".db"))
+        .some(isLive),
+    read: () =>
+      existsSync(log)
+        ? readFileSync(log, "utf8").split('"kind":"summarizer-usage"').length -
+          1
+        : 0,
+  };
+}
+
 export async function startPi(
-  { home, project, folders }: Home,
+  place: Home,
   { lossless, tools = [] }: { lossless: boolean; tools?: string[] },
 ) {
-  const model = await startModel([...folders, PI_FOLDER]);
+  const { home, project, folders } = place;
+  const model = await startModel(
+    [...folders, PI_FOLDER],
+    lossless ? progressOf(place) : undefined,
+  );
   const child = spawn(
     process.execPath,
     [

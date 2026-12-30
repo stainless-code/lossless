@@ -429,7 +429,7 @@ const [session, alone, lossless, file] = await Promise.all([
   recordLargeFile(),
   program ? recordOpenCode(program) : undefined,
 ]);
-// Not all at once: when the computer is busy, summaries come back in another order.
+// Not all at once: each of these is a real agent, and the computer has other work.
 await Promise.all([
   recordInPi(output),
   recordSearches(output),

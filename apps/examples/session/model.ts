@@ -241,7 +241,23 @@ const withoutFolders = (text: string, folders: readonly string[]): string =>
     .toSorted((one, other) => other.length - one.length)
     .reduce((rest, folder) => rest.replaceAll(folder, "~"), text);
 
-export async function startModel(folders: readonly string[]) {
+const wait = async (ms: number): Promise<void> => {
+  await new Promise((next) => setTimeout(next, ms));
+  // What has arrived meanwhile is read first, also on a busy computer.
+  await new Promise((next) => setImmediate(next));
+};
+
+/** What Lossless has written down about its summaries. */
+export interface Progress {
+  isSummarizing: () => boolean;
+  /** How many answers it has read. */
+  read: () => number;
+}
+
+export async function startModel(
+  folders: readonly string[],
+  progress?: Progress,
+) {
   const requests: Request[] = [];
   /** While this is true, the model writes nothing when it is asked for a summary. */
   const mood = { failsAtSummaries: false };
@@ -249,28 +265,37 @@ export async function startModel(folders: readonly string[]) {
   let lastSummary = 0;
   const waiting: { place: number; answer: () => void }[] = [];
   let isAnswering = false;
+  let lastAsked = 0;
   /**
    * Lossless asks for several summaries at once, and they arrive in any order. They are
    * answered one after the other, in the order of the session, so each keeps its number.
    */
   const inLine = (place: number): Promise<void> =>
     new Promise((answer) => {
+      lastAsked = Date.now();
       waiting.push({ place, answer });
       if (!isAnswering) void answerAll();
     });
   const answerAll = async (): Promise<void> => {
     isAnswering = true;
     while (waiting.length > 0) {
-      await new Promise((next) => setTimeout(next, 20));
+      do await wait(20);
+      while (Date.now() - lastAsked < 20);
       waiting.sort((one, other) => one.place - other.place);
+      const before = progress?.read() ?? 0;
       waiting.shift()!.answer();
+      // A busy Pi would find two answers at once, and take them in any order.
+      for (let tries = 0; progress && tries < 100; tries++) {
+        if (progress.read() > before) break;
+        await wait(5);
+      }
     }
     isAnswering = false;
   };
   /** A real model takes seconds, and the summaries are written meanwhile. */
   const summariesAreDone = async (): Promise<void> => {
-    do await new Promise((next) => setTimeout(next, 80));
-    while (Date.now() - lastSummary < 80);
+    do await wait(80);
+    while (Date.now() - lastSummary < 80 || progress?.isSummarizing());
   };
   const server = createServer(async (request, response) => {
     const parts: Buffer[] = [];
