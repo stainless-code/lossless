@@ -25,9 +25,9 @@ A model is named by its provider and its own name, as your agent lists it. With 
 
 <View title="Pi">
 
-{/* example: settings/pi/summary-model.json */}
+{/* example: output/settings/pi/summary-model/lcm.json */}
 
-```json title="summary-model.json"
+```json title="lcm.json"
 {
   "summarizer": ["anthropic/claude-haiku-5-5", "openai/gpt-5-mini"]
 }
@@ -41,9 +41,9 @@ This goes into `~/.pi/agent/lcm.json`. The provider has to be set up in Pi. To s
 
 <View title="OpenCode">
 
-{/* example: settings/opencode/summary-model.json */}
+{/* example: output/settings/opencode/summary-model/opencode.json */}
 
-```json title="summary-model.json"
+```json title="opencode.json"
 {
   "plugins": [
     {
@@ -64,9 +64,10 @@ This goes into `opencode.json`. The provider has to be set up in OpenCode. If a 
 
 A model can be away, refuse, or stop in the middle. Then this happens, in this order:
 
-1. The next model on your list is asked. The one that failed goes to the end for the rest of this pass.
-2. The model of your session is asked, also when it isn't on your list.
-3. The text is cut by a rule, and marked. Nothing is lost by that: the messages are still there, and [the summary can be written again](/guides/repair-summaries).
+1. If it was only away for a moment, it is asked once more.
+2. The next model on your list is asked. The one that failed goes to the end for the rest of this pass.
+3. The model of your session is asked, also when it isn't on your list.
+4. The text is cut by a rule, and marked. Nothing is lost by that: the messages are still there, and [the summary can be written again](/guides/repair-summaries).
 
 `auto` means the model of your session. It never picks a cheap one for you.
 
@@ -76,9 +77,9 @@ Some tools print a lot that nobody has to read again. Name them, and no model ge
 
 <View title="Pi">
 
-{/* example: settings/pi/noisy-tools.json */}
+{/* example: output/settings/pi/noisy-tools/lcm.json */}
 
-```json title="noisy-tools.json"
+```json title="lcm.json"
 {
   "mechanicalTools": ["ls", "grep"]
 }
@@ -90,9 +91,9 @@ Some tools print a lot that nobody has to read again. Name them, and no model ge
 
 <View title="OpenCode">
 
-{/* example: settings/opencode/noisy-tools.json */}
+{/* example: output/settings/opencode/noisy-tools/opencode.json */}
 
-```json title="noisy-tools.json"
+```json title="opencode.json"
 {
   "plugins": [
     {

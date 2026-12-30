@@ -54,6 +54,8 @@ function summaryOf(text: string): string {
   if (names.length > 0) {
     return [...files.map(({ note }) => note), `Functions: ${names.join(", ")}.`].join("\n");
   }
+  const topics = new Set([...text.matchAll(/\bTopic (\d+)/giu)].map(([, topic]) => topic));
+  if (topics.size > 0) return `Decided on these topics: ${[...topics].join(", ")}.`;
   if (text.includes(largeFile.path)) return largeFile.answer;
   const notes = notesIn(text);
   if (notes.length > 0) return notes.join("\n");
@@ -77,6 +79,9 @@ function nextOf(messages: Message[]): Reply {
       ? { tool: "read", input: { path: stepPath(Number(step), results.length) } }
       : { text: `Step ${step} is done. ${"The files agree with each other. ".repeat(30)}` };
   }
+  const [, topic] = /^Topic (\d+)\b/u.exec(asked) ?? [];
+  if (topic)
+    return { text: `On topic ${topic}: ${"it depends on what the shop needs. ".repeat(170)}` };
   const lookedUp = questions.find(({ user }) => asked.includes(user));
   if (lookedUp) {
     return results.length === 0

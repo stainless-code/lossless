@@ -1,10 +1,129 @@
 ---
 title: Lossless in your own agent
 seo:
-  title: "Add memory to an AI agent in TypeScript"
-description: Store messages, write summaries, send less and read the original back. A whole program of about thirty lines that runs without a key.
+  title: Add memory to an AI agent in TypeScript
+sidebar:
+  label: The first program
+description: Store messages, write summaries, send less and read the original back. A whole program of about sixty lines that runs without a key.
+search:
+  boost: 2
+  keywords: ["lossless-core", "npm", "library", "sdk", "typescript", "agent memory", "LcmStore", "runCompaction", "bun", "node"]
+related:
+  - /engine/your-model
+  - /engine/when-to-replace
+  - /concepts/how-it-works
+  - /reference/api
 ---
 
-{/* stub */}
+`lossless-core` is the part of Lossless that does the work. It knows no agent and no provider, so you can build it into your own. You need Node 22.19 or later, or Bun.
 
-This page isn't written yet.
+```sh
+npm install lossless-core
+```
+
+This program keeps a session of 60 messages, has summaries written, and finds a message again that isn't sent any more. The model is a stand-in, so it runs as it is:
+
+{/* example: engine/first-loop.ts */}
+
+```ts title="first-loop.ts"
+import {
+  buildSynthetic,
+  estimateTokens,
+  grepView,
+  ingestEntries,
+  LcmStore,
+  makeLlm,
+  redactSecrets,
+  renderableFrontier,
+  runCompaction,
+} from "lossless-core";
+import type { IngestibleEntry, ModelHost } from "lossless-core";
+
+// A stand-in for your model: it needs no key, and its summaries say very little.
+const model = { key: "stand-in/small", reasoning: false, model: "small" };
+const host: ModelHost<string> = {
+  notices: { kind: "none" },
+  session: () => model,
+  find: () => undefined,
+  complete: async (_, { prompt }) => ({
+    outcome: "answer",
+    text: `A summary of ${prompt.length} characters.`,
+    stop: "stop",
+    usage: undefined,
+  }),
+};
+
+// A session of 60 messages. Message 7 says something that matters later.
+const messages: IngestibleEntry[] = Array.from({ length: 60 }, (_, n) => ({
+  entryId: `m${n}`,
+  role: n % 2 ? "assistant" : "user",
+  text: n === 7 ? "Staging runs on port 48213." : `Message ${n}. ${"More words. ".repeat(120)}`,
+  timestamp: n,
+}));
+
+// 1. Keep every message.
+const store = new LcmStore("session.db");
+ingestEntries(store, messages);
+
+// 2. Write summaries of the old ones.
+const old = messages.slice(0, 50);
+const span = { firstEntryId: "m0", lastEntryId: "m49" };
+const llm = makeLlm(host, {}, { session: "s1", span, sink: () => {} });
+const { token } = store.openRun();
+await runCompaction(store.forRun(token), { span: old }, llm!, { redact: redactSecrets });
+store.commitRun(token);
+
+// 3. Send the summaries and the last ten messages.
+const summaries = store.frontier(span.firstEntryId, span.lastEntryId);
+const { applied } = renderableFrontier(summaries, 1500, redactSecrets);
+const send = [buildSynthetic(applied).content, ...messages.slice(50).map(({ text }) => text)];
+
+// 4. Find the original again.
+const hit = grepView(store, redactSecrets, { query: "staging port" });
+
+const count = (texts: string[]): number =>
+  texts.reduce((sum, text) => sum + estimateTokens(text), 0);
+console.log(`${count(messages.map(({ text }) => text))} tokens became ${count(send)}`);
+console.log(hit.text);
+store.close();
+```
+
+{/* end */}
+
+Run it with `node first-loop.ts` or `bun first-loop.ts`:
+
+{/* example: output/engine/first-loop.txt */}
+
+```txt
+21424 tokens became 3804
+Found 1 match(es):
+[m7] (assistant) #1 Staging runs on port 48213.
+```
+
+{/* end */}
+
+Less than a fifth of the text is sent, and the model can still get to message 7, word for word.
+
+## What each step does
+
+1. **`ingestEntries`** keeps the messages in a SQLite file. You can hand it the whole session each time: what it has already is skipped.
+2. **`runCompaction`** cuts the old messages into parts, and asks your model for a summary of each. They count from `commitRun` on. If your program stops before that, the unfinished ones are thrown away.
+3. **`frontier`** gives the summaries that stand for these messages, and `buildSynthetic` makes one message of them. It tells the model that the originals can be looked up.
+4. **`grepView`** searches. `#1` in its answer is the summary that stands for this message.
+
+`redactSecrets` masks known keys on the way to a model. The store keeps every message as it was.
+
+## What is yours
+
+| Yours | From Lossless |
+| --- | --- |
+| Your loop, and the requests to your provider | Keeping and searching every message |
+| A number for each message that never changes | Summaries, and which messages they stand for |
+| One function that asks a model for a summary | [When to replace what](/engine/when-to-replace) |
+| Running the tools when your model calls them | [What the tools answer](/engine/tools) |
+
+The number is the one thing to be careful about. `entryId` has to be the same for the same message, also after a restart.
+
+## Next
+
+[Connect your model](/engine/your-model), so that the summaries say something. Versions before 1.0 can change functions, so write the exact version into your `package.json`.

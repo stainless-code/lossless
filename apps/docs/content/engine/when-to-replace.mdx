@@ -1,10 +1,224 @@
 ---
 title: Decide what to send
 seo:
-  title: "Keep a stable prompt prefix while the session grows"
+  title: Keep a stable prompt prefix while the session grows
 description: The engine tells you before each request whether to send everything, the summaries, or to start a new pass. With a loop you can copy.
+search:
+  keywords: ["applyContextPolicy", "prompt caching", "prefix", "cache", "context window", "kick", "swap", "reapply", "commitState", "background"]
+related:
+  - /engine/tools
+  - /settings/when-to-replace
+  - /concepts/counting
+  - /engine/your-model
 ---
 
-{/* stub */}
+In [the first program](/engine/first-loop), somebody decided that the first 50 messages are old. In a real session, that has to happen by itself, and the beginning of your request should stay the same for as long as possible. Providers charge less for a beginning that they have seen before.
 
-This page isn't written yet.
+`applyContextPolicy` decides that. You ask it before each request.
+
+## A memory you can copy
+
+{/* example: engine/memory.ts */}
+
+```ts title="memory.ts"
+import {
+  applyContextPolicy,
+  buildSynthetic,
+  contextChars,
+  cutIndexFor,
+  cutMayReplace,
+  effectiveThresholds,
+  ingestEntries,
+  makeLlm,
+  nextAction,
+  projectionChars,
+  redactSecrets,
+  runCompaction,
+  shouldKickBoundary,
+  tokensFromChars,
+} from "lossless-core";
+import type {
+  AlignedEntry,
+  AssemblyMsg,
+  CommitState,
+  FailedBoundary,
+  IngestibleEntry,
+  LcmStore,
+  ModelHost,
+} from "lossless-core";
+
+export interface MemoryOptions {
+  store: LcmStore;
+  host: ModelHost<string>;
+  /** How many tokens your model can read at once. */
+  contextWindow: number;
+  /** How many tokens at the end stay as they are. */
+  keepRecentTokens: number;
+}
+
+export function createMemory({ store, host, contextWindow, keepRecentTokens }: MemoryOptions) {
+  // What was replaced last time. Keep it as long as the session runs.
+  let commitState: CommitState | null = null;
+  let pinned = { pinnedModelKey: "", pinnedWindow: 0, clampNotified: false };
+  let pass: Promise<void> | undefined;
+  const failures = new Map<string, FailedBoundary>();
+
+  /** Writes summaries in the background. The next request can have them. */
+  async function summarize(aged: readonly AlignedEntry[], entries: readonly IngestibleEntry[]) {
+    const old = entries.slice(0, aged.length);
+    const span = { firstEntryId: old[0]!.entryId, lastEntryId: old.at(-1)!.entryId };
+    const llm = makeLlm(host, {}, { session: "s1", span, sink: () => {} });
+    if (!llm) throw new Error("There is no model for summaries");
+    const { token } = store.openRun();
+    try {
+      await runCompaction(store.forRun(token), { span: old }, llm, { redact: redactSecrets });
+      store.commitRun(token);
+    } finally {
+      store.abandonRun(token); // Does nothing after a commit.
+    }
+  }
+
+  /** Call this before each request, with the whole session. Send what comes back. */
+  function prepare(entries: readonly IngestibleEntry[]) {
+    ingestEntries(store, [...entries]);
+    const all: AssemblyMsg[] = entries.map(({ role, text: content }) => ({ role, content }));
+    const chars = (commitState && projectionChars(commitState, all)) ?? contextChars(all);
+    const tokens = tokensFromChars(chars);
+    const modelKey = host.session()?.key ?? "";
+
+    const result = applyContextPolicy(
+      {
+        rawMessages: all,
+        getCtxEntries: () => entries,
+        occupancy: tokens / contextWindow,
+        tokens,
+        contextWindow,
+        modelKey,
+        thresholds: {}, // 70% and 85%, or for example { smartZone: 110_000 }
+        keepRecentTokens,
+        summaryTokens: 1500,
+        commitState,
+        ...pinned,
+      },
+      {
+        thresholds: effectiveThresholds,
+        nextAction,
+        cutIndexFor,
+        cutMayReplace,
+        frontier: (first, last) => store.frontier(first, last),
+        rowsOf: (ids) => store.rowsOf(ids),
+        buildSynthetic,
+        redact: redactSecrets,
+      },
+    );
+    ({ commitState } = result);
+    const { pinnedModelKey, pinnedWindow, clampNotified } = result;
+    pinned = { pinnedModelKey, pinnedWindow, clampNotified };
+
+    if (result.outcome === "kick" && !pass) {
+      const { aged, waitingFrom } = result;
+      const failed = failures.get(waitingFrom);
+      if (shouldKickBoundary(failed, Date.now())) {
+        pass = summarize(aged, entries)
+          .catch(() => {
+            failures.set(waitingFrom, {
+              attempts: (failed?.attempts ?? 0) + 1,
+              lastAt: Date.now(),
+            });
+          })
+          .finally(() => (pass = undefined));
+      }
+    }
+    const send = ("messages" in result && result.messages) || all;
+    return { outcome: result.outcome, send, tokens: tokensFromChars(contextChars(send)) };
+  }
+
+  return { prepare, idle: () => pass ?? Promise.resolve() };
+}
+```
+
+{/* end */}
+
+Your loop then has one more line, `memory.prepare(session)`. This one runs without a key: `stand-in.ts` has the model and the messages from the first program.
+
+{/* example: engine/turns.ts */}
+
+```ts title="turns.ts"
+import { LcmStore } from "lossless-core";
+import type { IngestibleEntry } from "lossless-core";
+
+import { createMemory } from "./memory.ts";
+import { messageAt, standIn } from "./stand-in.ts";
+
+const store = new LcmStore(":memory:");
+const memory = createMemory({
+  store,
+  host: standIn,
+  contextWindow: 16_000,
+  keepRecentTokens: 3000,
+});
+
+const session: IngestibleEntry[] = [];
+let last = "";
+console.log("messages  outcome  sent  tokens");
+for (let n = 0; n < 80; n += 2) {
+  session.push(messageAt(n));
+  const { outcome, send, tokens } = memory.prepare(session);
+  // Your request goes here, with `send`. Its answer is the next message.
+  session.push(messageAt(n + 1));
+  await memory.idle(); // Only for this example: a real loop doesn't wait.
+
+  if (outcome === last) continue;
+  last = outcome;
+  const cells = [String(n + 1).padEnd(8), outcome.padEnd(7), String(send.length).padEnd(4)];
+  console.log([...cells, tokens.toLocaleString("en-US").padStart(6)].join("  "));
+}
+store.close();
+```
+
+{/* end */}
+
+{/* example: output/engine/turns.txt */}
+
+```txt
+messages  outcome  sent  tokens
+1         quiet    1        370
+33        kick     33    11,872
+35        swap     12     4,196
+37        reapply  14     4,937
+61        kick     38    13,832
+63        swap     12     4,269
+65        reapply  14     5,011
+```
+
+{/* end */}
+
+The context is small here, 16,000 tokens, so that something happens. The list has a line for each time that the decision was another one.
+
+## What it can decide
+
+| `outcome` | What it means | What you send |
+| --- | --- | --- |
+| `quiet` | There is room | Everything |
+| `kick` | It is time, but summaries are missing | What you sent before, and you start a pass |
+| `swap` | The summaries are ready | Them, and the rest |
+| `reapply` | Nothing has changed | The same beginning as last time |
+| `bail` | It can't replace anything right now, and `reason` says why | What is in `messages`, or everything |
+
+Look at the lines in the output: at message 33 it is time, the summaries are written in the background, and at 35 they are there. The beginning then stays the same until 61.
+
+## What you have to keep
+
+`commitState`, `pinnedModelKey`, `pinnedWindow` and `clampNotified` come back with each answer, and go into the next call. Without them, the beginning would be another one each time.
+
+If your program starts again, begin with `null`. The summaries are in the store, so the next `swap` comes without asking a model.
+
+## Three things that go wrong easily
+
+- **One pass at a time.** `kick` comes with each request until the summaries are there. The example keeps the running pass in `pass`, and starts no second one.
+- **Don't wait for it.** Send your request while the summaries are written. There is room for that: 70% isn't 100%.
+- **Stop after failures.** `shouldKickBoundary` allows three tries, and then one after ten minutes. Without it, a broken model is asked again before each request.
+
+## Count what you send
+
+`occupancy` is how full the context is. Once something has been replaced, count what you really send, and not the whole session. `projectionChars` does that. If your provider tells you how many tokens the last request had, that is better than an estimate.

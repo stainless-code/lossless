@@ -1,10 +1,153 @@
 ---
 title: Give the model its tools
 seo:
-  title: "Let your agent search its own history"
+  title: Let your agent search its own history
+sidebar:
+  label: Tools for the model
 description: Search, inspect and read as tools for your own agent, for this session and for earlier ones, with keys masked on the way out.
+search:
+  keywords: ["grepAnswer", "describeAnswer", "expandAnswer", "tool calling", "function calling", "SidecarStores", "lcm_grep", "lcm_expand", "earlier sessions"]
+related:
+  - /engine/your-model
+  - /engine/test
+  - /reference/tools
+  - /guides/secrets
 ---
 
-{/* stub */}
+A summary leaves things out. So the model needs a way back to the exact words, and that is what these tools are for. Lossless has the answers ready. You only tell your provider about them, and run them.
 
-This page isn't written yet.
+{/* example: engine/tools.ts */}
+
+```ts title="tools.ts"
+import {
+  describeAnswer,
+  expandAnswer,
+  grepAnswer,
+  grepView,
+  LcmStore,
+  redactSecrets,
+  SidecarStores,
+} from "lossless-core";
+import type { RecallToolDeps } from "lossless-core";
+
+/** One file for each session, in a folder that only you can read. */
+export const sessions = new SidecarStores({ dir: "sessions" });
+
+const deps: RecallToolDeps = {
+  storeFor: (session) => (session ? sessions.peek(session) : undefined),
+  redact: redactSecrets,
+  // With `scope: "sessions"`: the 20 newest files, without this session's own.
+  searchPast: (session, query, _, limit) => {
+    const found: string[] = [];
+    const past = sessions.list(session).slice(0, 20);
+    for (const { id, path } of past) {
+      const store = new LcmStore(path, { queryOnly: true });
+      const hits = grepView(store, redactSecrets, { query, limit: Number(limit ?? 5) });
+      if (hits.ok && hits.details.hits) found.push(`Session ${id}: ${hits.text}`);
+      store.close();
+    }
+    const text = found.join("\n") || "Nothing in earlier sessions.";
+    return { text, hits: found.length, scanned: past.length, skipped: 0 };
+  },
+};
+
+const text = { type: "string" } as const;
+const number = { type: "integer" } as const;
+
+/** Give these to your model, and `run` when it calls one. */
+export const tools = [
+  {
+    name: "lcm_grep",
+    description: "Search the session. Two or three words that were really used find the most.",
+    parameters: {
+      type: "object",
+      properties: { query: text, scope: { enum: ["session", "sessions"] }, limit: number },
+      required: ["query"],
+    },
+    run: (session: string, input: unknown) => grepAnswer(deps, session, input),
+  },
+  {
+    name: "lcm_describe",
+    description: "What a summary says, and which messages it is made of. id is the N in #N.",
+    parameters: { type: "object", properties: { id: number }, required: ["id"] },
+    run: (session: string, input: unknown) => describeAnswer(deps, session, input),
+  },
+  {
+    name: "lcm_expand",
+    description: "Read the original: the messages of a summary (id), or one message (entry_id).",
+    parameters: {
+      type: "object",
+      properties: { id: number, entry_id: text, char_offset: number },
+    },
+    run: (session: string, input: unknown) => expandAnswer(deps, session, input),
+  },
+];
+```
+
+{/* end */}
+
+Keep the names. The message with the summaries tells the model to use `lcm_grep`.
+
+It also names `lcm_expand_query`. That is a second reader with a model of its own. [Connect your model](/engine/your-model#a-second-reader) shows it. If you leave it out, say in your instructions that `lcm_expand` is there instead.
+
+## What the model gets
+
+Two sessions, on Monday and on Tuesday:
+
+{/* example: engine/ask.ts */}
+
+```ts
+const call = (name: string, session: string, input: object): void => {
+  const answer = tools.find((tool) => tool.name === name)!.run(session, input);
+  console.log(`${name} ${JSON.stringify(input)}\n${answer.slice(0, 260)}\n`);
+};
+
+call("lcm_grep", "monday", { query: "staging port" });
+call("lcm_describe", "monday", { id: 1 });
+call("lcm_expand", "monday", { entry_id: "m7" });
+
+// The next day, in another session.
+sessions.for("tuesday");
+call("lcm_grep", "tuesday", { query: "staging port", scope: "sessions" });
+```
+
+{/* end */}
+
+{/* example: output/engine/ask.txt */}
+
+```txt
+lcm_grep {"query":"staging port"}
+Found 1 match(es):
+[m7] (assistant) #1 Staging runs on port 48213.
+
+lcm_describe {"id":1}
+Summary #1 (leaf, depth 0, 8 tokens)
+Quality: clean
+Span: m0 .. m8
+Costs: source 2911 tokens across 9 messages; subtree 8 tokens
+
+A summary of 12245 characters.
+
+lcm_expand {"entry_id":"m7"}
+[m7] (assistant) chars 0..27 of 27
+
+Staging runs on port 48213.
+
+lcm_grep {"query":"staging port","scope":"sessions"}
+Session monday: Found 1 match(es):
+[m7] (assistant) #1 Staging runs on port 48213.
+```
+
+{/* end */}
+
+From a search to the original takes two calls: `lcm_grep` finds the message, and `lcm_expand` reads it. A search shows the first 400 characters of a message, and says how many more there are.
+
+## Wrong input
+
+The answers are always text, also when the model called a tool in a wrong way. Then the text says what was wrong, for example `lcm_grep needs a query string.` Hand it to the model as it is, and it does better next time.
+
+## Files for each session
+
+`SidecarStores` has a file for each session in one folder. `for` opens it and makes it if it isn't there. `peek` only gives back one that is open. The folder can be read by you only, except on Windows, where the rights of the folder around it count.
+
+Earlier sessions are opened with `queryOnly`, so a search never changes them.

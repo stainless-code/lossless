@@ -1,10 +1,168 @@
 ---
 title: Connect your model
 seo:
-  title: "Use any model for summaries and reading"
+  title: Use any model for summaries and reading
+sidebar:
+  label: Your model
 description: Three functions connect the engine to your model. What each must return, what counts as failed, and why a cut answer is never stored.
+search:
+  keywords: ["ModelHost", "Reader", "openai", "chat completions", "provider", "makeLlm", "fallback", "capped", "runRetrieval"]
+related:
+  - /engine/first-loop
+  - /engine/when-to-replace
+  - /settings/summary-model
+  - /reference/api
 ---
 
-{/* stub */}
+Lossless never talks to a provider itself. You give it an object with three functions, a `ModelHost`, and it asks for summaries through that.
 
-This page isn't written yet.
+| Function | Gives back |
+| --- | --- |
+| `session()` | The model of your session, which is asked when no other is named |
+| `find({ provider, id })` | A model with this name, or `undefined` if you don't have it |
+| `complete(model, { prompt, maxTokens })` | An answer, or that it failed, and why |
+
+`notices` says how to tell somebody that a model is missing. With `{ kind: "none" }`, nobody is told.
+
+## For a provider that speaks like OpenAI
+
+Many providers and local programs do. This file has no dependencies:
+
+{/* example: engine/openai.ts */}
+
+```ts title="openai.ts"
+import type { ModelAnswer, ModelHost, Reader, ReaderReply } from "lossless-core";
+
+interface Provider {
+  url: string;
+  key: string;
+  model: string;
+}
+interface Choice {
+  finish_reason: string;
+  message: {
+    content?: string | null;
+    tool_calls?: { id: string; function: { name: string; arguments: string } }[];
+  };
+}
+
+async function chat({ url, key, model }: Provider, body: object): Promise<Choice> {
+  const response = await fetch(`${url}/chat/completions`, {
+    method: "POST",
+    headers: { "content-type": "application/json", authorization: `Bearer ${key}` },
+    body: JSON.stringify({ model, ...body }),
+    signal: AbortSignal.timeout(120_000),
+  });
+  if (!response.ok) throw new Error(`${response.status} ${await response.text()}`);
+  const { choices } = (await response.json()) as { choices: Choice[] };
+  if (!choices[0]) throw new Error("The provider sent no answer");
+  return choices[0];
+}
+
+/** Writes the summaries. */
+export function openaiHost(provider: Provider): ModelHost<string> {
+  const refTo = (model: string) => ({ key: `openai/${model}`, reasoning: false, model });
+  return {
+    notices: { kind: "none" },
+    session: () => refTo(provider.model),
+    find: ({ provider: name, id }) => (name === "openai" ? refTo(id) : undefined),
+    complete: async ({ model }, { prompt, maxTokens }): Promise<ModelAnswer> => {
+      try {
+        const { finish_reason: stop, message } = await chat(
+          { ...provider, model },
+          { messages: [{ role: "user", content: prompt }], max_completion_tokens: maxTokens },
+        );
+        if (stop === "length") {
+          return { outcome: "failed", reason: "cut off", capped: true, stop, usage: undefined };
+        }
+        return { outcome: "answer", text: message.content ?? "", stop, usage: undefined };
+      } catch (error) {
+        const reason = String(error);
+        return { outcome: "failed", reason, capped: false, stop: "error", usage: undefined };
+      }
+    },
+  };
+}
+
+/** Reads old messages and answers a question about them. */
+export function openaiReader(provider: Provider): Reader {
+  return {
+    begin: ({ systemPrompt, brief, tools }) => {
+      const messages: object[] = [
+        { role: "system", content: systemPrompt },
+        { role: "user", content: brief },
+      ];
+      return {
+        next: async (results): Promise<ReaderReply> => {
+          for (const { call, text } of results) {
+            messages.push({ role: "tool", tool_call_id: call.id, content: text });
+          }
+          const { message } = await chat(provider, {
+            messages,
+            tools: tools.map((tool) => ({ type: "function", function: tool })),
+          });
+          messages.push({ role: "assistant", ...message });
+          const text = message.content ?? "";
+          if (!message.tool_calls?.length) return { outcome: "answered", text, usage: undefined };
+          const calls = message.tool_calls.map((call) => ({
+            id: call.id,
+            name: call.function.name,
+            arguments: JSON.parse(call.function.arguments) as Record<string, unknown>,
+          }));
+          return { outcome: "reads", calls, text, usage: undefined };
+        },
+      };
+    },
+  };
+}
+```
+
+{/* end */}
+
+It was tested against a server on the same computer that answers like one, and not against a paid provider.
+
+## An answer that was cut off
+
+If the model stops because it has reached `maxTokens`, return `failed` with `capped: true`, and not the text that you have. Half a summary looks like a whole one, and nobody would notice that something is missing.
+
+Lossless then asks for a shorter one. If that doesn't work either, it cuts the text by a rule and marks it, so that [it can be written again](/guides/repair-summaries).
+
+## More than one model
+
+Give `makeLlm` a list, and the next one is asked when one fails:
+
+```ts
+const llm = makeLlm(host, { summarizer: ["openai/gpt-5-mini", "auto"] }, { session: "s1", span });
+```
+
+The part before the slash goes to `find` as `provider`, and the rest as `id`. `auto` is what `session()` gives back. A model that is only away for a moment is asked twice. After three failures in a row, no model is asked for the rest of this pass.
+
+`makeLlm` gives back `null` when there is no model at all.
+
+## A second reader
+
+With a `Reader`, a model of its own goes through the old messages and answers a question. In the file above, that is `openaiReader`. It gets tools for searching and reading, calls them, and `runRetrieval` runs them:
+
+{/* example: engine/check.ts */}
+
+```ts
+const answer = await runRetrieval(
+  store,
+  {
+    query: "staging port",
+    prompt: "Which port does staging have?",
+    budgetTokens: 10_000,
+    maxSteps: 6,
+    redact: redactSecrets,
+  },
+  openaiReader(provider),
+);
+```
+
+{/* end */}
+
+`kind` says how it went: `answered`, `stopped` when it ran out of steps or tokens, `refused` when you asked for a message that doesn't exist, or `failed`.
+
+## What it cost
+
+If your provider tells how many tokens a request used, return them as `usage`. Lossless counts them against the limits of [one pass](/reference/limits), and writes them into its log. With `undefined`, only its own estimate protects you, and only for a single request.
