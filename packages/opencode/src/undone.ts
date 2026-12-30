@@ -11,29 +11,69 @@ import type { HostSays, LcmStore } from "lossless-core";
 
 import type { SessionMessageInfo } from "./host.ts";
 
-/** Mark the rows from the first undone message on. `staged` holds the rows that were
- * there when the undo was asked for, since later ones belong to what came after it.
- * Without it, the prompts at the end are left alone: nobody answered them yet. */
+/** What was there when somebody asked for an undo. */
+export interface StagedUndo {
+  /** The rows of the store. Later ones belong to what came after the undo. */
+  readonly rows: ReadonlySet<string>;
+  /** The messages that the undo covers, by their place in the history of that moment,
+   * which still lists them. Undefined when the history does not have the first one. */
+  readonly messages?: ReadonlySet<string> | undefined;
+  /** That history went back to the beginning, so a prompt it lacks waited in the queue. */
+  readonly isComplete?: boolean;
+}
+
+export function stagedUndo(
+  store: LcmStore,
+  history: readonly SessionMessageInfo[],
+  from: unknown,
+): StagedUndo {
+  const at = history.findIndex((message) => message.id === from);
+  return {
+    rows: new Set(store.entryMarks().map((row) => row.entryId)),
+    messages: at === -1 ? undefined : new Set(history.slice(at).map((message) => message.id)),
+    isComplete: answersSinceCompaction(history) === undefined,
+  };
+}
+
+/** Mark what an undo took back. The place of a row in the store does not tell it: a
+ * prompt gets its row when somebody sends it, also while another turn still runs, whose
+ * answers then stand behind it. So the messages that were listed when the undo was asked
+ * for count.
+ *
+ * When the plugin missed that, the rows from the first undone message on count. After a
+ * compaction only those behind an answer the history still lists, and prompts at the end
+ * are left alone, since nobody answered them yet. */
 export function markUndone(
   store: LcmStore,
   sessionID: string,
   history: readonly SessionMessageInfo[],
   from: string,
-  staged?: ReadonlySet<string>,
+  staged?: StagedUndo,
 ): number {
   const rows = rowsOf(store, sessionID, history);
+  const start = firstRowFrom(rows, from);
   const lastAnswer = rows.findLastIndex((row) => row.kind === "text" || row.kind === "tool");
-  const undone = rows
-    .slice(firstRowFrom(rows, from))
-    .filter(
-      (row, index, all) =>
-        row.message !== undefined &&
-        !row.listed &&
-        !row.removed &&
-        (staged === undefined
-          ? row.message === from || rows.length - all.length + index <= lastAnswer
-          : staged.has(row.entryId)),
+  const later = answersSinceCompaction(history);
+  const lastListed = rows.findLastIndex(
+    (row) => row.message !== undefined && later?.has(row.message),
+  );
+  const isUndone = (row: Row, index: number): boolean => {
+    if (row.message === from) return true;
+    if (staged?.messages !== undefined && row.message !== undefined) {
+      if (staged.messages.has(row.message)) return true;
+      const waited = row.kind === "prompt" && staged.isComplete === true;
+      return waited && index >= start && staged.rows.has(row.entryId);
+    }
+    if (index < start) return false;
+    if (staged !== undefined) return staged.rows.has(row.entryId);
+    return (
+      index <= lastAnswer && (later === undefined || (lastListed !== -1 && index > lastListed))
     );
+  };
+  const undone = rows.filter(
+    (row, index) =>
+      row.message !== undefined && !row.listed && !row.removed && isUndone(row, index),
+  );
   return store.setRemoved(
     undone.map((row) => row.entryId),
     Date.now(),
@@ -55,18 +95,24 @@ export function restoreListed(
 
 /** What the history proves about messages of this session that a file brings back.
  *
- * OpenCode takes messages out of a session only when an undo takes effect. So an answer
- * that is missing was undone, and the prompts in front of it too. That holds from the
- * first message the history names: what is older can be missing because of a
- * compaction. A prompt without an answer can still wait in the queue. */
+ * OpenCode takes messages out of a session only when an undo takes effect. So where the
+ * history is complete, an answer that it lacks was undone, and the prompts in front of
+ * it too. After a compaction it lacks what is older as well. Then only an answer counts
+ * that the file has behind one from after the compaction. The id of the compaction says
+ * nothing about its place: a client makes it, by its own clock, when it asks for one.
+ *
+ * A prompt without an answer can still wait in the queue. In doubt a message is unknown,
+ * since nobody would find out that a live one is hidden. */
 export function hostSaysOf(
   sessionID: string,
   history: readonly SessionMessageInfo[],
   entryIds: readonly string[],
 ): (entryId: string) => HostSays {
   const present = new Set(history.map((message) => message.id));
-  const first = history[0]?.id;
+  const later = answersSinceCompaction(history);
   const says = new Map<string, HostSays>();
+  /** The least id of an answer from after the compaction that the file had so far. */
+  let since: string | undefined;
   let prompts: string[] = [];
   for (const entryId of entryIds) {
     const { kind, message } = partsOf(sessionID, entryId);
@@ -74,14 +120,26 @@ export function hostSaysOf(
     if (present.has(message)) {
       says.set(entryId, "live");
       prompts = [];
-    } else if (first === undefined || message < first) continue;
-    else if (kind === "prompt") prompts.push(entryId);
+      if (later?.has(message) && (since === undefined || message < since)) since = message;
+    } else if (kind === "prompt") prompts.push(entryId);
     else {
-      for (const id of [...prompts, entryId]) says.set(id, "undone");
+      const isProven =
+        later === undefined ? history.length > 0 : since !== undefined && message > since;
+      if (isProven) for (const id of [...prompts, entryId]) says.set(id, "undone");
       prompts = [];
     }
   }
   return (entryId) => says.get(entryId) ?? "unknown";
+}
+
+/** The answers behind the last compaction, or undefined for a complete history. */
+function answersSinceCompaction(
+  history: readonly SessionMessageInfo[],
+): ReadonlySet<string> | undefined {
+  const at = history.findLastIndex((message) => message.type === "compaction");
+  if (at === -1) return undefined;
+  const answers = history.slice(at + 1).filter((message) => message.type === "assistant");
+  return new Set(answers.map((message) => message.id));
 }
 
 function partsOf(sessionID: string, entryId: string) {

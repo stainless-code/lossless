@@ -22,7 +22,7 @@ export interface ImportResult {
   messagesSkipped: number;
   summariesInserted: number;
   summariesSkipped: number;
-  /** Messages of the file that are marked as undone. */
+  /** Messages of the file that are marked as undone in the store now. */
   undone?: number;
   /** The file does not say which messages were undone, and neither does the host for
    * all of them. So some can look as if nobody had undone them. */
@@ -327,13 +327,16 @@ function markUndoneRows(
     if (says === "live") live.push(entryId);
     else if (says === "undone" || (typeof removedAt === "number" && isNew(entryId))) {
       const at = removedAt ?? Date.now();
-      undone.set(at, [...(undone.get(at) ?? []), entryId]);
+      const group = undone.get(at);
+      if (group === undefined) undone.set(at, [entryId]);
+      else group.push(entryId);
     } else if (removedAt === undefined && isNew(entryId)) isMissing = true;
   }
   store.setRemoved(live, null);
   for (const [at, entryIds] of undone) store.setRemoved(entryIds, at);
+  const marked = new Set(store.entryMarks().flatMap((row) => (row.removed ? [row.entryId] : [])));
   return {
-    undone: [...undone.values()].reduce((sum, ids) => sum + ids.length, 0),
+    undone: new Set(messages.map((m) => m.entryId).filter((id) => marked.has(id))).size,
     ...(isMissing ? { marksMissing: true } : {}),
   };
 }

@@ -45,7 +45,7 @@ import { DEFAULT_READER_TIMEOUT_MS, createReader } from "./reader.ts";
 import { Sidecars } from "./sidecars.ts";
 import { SUMMARIZER_HEAL_TOKENS, summarizerConfig } from "./summarizer.ts";
 import { registerExpandQueryTool, registerRecallTools } from "./tools.ts";
-import { markUndone, restoreListed } from "./undone.ts";
+import { markUndone, restoreListed, type StagedUndo, stagedUndo } from "./undone.ts";
 
 export const PLUGIN_ID = "opencode-lossless";
 
@@ -151,8 +151,8 @@ export async function setupOpencodeLossless(
     timeoutMs: options.readerTimeoutMs,
   });
   const restored = new Set<string>();
-  /** The rows of a session at the moment somebody asked for an undo in it. */
-  const stagedUndos = new Map<string, ReadonlySet<string>>();
+  /** What a session had at the moment somebody asked for an undo in it. */
+  const stagedUndos = new Map<string, Promise<StagedUndo | undefined>>();
   const followUndo = async (
     sessionID: string,
     change: (store: LcmStore, history: readonly SessionMessageInfo[]) => Record<string, number>,
@@ -168,20 +168,38 @@ export async function setupOpencodeLossless(
       return false;
     }
   };
-  const revertEvent = (sessionID: string, type: string, data: { readonly to?: unknown }): void => {
+  const lookAtStaged = async (
+    sessionID: string,
+    from: unknown,
+  ): Promise<StagedUndo | undefined> => {
+    // The rows of this moment, before anything else is awaited.
+    const { rows } = stagedUndo(sidecarOf(sessionID), [], from);
+    try {
+      const history = await ctx.session.context({ sessionID });
+      return { ...stagedUndo(sidecarOf(sessionID), history, from), rows };
+    } catch {
+      return { rows };
+    }
+  };
+  const revertEvent = (
+    sessionID: string,
+    type: string,
+    data: { readonly to?: unknown; readonly revert?: { readonly messageID?: unknown } },
+  ): void => {
     // After a restart nothing has opened the sidecar yet. A session without one gets none.
     if (!existsSync(sidecars.pathFor(sessionID))) return;
     const staged = stagedUndos.get(sessionID);
     stagedUndos.delete(sessionID);
     if (type === "session.revert.staged") {
-      const rows = sidecarOf(sessionID).entryMarks();
-      stagedUndos.set(sessionID, new Set(rows.map((row) => row.entryId)));
+      stagedUndos.set(sessionID, lookAtStaged(sessionID, data.revert?.messageID));
     } else if (type === "session.revert.committed" && typeof data.to === "string") {
       const from = data.to;
-      void followUndo(sessionID, (store, history) => {
-        restored.delete(sessionID);
-        return { removed: markUndone(store, sessionID, history, from, staged) };
-      });
+      void Promise.resolve(staged).then((then) =>
+        followUndo(sessionID, (store, history) => {
+          restored.delete(sessionID);
+          return { removed: markUndone(store, sessionID, history, from, then) };
+        }),
+      );
     }
   };
   /** Once for each prompt, before its first request. */
@@ -482,7 +500,11 @@ export async function setupOpencodeLossless(
       }
       const data =
         typeof event.data === "object" && event.data !== null
-          ? (event.data as { readonly sessionID?: unknown; readonly to?: unknown })
+          ? (event.data as {
+              readonly sessionID?: unknown;
+              readonly to?: unknown;
+              readonly revert?: { readonly messageID?: unknown };
+            })
           : undefined;
       sessionId = typeof data?.sessionID === "string" ? data.sessionID : undefined;
       if (sessionId === undefined) return;
