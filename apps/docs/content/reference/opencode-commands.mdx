@@ -13,7 +13,7 @@ related:
   - /reference/tools
 ---
 
-OpenCode gives a plugin no way to show you a text. So the answer goes to the model as a message, and the model tells it to you. **Each command costs one request**, and its answer stays in the session.
+OpenCode gives a plugin no way to show you a text. So the answer goes to the model as a message, and the model tells it to you. **Each command costs one request**, and its answer stays in the session. Where an output begins a path with `~/`, the program prints the whole path.
 
 | Command | What it does | Writes |
 | --- | --- | --- |
@@ -30,6 +30,8 @@ OpenCode gives a plugin no way to show you a text. So the answer goes to the mod
 | [`/lossless-migrate`](#lossless-migrate) | Shows stores of an older version | Upgrades with `--apply` |
 
 `/lossless-pass` and `/lossless-heal --apply` ask a model for summaries as well. What changes or deletes something only shows it first, until you add `--apply`.
+
+A file name alone begins where the server of OpenCode was started, and for the one in the background that is your home folder. So give each command that reads or writes a file the whole path.
 
 ## /lossless-status
 
@@ -84,7 +86,7 @@ last decision: reapply at 0.488 occupancy (62506 tokens)
 
 | Flag | What it does |
 | --- | --- |
-| `--save <file>` | Writes it into a file that only you can read |
+| `--save <path>` | Writes it into a file that only you can read |
 | `--repair` | Puts small faults of the store right, such as an index that doesn't fit |
 
 It has no text of your session. Numbers of your sessions and names of your models are in it, so read it before you paste it.
@@ -117,7 +119,7 @@ An order is paid in one call, in src/checkout/pay.ts.
 
 | Flag | What it does |
 | --- | --- |
-| `--save <file>` | Writes it into a file that only you can read |
+| `--save <path>` | Writes it into a file that only you can read |
 | `--include-removed` | Also shows messages that are marked as removed |
 | Any words | Shows messages with these words as samples |
 
@@ -176,7 +178,7 @@ Without a name, the file is written beside the store. `mode 0600` means that onl
 
 ## /lossless-import
 
-`/lossless-import tea-shop.jsonl` reads in what `/lossless-export` wrote. Messages that are there already are skipped. [Take a session along](/guides/another-computer) says when to do it.
+With the whole path of a file behind it, it reads in what `/lossless-export` wrote. Messages that are there already are skipped. [Take a session along](/guides/another-computer) says when to do it.
 
 ## /lossless-gc
 

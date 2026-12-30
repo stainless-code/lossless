@@ -12,7 +12,7 @@ related:
   - /reference/files
 ---
 
-Lossless deletes nothing by itself. When its folder gets too large, there is a command that first shows what could go.
+Lossless deletes nothing by itself. When its folder gets too large, there is a command that first shows what could go. It takes a store only when its session isn't in its place any more, and nothing else explains that. Each store is written out as text before it is deleted. Where an output begins a path with `~/`, the program prints the whole path.
 
 <Frameworks />
 
@@ -32,7 +32,9 @@ Run `/lcm gc --apply` to export-then-delete (backups are never touched).
 
 {/* end */}
 
-For each one, it says why it can go: Pi's own file for this session doesn't exist any more. The other reason is a session that was never saved, after 30 days. Sessions that you still have are never on the list, however old they are.
+For each one, it says why it can go: Pi's own file for this session doesn't exist any more. The other reason is a session that was never saved, after 30 days. A store without its session file is on the list as soon as nobody has used it for 24 hours.
+
+**If you moved a session file to another folder, its store is on the list, too.** Lossless only knows the old place. So read the list before you delete.
 
 </View>
 

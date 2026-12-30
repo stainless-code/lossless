@@ -146,3 +146,77 @@ test("how many facts are found again", () => {
     recorded.toSorted(),
   );
 });
+
+test("which keys are masked", () => {
+  const [, list = ""] =
+    /you can count on it:\n\n([\s\S]*?)\n\nA name says/u.exec(
+      read("content/guides/secrets.mdx"),
+    ) ?? [];
+  // What the page calls a kind, where it has another word for it.
+  const words: Record<string, string> = {
+    "AWS access key": "AWS",
+    "Bearer token": "Bearer",
+    "Basic login": "Basic",
+    "JSON web token": "JSON web tokens",
+    "Password in an address": "password in an address",
+    "Variable in an .env file": "DATABASE_PASSWORD=",
+    // True as well, but the page promises only the simple form.
+    "YAML with a digit": "simple value",
+  };
+  for (const line of output("masked").split("\n")) {
+    const [, all = ""] = /^masked +(.+)$/u.exec(line) ?? [];
+    if (!all) continue;
+    for (const kind of words[all] ? [all] : all.split(", ")) {
+      const word = words[kind] ?? kind;
+      assert.ok(list.includes(word), `${line}: not on the page`);
+    }
+  }
+});
+
+test("a page with a short path in an output says that it is short", () => {
+  const folder = join(import.meta.dirname, "../content");
+  for (const file of readdirSync(folder, {
+    recursive: true,
+    encoding: "utf8",
+  })) {
+    if (!file.endsWith(".mdx")) continue;
+    const text = readFileSync(join(folder, file), "utf8");
+    const outputs = text.match(/```txt\n[\s\S]*?\n```/gu) ?? [];
+    if (!outputs.some((block) => /(?:^|[\s(])~\//mu.test(block))) continue;
+    assert.ok(text.includes("prints the whole path"), `${file} doesn't say it`);
+  }
+});
+
+test("the examples name tools and models that the programs have", () => {
+  const names = JSON.parse(read("../examples/output/names.json")) as Record<
+    "pi" | "opencode",
+    Names
+  >;
+  for (const agent of ["pi", "opencode"] as const) {
+    for (const model of usedModels()) {
+      assert.ok(names[agent].models.includes(model), `${agent}: no ${model}`);
+    }
+    const folder = `../examples/settings/${agent}`;
+    for (const file of readdirSync(join(import.meta.dirname, "..", folder))) {
+      const [, list = "[]"] =
+        /"mechanicalTools": (\[[^\]]*\])/u.exec(read(`${folder}/${file}`)) ??
+        [];
+      for (const tool of JSON.parse(list) as string[]) {
+        assert.ok(names[agent].tools.includes(tool), `${agent}: no ${tool}`);
+      }
+    }
+  }
+});
+
+test("a program that a page shows has all its files on that page", () => {
+  const folder = join(import.meta.dirname, "../content/engine");
+  for (const page of readdirSync(folder)) {
+    const text = readFileSync(join(folder, page), "utf8");
+    for (const [, file] of text.matchAll(/from "\.\/([\w-]+\.ts)"/gu)) {
+      assert.ok(
+        text.includes(`title="${file}"`),
+        `${page}: ${file} is missing`,
+      );
+    }
+  }
+});

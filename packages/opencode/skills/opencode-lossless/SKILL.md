@@ -40,7 +40,7 @@ sources:
 
 <!-- page: reference/opencode-commands#top -->
 
-OpenCode gives a plugin no way to show you a text. So the answer goes to the model as a message, and the model tells it to you. **Each command costs one request**, and its answer stays in the session.
+OpenCode gives a plugin no way to show you a text. So the answer goes to the model as a message, and the model tells it to you. **Each command costs one request**, and its answer stays in the session. Where an output begins a path with `~/`, the program prints the whole path.
 
 | Command              | What it does                                         | Writes                   |
 | -------------------- | ---------------------------------------------------- | ------------------------ |
@@ -57,6 +57,8 @@ OpenCode gives a plugin no way to show you a text. So the answer goes to the mod
 | `/lossless-migrate`  | Shows stores of an older version                     | Upgrades with `--apply`  |
 
 `/lossless-pass` and `/lossless-heal --apply` ask a model for summaries as well. What changes or deletes something only shows it first, until you add `--apply`.
+
+A file name alone begins where the server of OpenCode was started, and for the one in the background that is your home folder. So give each command that reads or writes a file the whole path.
 
 <!-- end -->
 

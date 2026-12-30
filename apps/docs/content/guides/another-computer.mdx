@@ -17,6 +17,8 @@ There are two ways to copy what Lossless keeps, and they are for different thing
 - A **backup** is an exact copy of the file, for this computer.
 - An **export** is text, one line for each message, for another computer or for yourself to read.
 
+Where an output begins a path with `~/`, the program prints the whole path.
+
 <Frameworks />
 
 ## Make a backup
@@ -79,6 +81,10 @@ Give it a name:
 /lossless-export tea-shop.jsonl
 ```
 
+It writes a file beside the store, and the answer has its whole path.
+
+You can also name a file, but then [with its whole path](/reference/opencode-commands). This ran with a server in the project:
+
 {/* example: output/opencode/export.txt */}
 
 ```txt
@@ -116,8 +122,10 @@ LCM import: 12 messages and 0 summaries restored; 0 rows already present.
 <View title="OpenCode">
 
 ```text
-/lossless-import tea-shop.jsonl
+/lossless-import /Users/ada/tea-shop.jsonl
 ```
+
+Put the [whole path](/reference/opencode-commands) of your file there.
 
 </View>
 
