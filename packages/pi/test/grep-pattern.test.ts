@@ -165,9 +165,61 @@ test("grep pattern: a slow pattern gives an answer about its limit after a secon
   const s = storeOf([`${"a".repeat(60)}!`, "aaa"]);
   const tool = grepTool(s);
   const cut = await tool.execute("t", { pattern: "^(a+)+$" });
-  assert.match(textOf(cut), /pass after "e00" to continue/);
+  assert.match(textOf(cut), /message "e00" was not searched to its end.*pass after "e00" to go on/);
   const rest = await tool.execute("t", { pattern: "^(a+)+$", after: "e00" });
   assert.equal(rest.details.hits, 1);
+  s.close();
+});
+
+test("grep pattern: following after finds every hit, wherever the time ran out", () => {
+  const isHit = (i: number) => i % 97 === 0 || i === 200 || i === 201;
+  const s = storeOf(
+    Array.from({ length: 410 }, (_, i) => (isHit(i) ? `needle${i} needle${i}` : `row ${i}`)),
+  );
+  const hitsIn = (text: string) => [...text.matchAll(/^\[(e\d+) \(/gm)].map((m) => m[1]!);
+  const all = grepView(s, redactSecrets, { pattern: "needle\\d+" });
+  const every = hitsIn(all.text);
+  assert.equal(every.length, 7);
+  // The clock is read once for the call, for each page, each message and each match.
+  for (let reads = 4; reads < 430; reads++) {
+    const found: string[] = [];
+    let after: string | undefined;
+    do {
+      let left = reads;
+      const page = grepView(s, redactSecrets, {
+        pattern: "needle\\d+",
+        now: () => (left-- > 0 ? 0 : 5_000),
+        ...(after === undefined ? {} : { after }),
+      });
+      assert.ok(page.ok);
+      found.push(...hitsIn(page.text));
+      const next = page.details.after as string | undefined;
+      assert.ok(next === undefined || next !== after, `no way forward with ${reads} reads`);
+      after = next;
+    } while (after !== undefined);
+    assert.deepEqual(found, every, `with ${reads} reads`);
+  }
+  // No time at all is said as such, and nothing counts as searched.
+  let left = 1;
+  const none = grepView(s, redactSecrets, {
+    pattern: "needle",
+    now: () => (left-- > 0 ? 0 : 5_000),
+  });
+  assert.match(none.text, /nothing was searched.*run the same search again/);
+  s.close();
+});
+
+test("grep pattern: a slow message behind a fast one is not passed over in silence", async () => {
+  const s = storeOf(["aaa", `${"a".repeat(60)}!`, "aaaa"]);
+  const tool = grepTool(s);
+  const pattern = "^(a+)+$";
+  const first = await tool.execute("t", { pattern });
+  assert.match(textOf(first), /^\[e00 /m);
+  assert.match(textOf(first), /after 1 message\(s\); pass after "e00" to continue/);
+  const second = await tool.execute("t", { pattern, after: "e00" });
+  assert.match(textOf(second), /message "e01" was not searched to its end/);
+  const third = await tool.execute("t", { pattern, after: "e01" });
+  assert.match(textOf(third), /^\[e02 /m);
   s.close();
 });
 
