@@ -1,7 +1,7 @@
 // #region code
 LCM doctor: ~/.pi/agent/lcm/327fbcafc916e187.db
 messages: 40, summaries: 19, size: 592 KB
-integrity: 10 checks, 1 finding(s)
+integrity: 11 checks, 1 finding(s)
   coverage (info): 16 x 16 of 40 message(s) have no leaf yet
   depth 0 (leaf): 17 summaries, 3.8k tokens total, 223 avg
   depth 1 (condensed): 2 summaries, 131 tokens total, 66 avg

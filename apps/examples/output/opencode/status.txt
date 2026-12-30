@@ -1,4 +1,4 @@
 // #region code
 LCM sidecar status:
-ses_teashop: 31 messages, 17 summaries (~/.local/share/opencode/lossless/ses_teashop.sqlite)
+ses_teashop: 28 messages, 12 summaries (~/.local/share/opencode/lossless/ses_teashop.sqlite)
 // #endregion

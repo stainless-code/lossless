@@ -50,6 +50,7 @@ function makeStable({ home }: Home): (text: string) => string {
     text
       .replaceAll(`/private${home}`, "~")
       .replaceAll(home, "~")
+      .replaceAll(/\b[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\b/gu, message)
       .replaceAll(/\b[0-9a-f]{16}\b/gu, session)
       .replaceAll(/\b(?=[0-9a-f]*\d)[0-9a-f]{8}\b/gu, entry)
       .replaceAll(/\bmsg_\w{26}/gu, (id) => `msg_${message(id)}`)
@@ -124,9 +125,11 @@ async function recordPi(): Promise<Omit<Recording, "largeFile" | "twice" | "vers
 
     output("pi/status.txt", stable(await pi.run("/lcm status")));
     output("pi/doctor.txt", stable(await pi.run("/lcm doctor")));
-    const report = stable(await pi.run("/lcm report"));
-    output("pi/report.txt", parts(report, ["Swap cadence", "Summarizer spend", "Recall tool use"]));
-    output("pi/dump.txt", linesOf(stable(await pi.run("/lcm dump")), 22));
+    // Cut first: the rest names the slowest summary, which is another one each time.
+    const report = await pi.run("/lcm report");
+    const shown = parts(report, ["Swap cadence", "Summarizer spend", "Recall tool use"]);
+    output("pi/report.txt", stable(shown));
+    output("pi/dump.txt", stable(linesOf(await pi.run("/lcm dump"), 22)));
 
     const asked = requests.filter(({ kind }) => kind === "summary");
     const calls = {
@@ -280,8 +283,8 @@ async function recordOpenCode(program: string): Promise<void> {
     await opencode.say(question.user);
     output("opencode/status.txt", stable(await opencode.run("lossless-status")));
     output("opencode/report.txt", stable(await opencode.run("lossless-report")));
-    output("opencode/dump.txt", linesOf(stable(await opencode.run("lossless-dump")), 20));
-    output("opencode/diagnose.txt", linesOf(stable(await opencode.run("lossless-diagnose")), 18));
+    output("opencode/dump.txt", stable(linesOf(await opencode.run("lossless-dump"), 20)));
+    output("opencode/diagnose.txt", stable(linesOf(await opencode.run("lossless-diagnose"), 18)));
   } finally {
     await opencode.stop();
     place.remove();
@@ -320,6 +323,13 @@ files.set(
   `${JSON.stringify(recording, null, 2)}\n`,
 );
 
+/** The formatter of this repo lays JSON out in its own way, so only what it says counts. */
+const isSame = (path: string, before: string, text: string): boolean =>
+  before === text ||
+  (path.endsWith(".json") &&
+    before !== "" &&
+    JSON.stringify(JSON.parse(before)) === JSON.stringify(JSON.parse(text)));
+
 const others: string[] = [];
 for (const [path, text] of files) {
   if (text.includes(homedir())) throw new Error(`${path} has a folder of this computer in it`);
@@ -327,7 +337,7 @@ for (const [path, text] of files) {
   try {
     before = readFileSync(path, "utf8");
   } catch {}
-  if (before === text) continue;
+  if (isSame(path, before, text)) continue;
   others.push(path.slice(join(here, "..").length + 1));
   if (isCheck) continue;
   mkdirSync(dirname(path), { recursive: true });

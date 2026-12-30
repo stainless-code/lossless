@@ -67,7 +67,7 @@ Type `/lossless-status`:
 
 ```txt
 LCM sidecar status:
-ses_teashop: 31 messages, 17 summaries (~/.local/share/opencode/lossless/ses_teashop.sqlite)
+ses_teashop: 28 messages, 12 summaries (~/.local/share/opencode/lossless/ses_teashop.sqlite)
 ```
 
 {/* end */}
@@ -90,21 +90,21 @@ Type `/lcm dump`:
 LCM sidecar dump: 327fbcafc916e187.db
 store: 327fbcafc916e187.db, generation 2, 40 messages, 19 summaries, 592 KB
 history:
-3 top-level summaries cover messages cb4aec88 .. 3310c60f:
-#17 leaf depth 0, 4 tokens, source 10, b09b50f3 .. b09b50f3
-#19 condensed depth 1, 59 tokens, source 31689, d8fb3b5f .. 19c79ca7
-#18 condensed depth 1, 72 tokens, source 31682, cb4aec88 .. 444ea325
+3 top-level summaries cover messages cd3d4eb4 .. cb4aec88:
+#17 leaf depth 0, 4 tokens, source 10, 3310c60f .. 3310c60f
+#19 condensed depth 1, 59 tokens, source 31689, b09b50f3 .. d8fb3b5f
+#18 condensed depth 1, 72 tokens, source 31682, cd3d4eb4 .. 19c79ca7
 summaries: 10 shown of 19
 Summary #1 (leaf, depth 0, 8 tokens)
 Quality: clean
-Span: cb4aec88 .. 86b7cece
+Span: cd3d4eb4 .. 444ea325
 Costs: source 23 tokens across 2 messages; subtree 8 tokens
 Parents: #18
 
 Goal: the new payment service.
 Summary #2 (leaf, depth 0, 467 tokens)
 Quality: clipped
-Span: 50d52105 .. 50d52105
+Span: 86b7cece .. 86b7cece
 Costs: source 7900 tokens across 1 messages; subtree 467 tokens
 Parents: #18
 
@@ -124,25 +124,25 @@ Type `/lossless-dump`:
 
 ```txt
 LCM sidecar dump: ses_teashop
-store: ses_teashop.sqlite, generation 2, 35 messages, 17 summaries, 808 KB
+store: ses_teashop.sqlite, generation 2, 32 messages, 12 summaries, 736 KB
 history:
-2 top-level summaries cover messages ses_teashop:prompt:msg_327fbcafc916 .. ses_teashop:text:msg_cd3d4eb485fd:0:
-#17 condensed depth 1, 54 tokens, source 35235, ses_teashop:tool:msg_cb4aec889ac8:call-7 .. ses_teashop:text:msg_3310c60fd7f1:0
-#12 condensed depth 1, 77 tokens, source 35231, ses_teashop:prompt:msg_327fbcafc916 .. ses_teashop:prompt:msg_b09b50f3c46c
-summaries: 10 shown of 17
+4 top-level summaries cover messages ses_teashop:prompt:msg_cd3d4eb485fd .. ses_teashop:text:msg_cb4aec889ac8:0:
+#11 leaf depth 0, 11 tokens, source 38, ses_teashop:compaction:327fbcafc916 .. ses_teashop:text:msg_3310c60fd7f1:0
+#10 leaf depth 0, 421 tokens, source 8794, ses_teashop:tool:msg_b09b50f3c46c:call-8 .. ses_teashop:tool:msg_b09b50f3c46c:call-8
+#9 leaf depth 0, 416 tokens, source 8794, ses_teashop:tool:msg_d8fb3b5f55a1:call-7 .. ses_teashop:tool:msg_d8fb3b5f55a1:call-7
+#12 condensed depth 1, 77 tokens, source 35231, ses_teashop:prompt:msg_cd3d4eb485fd .. ses_teashop:prompt:msg_19c79ca7b1d4
+summaries: 10 shown of 12
 Summary #1 (leaf, depth 0, 8 tokens)
 Quality: clean
-Span: ses_teashop:prompt:msg_327fbcafc916 .. ses_teashop:prompt:msg_327fbcafc916
+Span: ses_teashop:prompt:msg_cd3d4eb485fd .. ses_teashop:prompt:msg_cd3d4eb485fd
 Costs: source 12 tokens across 1 messages; subtree 8 tokens
 Parents: #12
 
 Goal: the new payment service.
 Summary #2 (leaf, depth 0, 418 tokens)
 Quality: clipped
-Span: ses_teashop:tool:msg_d8fb3b5f55a1:call-1 .. ses_teashop:tool:msg_d8fb3b5f55a1:call-1
+Span: ses_teashop:tool:msg_444ea3255198:call-1 .. ses_teashop:tool:msg_444ea3255198:call-1
 Costs: source 8793 tokens across 1 messages; subtree 418 tokens
-Parents: #12
-
 …
 ```
 
@@ -230,27 +230,27 @@ Type `/lossless-report`:
 {/* example: output/opencode/report.txt */}
 
 ```txt
-LCM metrics: 72 row(s) for this session (72 in the log).
-projections: 22 (quiet 15, reapply 5, kick 2); kick: summary-missing 2
+LCM metrics: 57 row(s) for this session (57 in the log).
+projections: 21 (quiet 15, swap 1, reapply 4, kick 1); kick: summary-missing 1
 checkpoints: 1 written, 0 skipped, 0 failed; last #1,#2,#3,#4 (4176 chars)
-passes: 3 (stored 3, nothing 0, failed 0); 15 leaf, 2 condensed
-summary nodes: 17 stored (15 leaf, 2 condensed), 0 replaced, 0 skipped-existing; level-3 fallback 0 of 17 stored-node writes (0.0%)
-summary latency: p50 40 ms, p95 40 ms over 17 timed node(s)
-summarizer: 17 call(s), 17 estimated; 0 error(s), 0 capped
+passes: 2 (stored 2, nothing 0, failed 0); 11 leaf, 1 condensed
+summary nodes: 12 stored (11 leaf, 1 condensed), 0 replaced, 0 skipped-existing; level-3 fallback 0 of 12 stored-node writes (0.0%)
+summary latency: p50 40 ms, p95 40 ms over 12 timed node(s)
+summarizer: 12 call(s), 12 estimated; 0 error(s), 0 capped
 abandoned: 0 pass(es), 0 row(s) dropped
 recall: lcm_grep 1 (hit 1)
 reader: 0 (0 answered, 0 failed, 0 timeout); avg 40 ms
-last decision: reapply at 0.232 occupancy (29686 tokens)
+last decision: reapply at 0.488 occupancy (62506 tokens)
 ```
 
 {/* end */}
 
 - **`projections`**: what happened before each request. `quiet` left it alone, `swap` replaced the old part, `reapply` used the same summaries again, and `kick` started to write new ones.
 - **`checkpoints`**: how often OpenCode made room by itself and took the summaries of Lossless for it.
-- **`summary nodes`**: 17 summaries were written. `level-3 fallback` counts those that were cut by a rule, because the model failed.
+- **`summary nodes`**: 12 summaries were written. `level-3 fallback` counts those that were cut by a rule, because the model failed.
 - **`summarizer`**: the requests to the model that wrote them.
 - **`recall`** and **`reader`**: how often the agent looked something up.
-- **`last decision`**: how full the context was at the last request, here 23.2%.
+- **`last decision`**: how full the context was at the last request, here 48.8%.
 
 </View>
 
@@ -265,7 +265,7 @@ Type `/lcm doctor`:
 ```txt
 LCM doctor: ~/.pi/agent/lcm/327fbcafc916e187.db
 messages: 40, summaries: 19, size: 592 KB
-integrity: 10 checks, 1 finding(s)
+integrity: 11 checks, 1 finding(s)
   coverage (info): 16 x 16 of 40 message(s) have no leaf yet
   depth 0 (leaf): 17 summaries, 3.8k tokens total, 223 avg
   depth 1 (condensed): 2 summaries, 131 tokens total, 66 avg
@@ -295,11 +295,11 @@ sidecar: ~/.local/share/opencode/lossless (default:home)
 LCM diagnose bundle: opencode-lossless 0.1.5, opencode v2, node …, …, mode plugin
 session: store ses_teashop.sqlite, file (opencode v2 session), format opencode v2
 store:
-  messages: 39, summaries: 17, size: 908 KB
-  integrity: 10 checks, 1 finding(s)
-    coverage (info): 22 x 22 of 39 message(s) have no leaf yet
-    depth 0 (leaf): 15 summaries, 3.4k tokens total, 227 avg
-    depth 1 (condensed): 2 summaries, 131 tokens total, 66 avg
+  messages: 36, summaries: 12, size: 800 KB
+  integrity: 11 checks, 1 finding(s)
+    coverage (info): 23 x 23 of 36 message(s) have no leaf yet
+    depth 0 (leaf): 11 summaries, 2.6k tokens total, 232 avg
+    depth 1 (condensed): 1 summaries, 77 tokens total, 77 avg
   pinned projection: none
   model: stand-in/model, window: 128.0k
   summarizer: auto
@@ -308,7 +308,7 @@ store:
   effective for this model: swap 70% · recut 85%
 config (opencode.json plugin options):
   {"assembly":true,"swapAtRatio":0.7,"recutAtRatio":0.85,"keepRecentTokens":20000,"summarizerTokensPerCall":60000,"summarizerTokensPerPass":250000,"summarizerTokensPerHeal":120000}
-metrics: 76 row(s) for this session, 25 shown, 51 not shown
+metrics: 61 row(s) for this session, 25 shown, 36 not shown
 …
 ```
 
@@ -318,7 +318,7 @@ metrics: 76 row(s) for this session, 25 shown, 51 not shown
 
 ### How to read the checks
 
-- **`integrity`**: ten checks of the file. A finding with `(info)` is no fault. Here it says that 16 messages in Pi, or 22 in OpenCode, have no summary yet, because they are still in the context.
+- **`integrity`**: checks of the file. A finding with `(info)` is no fault. Here it says that 16 messages in Pi, or 23 in OpenCode, have no summary yet, because they are still in the context.
 - **`summarizer`**: the model that writes the summaries, and what you have set.
 - **`keepRecent`**: how many tokens at the end always stay as they are.
 - **`effective for this model`**: the two lines that count, after your settings for this model.
