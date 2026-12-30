@@ -178,7 +178,7 @@ function lastAction(dir: string): { action: string; reason?: string; cutCount?: 
   };
 }
 
-/** A plain chat, one request per turn, with an answer of about 100 tokens each. */
+/** A plain chat, one request per turn, with an answer of about 200 tokens each. */
 async function chat(turns: number, answer: () => Promise<{ text: string }>) {
   const dir = mkdtempSync(join(tmpdir(), "opencode-lossless-chat-"));
   const host = fakeHost(
@@ -201,12 +201,12 @@ async function chat(turns: number, answer: () => Promise<{ text: string }>) {
         history.map((message) => ({
           id: message.id,
           role: message.type,
-          content: [{ type: "text", text: message.text ?? `answer ${"x".repeat(400)}` }],
+          content: [{ type: "text", text: message.text ?? `answer ${"x".repeat(800)}` }],
         })),
       );
       await host.sessionHooks.context?.(request);
       sent.push(request.messages);
-      const reply = `answer ${"x".repeat(400)}`;
+      const reply = `answer ${"x".repeat(800)}`;
       history.push({
         id: `msg_a${turn}`,
         type: "assistant",
@@ -233,19 +233,19 @@ async function chat(turns: number, answer: () => Promise<{ text: string }>) {
 describe("async pass", () => {
   it("replaces the old part of a plain chat, one request per turn", async () => {
     let calls = 0;
-    const { sent, rows } = await chat(60, () =>
+    const { sent, rows } = await chat(30, () =>
       Promise.resolve({ text: `the summary ${++calls}` }),
     );
     const swaps = rows.filter((row) => row.kind === "projection" && row.action === "swap");
     expect(swaps).toHaveLength(2);
     const fronts = new Set(sent.map((messages) => JSON.stringify(messages[0])));
     expect(fronts.size).toBe(3);
-    expect(JSON.stringify(sent[59]).length / 4).toBeLessThan(0.86 * 4000);
+    expect(JSON.stringify(sent[29]).length / 4).toBeLessThan(0.86 * 4000);
     expect(calls).toBeLessThan(10);
   });
 
   it("stops asking a summarizer that never answers, however many turns follow", async () => {
-    const { rows } = await chat(60, () => Promise.reject(new Error("no model")));
+    const { rows } = await chat(30, () => Promise.reject(new Error("no model")));
     const failed = rows.filter((row) => row.kind === "pass" && row.outcome === "failed");
     expect(failed).toHaveLength(3);
   });

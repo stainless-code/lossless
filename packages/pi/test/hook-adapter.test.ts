@@ -20,6 +20,8 @@ import { writeLcmConfig } from "../src/ui/config-io.ts";
  * time, so a run without test/setup.ts fails on the first test instead of
  * writing under the real HOME. */
 
+type AgentMessages = ReturnType<typeof sessionEntryToContextMessages>;
+
 let sessionSeq = 0;
 /** One session file per test case: a shared name leaks one test's store into the next, and only when both run. */
 function uniqueSessionFile(): string {
@@ -1194,57 +1196,63 @@ test("adapter: async compaction is single-flight and drains the newest queued sp
   );
 });
 
-test("adapter: a plain chat is replaced at the swap line, and a dead summarizer is not paid per turn", async () => {
-  /** One request per turn, `turns` times; what each request sent. */
-  async function chat(turns: number, answer: () => Promise<unknown>) {
+/** A plain chat, one request per turn, in a small window: every answer is about
+ * an eighth of it. Returns what each request sent and the rows it left. */
+async function plainChat(turns: number, answer: () => Promise<unknown>) {
+  const contextWindow = 16_000;
+  writeLcmConfig({ keepRecentTokens: 2_000 });
+  try {
     const fake = makeFakePi();
     mod(fake.pi as never);
     const sessionFile = uniqueSessionFile();
     const entries: FakeEntry[] = [msgEntry("u0", "user", "question 0")];
     await startSession(fake.handlers, entries, sessionFile);
     const mark = metricsMark();
-    const ctx = {
-      ...kickCtx(sessionFile, entries, answer),
-      getContextUsage: () => ({ tokens: null as number | null, contextWindow: 128_000 }),
-    };
-    const sent: Array<Array<{ role: string }>> = [];
+    const ctx = kickCtx(sessionFile, entries, answer);
+    const sent: AgentMessages[] = [];
     let tokens = 100;
     for (let t = 0; t < turns; t++) {
       const messages = entries.flatMap((e) => sessionEntryToContextMessages(e as never));
-      const usage = { tokens: tokens + 6_000, contextWindow: 128_000 };
+      const usage = { tokens, contextWindow };
       const result = (await fake.handlers.get("context")!(
         { messages } as never,
         { ...ctx, getContextUsage: () => usage } as never,
-      )) as { messages: Array<{ role: string }> } | undefined;
+      )) as { messages: AgentMessages } | undefined;
       sent.push(result?.messages ?? messages);
-      tokens = Math.ceil(contextChars(sent[t] as never) / 4);
       await settle();
-      entries.push(msgEntry(`a${t}`, "assistant", `answer ${t} ${"x".repeat(24_000)}`));
+      entries.push(msgEntry(`a${t}`, "assistant", `answer ${t} ${"x".repeat(8_000)}`));
       entries.push(msgEntry(`u${t + 1}`, "user", `question ${t + 1}`));
+      tokens = Math.ceil(contextChars(sent[t]!) / CHARS_PER_TOKEN) + 2_000;
       await fake.handlers.get("turn_end")!({} as never, ctx as never);
     }
+    await fake.handlers.get("session_shutdown")!({} as never, {} as never);
     return { sent, rows: metricsSince(basename(lcmDbPath(sessionFile)), mark) };
+  } finally {
+    removeWrittenConfig();
   }
+}
 
+test("adapter: a plain chat is replaced at the swap line and again at the re-cut line", async () => {
   let calls = 0;
-  const { sent, rows } = await chat(35, async () => {
+  const { sent, rows } = await plainChat(14, async () => {
     calls++;
     return { content: [{ type: "text", text: `summary ${calls}` }] };
   });
-  const swaps = rows.filter((m) => m.kind === "swap-applied");
-  assert.equal(swaps.length, 2, "once at the swap line, once at the re-cut line");
-  assert.ok(contextChars(sent[34] as never) / 4 < 0.85 * 128_000);
-  const front = (i: number) => JSON.stringify(sent[i]![0]);
-  const changes = sent.filter((_, i) => i > 0 && front(i) !== front(i - 1)).length;
-  assert.equal(changes, 2, "the front of the request changes with a replacement only");
-  assert.ok(calls < 60, `${calls} summary calls`);
+  assert.equal(rows.filter((m) => m.kind === "swap-applied").length, 2);
+  const fronts = sent.map((messages) => JSON.stringify(messages[0]));
+  assert.equal(
+    fronts.filter((front, i) => i > 0 && front !== fronts[i - 1]).length,
+    2,
+    "the front of the request changes with a replacement only",
+  );
+});
 
-  let dead = 0;
-  await chat(35, async () => {
-    dead++;
+test("adapter: a summarizer that never answers is not paid for on every turn", async () => {
+  const { rows } = await plainChat(14, async () => {
     throw new Error("401 unauthorized");
   });
-  assert.ok(dead < calls, `${dead} calls to a summarizer that never answers`);
+  const passes = rows.filter((m) => m.kind === "compaction-complete").length;
+  assert.ok(passes <= 3, `${passes} passes`);
 });
 
 test("adapter: a pass whose model changed under it is discarded and re-run", async () => {

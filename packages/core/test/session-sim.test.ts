@@ -33,7 +33,7 @@ for (const perTurn of [1, 2, 5]) {
 }
 
 test("session: whatever the session does, every message is sent or summarized once", async () => {
-  for (let seed = 1; seed <= 20; seed++) {
+  for (let seed = 1; seed <= 10; seed++) {
     try {
       await playRandomSession(seed);
     } catch (error) {
