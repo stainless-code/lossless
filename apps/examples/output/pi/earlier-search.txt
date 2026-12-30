@@ -1,0 +1,7 @@
+// #region code
+Found 4 match(es) across 1 past session(s) in 40 ms (scanned 1).
+[lcm:session 327fbcafc916e187 2026-12-30 ~/tea-shop] [7684f170] (assistant) [tool:lcm_grep] {"query":"staging port"}
+[lcm:session 327fbcafc916e187 2026-12-30 ~/tea-shop] [97be1595] (user) Which port did we give staging, and why?
+[lcm:session 327fbcafc916e187 2026-12-30 ~/tea-shop] [96fa7d0d] (user) #5 Staging runs on port 48213, the old shop still has 5432.
+[lcm:session 327fbcafc916e187 2026-12-30 ~/tea-shop] [4823a870] (toolResult) Found 1 match(es): [96fa7d0d] (user) #5 Staging runs on port 48213, the old shop still has 5432.
+// #endregion

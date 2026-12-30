@@ -1,0 +1,7 @@
+// #region code
+LCM: 6 messages, 0 summaries, 188 KB
+projection: none
+context: 15% of 128.0k
+thresholds: swap 70% / recut 85%
+window: 128.0k (Pi's belief, uncorrected)
+// #endregion

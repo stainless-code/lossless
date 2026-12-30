@@ -1,0 +1,30 @@
+// #region code
+# LCM metrics report
+
+106 rows across 1 file, 2026-12-30 14:05 to 2026-12-30 14:05 UTC. One generation is about a day, so the window this file holds is the window a reader can trust.
+
+## Swap cadence (1 applications, 1 distinct boundary)
+
+| session | applications | boundaries | median min between boundaries |
+| ------- | ------------ | ---------- | ----------------------------- |
+| 327fbcafc916e187.db | 1 | 1 | n/a |
+
+## Summarizer spend (19 provider calls, $0.0000)
+
+| model | stage | calls | fresh input | cacheRead | output | cost |
+| ----- | ----- | ----- | ----------- | --------- | ------ | ---- |
+| stand-in/model | async | 19 | 32.5k | 0 | 4.0k | $0.0000 |
+| total | | 19 | 32.5k | 0 | 4.0k | $0.0000 |
+
+No session-turn cost is recorded in this file to compare against.
+
+## Recall tool use (1 calls across 1 session)
+
+| tool | calls | hit | miss | error |
+| ---- | ----- | --- | ---- | ----- |
+| lcm_grep | 1 | 1 | 0 | 0 |
+
+1 of 1 session that used a recall tool had already applied a swap, so a projection pointer existed before the call. Every session that applied a swap called one.
+
+…
+// #endregion

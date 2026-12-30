@@ -1,0 +1,40 @@
+// #region code
+The conversation history before this point was compacted into the following summary:
+
+<summary>
+An order is paid in one call, in src/checkout/pay.ts.
+The new payment service needs two calls: reserve, then take.
+The tests use the staging database. Its address is in config/staging.ts.
+src/db/pool.ts reads the address once, at the start.
+Refunds are made in src/refunds/refund.ts.
+Decision: no order is refunded twice. Support is asked first.
+The checkout test was wrong by one cent.
+Fixed: src/money/round.ts cut off half a cent.
+Events of the payment service arrive in src/events/receive.ts.
+Each event is stored with its id. A second one is ignored.
+Functions: loadPrice(price: Price, shop: Shop), saveTotal(total: Total, shop: Shop), findAmount(amount: Amount, shop: Shop), countState(state: State, shop: Shop), mergeEvent(event: Event, shop: Shop), sortRefund(refund: Refund, shop: Shop), sendTicket(ticket: Ticket, shop: Shop), openParcel(parcel: Parcel, shop: Shop), saveTotal(total: Total, shop: Shop), findAmount(amount: Amount, shop: Shop), countState(state: State, shop: Shop), mergeEvent(event: Event, shop: Shop), sortRefund(refund: Refund, shop: Shop), sendTicket(ticket: Ticket, shop: Shop), openParcel(parcel: Parcel, shop: Shop), closeShelf(shelf: Shelf, shop: Shop), findAmount(amount: Amount, shop: Shop), countState(state: State, shop: Shop), mergeEvent(event: Event, shop: Shop), sortRefund(refund: Refund, shop: Shop), sendTicket(ticket: Ticket, shop: Shop), openParcel(parcel: Parcel, shop: Shop), closeShelf(shelf: Shelf, shop: Shop), checkMail(mail: Mail, shop: Shop), countState(state: State, shop: Shop), mergeEvent(event: Event, shop: Shop), sortRefund(refund: Refund, shop: Shop), sendTicket(ticket: Ticket, shop: Shop), openParcel(parcel: Parcel, shop: Shop), closeShelf(shelf: Shelf, shop: Shop), checkMail(mail: Mail, shop: Shop), loadAddress(address: Address, shop: Shop), mergeEvent(event: Event, shop: Shop), sortRefund(refund: Refund, shop: Shop), sendTicket(ticket: Ticket, shop: Shop), openParcel(parcel: Parcel, shop: Shop), closeShelf(shelf: Shelf, shop: Shop), checkMail(mail: Mail, shop: Shop), loadAddress(address: Address, shop: Shop), saveCustomer(customer: Customer, shop: Shop), sortRefund(refund: Refund, shop: Shop), sendTicket(ticket: Ticket, shop: Shop), openParcel(parcel: Parcel, shop: Shop), closeShelf(shelf: Shelf, shop: Shop), checkMail(mail: Mail, shop: Shop), loadAddress(address: Address, shop: Shop), saveCustomer(customer: Customer, shop: Shop), findOrder(order: Order, shop: Shop), sendTicket(ticket: Ticket, shop: Shop), openParcel(parcel: Parcel, shop: Shop), closeShelf(shelf: Shelf, shop: Shop), checkMail(mail: Mail, shop: Shop), loadAddress(address: Address, shop: Shop), saveCustomer(customer: Customer, shop: Shop), findOrder(order: Order, shop: Shop), countPrice(price: Price, shop: Shop), openParcel(parcel: Parcel, shop: Shop), closeShelf(shelf: Shelf, shop: Shop), checkMail(mail: Mail, shop: Shop), loadAddress(address: Address, shop: Shop), saveCustomer(customer: Customer, shop: Shop), findOrder(order: Order, shop: Shop), countPrice(price: Price, shop: Shop), mergeTotal(total: Total, shop: Shop), closeShelf(shelf: Shelf, shop: Shop), checkMail(mail: Mail, shop: Shop), loadAddress(address: Address, shop: Shop), saveCustomer(customer: Customer, shop: Shop), findOrder(order: Order, shop: Shop), countPrice(price: Price, shop: Shop), mergeTotal(total: Total, shop: Shop), sortAmount(amount: Amount, shop: Shop), checkMail(mail: Mail, shop: Shop), loadAddress(address: Address, shop: Shop), saveCustomer(customer: Customer, shop: Shop), findOrder(order: Order, shop: Shop), countPrice(price: Price, shop: Shop), mergeTotal(total: Total, shop: Shop), sortAmount(amount: Amount, shop: Shop), sendState(state: State, shop: Shop).
+
+---
+
+**Turn Context (split turn):**
+
+The admin list is built in src/admin/orders.ts.
+The admin list has a column for reserved money.
+Functions: loadAddress(address: Address, shop: Shop), saveCustomer(customer: Customer, shop: Shop), findOrder(order: Order, shop: Shop), countPrice(price: Price, shop: Shop), mergeTotal(total: Total, shop: Shop), sortAmount(amount: Amount, shop: Shop), sendState(state: State, shop: Shop), openEvent(event: Event, shop: Shop), saveCustomer(customer: Customer, shop: Shop), findOrder(order: Order, shop: Shop), countPrice(price: Price, shop: Shop), mergeTotal(total: Total, shop: Shop), sortAmount(amount: Amount, shop: Shop), sendState(state: State, shop: Shop), openEvent(event: Event, shop: Shop), closeRefund(refund: Refund, shop: Shop).
+
+<read-files>
+config/staging.ts
+src/admin/columns.ts
+src/admin/orders.ts
+src/checkout/pay.ts
+src/db/pool.ts
+src/events/receive.ts
+src/events/store.ts
+src/money/round.ts
+src/payments/client.ts
+src/refunds/refund.ts
+src/refunds/rules.ts
+tests/checkout.test.ts
+</read-files>
+</summary>
+// #endregion
