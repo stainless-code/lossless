@@ -249,12 +249,12 @@ function renderCheckpoint(
 }
 
 /** The host drops the span for good, so every message in it needs a summary, not
- * only the last one. */
+ * only the last one. An undone message is in no history, and no summary tells it. */
 function covered(store: LcmStore, nodes: readonly SummaryNode[], span: EntrySpan): boolean {
   const held = store.holders(nodes);
   return store
     .messagesInSpan(span.firstEntryId, span.lastEntryId)
-    .every((message) => held.has(message.id));
+    .every((message) => message.removedAt !== undefined || held.has(message.id));
 }
 
 /** A stable identity for the stored checkpoint text: the next context hook

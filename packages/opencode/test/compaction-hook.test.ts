@@ -296,6 +296,42 @@ describe("compaction checkpoint", () => {
     }
   });
 
+  it("needs no summary for a message that was undone between the others", async () => {
+    const seeded = await setup("uncovered", 1);
+    try {
+      const [first, , third] = storedEntries(SESSION, HISTORY).entries;
+      const path = sidecarPath(seeded.dir);
+      const store = new LcmStore(path);
+      // The answer in between was taken back. Its row stays, and so did its summary.
+      store.insertSummary({
+        kind: "leaf",
+        text: "tells the undone answer",
+        tokens: 3,
+        depth: 0,
+        firstEntryId: first!.entryId,
+        lastEntryId: third!.entryId,
+        messageIds: store
+          .messagesInSpan(first!.entryId, third!.entryId)
+          .map((message) => message.id),
+      });
+      const next = "the third request asks about the way home";
+      seeded.host.history.splice(1, 1);
+      seeded.host.history.push({ id: "msg_u3", type: "user", text: next });
+      store.setRemoved([storedEntries(SESSION, HISTORY).entries[1]!.entryId], 1);
+      const request = event([
+        ...transcript().filter((message) => isRecord(message) && message.id !== "msg_a1"),
+        { id: "msg_u3", role: "user", content: [{ type: "text", text: next }] },
+      ]);
+      await seeded.host.sessionHooks.compaction?.(request);
+      expect(lastMetric(seeded.dir)).toMatchObject({ action: "checkpoint", source: "pass" });
+      expect(request.result?.summary).toContain("the blocking summary");
+      expect(request.result?.summary).not.toContain("tells the undone answer");
+      store.close();
+    } finally {
+      await seeded.cleanup();
+    }
+  });
+
   it("asks for a pass when only the last message has a summary", async () => {
     const seeded = await setup("uncovered");
     try {

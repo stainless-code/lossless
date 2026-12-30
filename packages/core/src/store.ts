@@ -514,6 +514,7 @@ const CREATE_ROLE_TIME_INDEX =
 
 function createRoleTimeIndex(db: DatabaseSync): void {
   db.exec(CREATE_ROLE_TIME_INDEX);
+  db.exec(CREATE_REMOVED_INDEX);
 }
 
 /** The switch to the write-ahead log is refused at once, whatever `busy_timeout`
@@ -847,7 +848,7 @@ export class LcmStore {
                 AND (s.status = 'committed' OR s.run = ?))`,
       ),
       messagesInSpan: prep(
-        `SELECT id, entry_id, role, ${whole("text")}, tokens, timestamp FROM messages
+        `SELECT id, entry_id, role, ${whole("text")}, tokens, timestamp, removed_at FROM messages
          WHERE rowid BETWEEN (SELECT rowid FROM messages WHERE entry_id = ?)
                        AND (SELECT rowid FROM messages WHERE entry_id = ?)
          ORDER BY rowid ASC`,
@@ -869,7 +870,9 @@ export class LcmStore {
                          AND (SELECT rowid FROM messages WHERE entry_id = ?)
            AND NOT EXISTS (SELECT 1 FROM provenance p JOIN summaries s ON s.id = p.summary_id
                             WHERE p.child_type = 'message' AND p.child_id = m.id
-                              AND (s.status = 'committed' OR s.run = ?))
+                              AND (s.status = 'committed' OR s.run = ?)
+                              AND s.id NOT IN (${STALE_SUMMARIES}))
+           AND m.removed_at IS NULL
          ORDER BY m.rowid ASC`,
       ),
       frontier: prep(
@@ -882,9 +885,11 @@ export class LcmStore {
             AND CASE WHEN ? THEN first_rowid ELSE last_rowid END
                   <= (SELECT rowid FROM messages WHERE entry_id = ?)
             AND (s.status = 'committed' OR s.run = ?)
+            AND s.id NOT IN (${STALE_SUMMARIES})
             AND NOT EXISTS (SELECT 1 FROM provenance p JOIN summaries ps ON ps.id = p.summary_id
                              WHERE p.child_type = 'summary' AND p.child_id = s.id
-                               AND (ps.status = 'committed' OR ps.run = ?))
+                               AND (ps.status = 'committed' OR ps.run = ?)
+                               AND ps.id NOT IN (${STALE_SUMMARIES}))
           ORDER BY first_rowid ASC, last_rowid DESC, depth DESC, id DESC`,
       ),
       allMessages: prep(
@@ -1236,6 +1241,12 @@ export class LcmStore {
           }
           return this.insertSummary(s);
         }
+        // Its messages have changed: some were taken back. It counts for nothing, and
+        // it would keep the new one out for good.
+        if (existing.status === "committed" && this.isStale(Number(existing.id))) {
+          this.stmts.deleteSummary.run(Number(existing.id));
+          return this.insertSummary(s);
+        }
         const own =
           existing.status === "committed" || (s.run !== undefined && existing.run === s.run);
         const foreignLive = !own && existing.status === "pending";
@@ -1494,6 +1505,13 @@ export class LcmStore {
       Record<string, unknown>
     >;
     return rows.map(rToMessage);
+  }
+
+  private isStale(summaryId: number): boolean {
+    const row = this.db.prepare(`SELECT ? IN (${STALE_SUMMARIES}) AS stale`).get(summaryId) as {
+      stale: number;
+    };
+    return row.stale === 1;
   }
 
   /** The top-level summaries of a span, oldest first: no summary's child, and none
@@ -2213,6 +2231,24 @@ function messagePageSql(
     args: [afterRowId, ...extra.args, limit],
   };
 }
+
+/** The summaries that tell about a message that was taken back, themselves or
+ * through a child. They count for nothing until the message is in the history again.
+ * `CROSS JOIN` keeps the order: SQLite would begin with every link there is. */
+const STALE_SUMMARIES = `
+  WITH RECURSIVE stale(id) AS (
+    SELECT p.summary_id FROM messages m
+      CROSS JOIN provenance p ON p.child_type = 'message' AND p.child_id = m.id
+     WHERE m.removed_at IS NOT NULL
+    UNION
+    SELECT p.summary_id FROM stale
+      CROSS JOIN provenance p ON p.child_type = 'summary' AND p.child_id = stale.id
+  )
+  SELECT id FROM stale`;
+
+/** Few rows are removed, and without it every question about them reads all rows. */
+const CREATE_REMOVED_INDEX =
+  "CREATE INDEX IF NOT EXISTS idx_messages_removed ON messages(id) WHERE removed_at IS NOT NULL";
 
 const CREATE_SPAN_INDEX =
   "CREATE UNIQUE INDEX IF NOT EXISTS idx_summaries_span ON summaries(first_entry_id, last_entry_id, kind)";
