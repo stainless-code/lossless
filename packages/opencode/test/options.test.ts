@@ -69,6 +69,12 @@ async function chat(options: Record<string, unknown>, turns = 20) {
         type: "assistant",
         content: [{ type: "text", text: "ok" }],
       });
+      // The host announces each answer when it is done.
+      host.events.push({
+        type: "session.text.ended",
+        data: { sessionID: SESSION, assistantMessageID: `a${turn}`, ordinal: 0, text: "ok" },
+      });
+      await tick();
     }
   } finally {
     await cleanup();
