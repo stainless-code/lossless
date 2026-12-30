@@ -343,3 +343,37 @@ test.skipIf(!bun)(
     await vi.waitFor(() => assert.equal(isAlive(), false), { timeout: 8_000, interval: 50 });
   },
 );
+
+test("pattern: letters of any language, and an emoji as one character", () => {
+  const texts = ["12 34", "p{L}", "é", "钥匙", "I like 😀😀", "foo-bar_baz"];
+  const found = (source: string, ownProcess: boolean) =>
+    scanRows(
+      texts.map((text, i) => row(i, text)),
+      {
+        pattern: compiled(source),
+        offset: 0,
+        limit: 20,
+        perRowChars: PATTERN_ROW_CHARS,
+        deadlineAt: 1_000,
+        now: forever,
+        ownProcess,
+      },
+    ).hits.map((hit) => `${hit.row.rowid}:${hit.matches}`);
+  for (const ownProcess of [false, true]) {
+    const all = (source: string) => found(source, ownProcess);
+    assert.deepEqual(all("^\\p{L}+$"), ["2:1", "3:1"]);
+    assert.deepEqual(all("\\p{Script=Han}"), ["3:2"]);
+    assert.deepEqual(all("\\u{1F600}"), ["4:2"]);
+    assert.deepEqual(all("^.{9}$"), ["4:1"], "an emoji is one character");
+    // Empty matches: in front of each emoji once, not twice at one place.
+    assert.deepEqual(all("(?=\\u{1F600})"), ["4:2"]);
+    assert.deepEqual(all("(?=.)(?<=like .*)"), ["4:2"]);
+    // Escapes that only the older reading takes.
+    assert.deepEqual(all("foo\\-bar\\_baz"), ["5:1"]);
+    assert.deepEqual(all("p{L}"), ["1:1"]);
+    assert.deepEqual(all("\\\\p{L}\\-|foo"), ["5:1"], "an escaped backslash in front");
+  }
+  // Both at once: said, not read as the text "p{L}".
+  const mixed = compilePattern("\\p{L}\\-x", false);
+  assert.match(mixed.ok ? "" : mixed.reason, /^Invalid pattern/);
+});

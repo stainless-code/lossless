@@ -89,6 +89,14 @@ describe("a query that the index does not find", () => {
     expect(wrong.join(" ")).toEqual("");
   });
 
+  it("is found behind a NUL character, where the index ends", () => {
+    const store = storeOf(["HEADWORD\0TAILWORD more"]);
+    for (const query of ["HEADWORD", "TAILWORD", "more"]) {
+      expect(idsIn(grepView(store, same, { query }).text)).toEqual(["e0"]);
+    }
+    store.close();
+  });
+
   it.each([
     ["ハッグ", "ハンドバッグ"],
     ["가", "각"],
