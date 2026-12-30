@@ -400,8 +400,8 @@ export function buildReport(events: readonly MetricsEvent[]): string {
   lines.push(
     `## Cache economics (C1, split at first swap)`,
     "",
-    "| turn | fresh input | cacheRead | cacheWrite | cost |",
-    "| ---- | ----------- | --------- | ---------- | ---- |",
+    "| part | turns | fresh input | cacheRead | cacheWrite | cost |",
+    "| ---- | ----- | ----------- | --------- | ---------- | ---- |",
     row("before first swap", sums(before)),
     row("after first swap", sums(after)),
     row("total", sums(usage)),
