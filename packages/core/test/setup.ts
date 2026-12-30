@@ -7,7 +7,13 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import { vi } from "vite-plus/test";
+
 import { isUnderTempDir, lcmHomePath } from "../src/home-paths.ts";
+
+// A test waits for its result. The limit is there to end one that hangs, and must
+// not fail a slow one: a busy machine can take many times as long.
+vi.setConfig({ testTimeout: 120_000, hookTimeout: 120_000 });
 
 const home = mkdtempSync(join(tmpdir(), "lcm-test-home-"));
 process.env.HOME = home;

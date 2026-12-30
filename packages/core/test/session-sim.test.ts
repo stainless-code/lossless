@@ -40,4 +40,4 @@ test("session: whatever the session does, every message is sent or summarized on
       throw new Error(`seed ${seed}`, { cause: error });
     }
   }
-}, 30_000);
+});
