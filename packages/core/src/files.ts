@@ -55,6 +55,24 @@ export function filePreviewText(d: FileDescriptor): string {
   return `${fileHandle(d)}\n${d.preview}`;
 }
 
+type Redact = (text: string) => string;
+const verbatim: Redact = (text) => text;
+
+/** A descriptor on its way to a model. The stored preview was cut without a
+ * mask, so a key at a cut is a fragment no pattern knows. This one is built from
+ * the body again and masked before each cut. */
+export function maskedFile<T extends FileDescriptor>(
+  d: T,
+  body: string | undefined,
+  redact: Redact,
+): T {
+  return {
+    ...d,
+    path: redact(d.path),
+    preview: redact(body === undefined ? d.preview : previewOf(d.kind, d.path, body, redact)),
+  };
+}
+
 export function describeFile(path: string, text: string): FileDescriptor {
   const kind = kindOf(path, text);
   return {
@@ -124,19 +142,24 @@ function delimiterOf(text: string): string | undefined {
   return undefined;
 }
 
-export function structureOf(kind: FileKind, path: string, text: string): string {
+export function structureOf(
+  kind: FileKind,
+  path: string,
+  text: string,
+  redact: Redact = verbatim,
+): string {
   switch (kind) {
     case "json":
-      return jsonStructure(text);
+      return jsonStructure(text, redact);
     case "jsonl":
-      return jsonlStructure(text);
+      return jsonlStructure(text, redact);
     case "csv":
     case "tsv":
-      return tableStructure(text);
+      return tableStructure(text, redact);
     case "code":
-      return codeStructure(path, text);
+      return codeStructure(path, text, redact);
     case "text":
-      return textStructure(text);
+      return textStructure(text, redact);
     default: {
       const _exhaustive: never = kind;
       return _exhaustive;
@@ -144,8 +167,13 @@ export function structureOf(kind: FileKind, path: string, text: string): string 
   }
 }
 
-export function previewOf(kind: FileKind, path: string, text: string): string {
-  return `${structureOf(kind, path, text)}\n${headPreview(undefined, text)}`;
+export function previewOf(
+  kind: FileKind,
+  path: string,
+  text: string,
+  redact: Redact = verbatim,
+): string {
+  return `${structureOf(kind, path, text, redact)}\n${headPreview(redact(text))}`;
 }
 
 function shapeOf(value: unknown): string {
@@ -174,7 +202,7 @@ function nounOf(value: unknown): string {
   }
 }
 
-function jsonStructure(text: string): string {
+function jsonStructure(text: string, redact: Redact): string {
   let parsed: unknown;
   try {
     parsed = JSON.parse(text);
@@ -185,7 +213,7 @@ function jsonStructure(text: string): string {
     const first = parsed[0];
     const keys =
       first && typeof first === "object" && !Array.isArray(first)
-        ? `, keys: ${nameList(Object.keys(first))}`
+        ? `, keys: ${nameList(Object.keys(first), redact)}`
         : "";
     return `${shapeOf(parsed)}${keys}`;
   }
@@ -196,18 +224,18 @@ function jsonStructure(text: string): string {
     const nested = keys
       .filter((k) => typeof (parsed as Record<string, unknown>)[k] === "object")
       .slice(0, 3)
-      .map((k) => `${k}: ${shapeOf((parsed as Record<string, unknown>)[k])}`);
-    return `object with ${keys.length} key(s): ${nameList(keys)}${nested.length > 0 ? `; nested ${nested.join("; ")}` : ""}`;
+      .map((k) => `${redact(k)}: ${shapeOf((parsed as Record<string, unknown>)[k])}`);
+    return `object with ${keys.length} key(s): ${nameList(keys, redact)}${nested.length > 0 ? `; nested ${nested.join("; ")}` : ""}`;
   }
   return `JSON ${typeof parsed}`;
 }
 
-function jsonlStructure(text: string): string {
+function jsonlStructure(text: string, redact: Redact): string {
   const lines = text.split("\n").filter((l) => l.trim().length > 0);
   const first = firstParsedRow(lines);
   if (first === undefined) return `${lines.length} JSON rows`;
   const keys = Object.keys(first);
-  return `${lines.length} JSON rows; first row keys: ${nameList(keys)}`;
+  return `${lines.length} JSON rows; first row keys: ${nameList(keys, redact)}`;
 }
 
 function firstParsedRow(lines: string[]): Record<string, unknown> | undefined {
@@ -223,12 +251,12 @@ function firstParsedRow(lines: string[]): Record<string, unknown> | undefined {
   return undefined;
 }
 
-function tableStructure(text: string): string {
+function tableStructure(text: string, redact: Redact): string {
   const lines = text.split("\n").filter((l) => l.trim().length > 0);
   const header = lines[0] ?? "";
   const delimiter = text.includes("\t") ? "\t" : ",";
   const columns = header.split(delimiter).map((c) => c.trim());
-  return `${lines.length} rows, ${columns.length} columns: ${nameList(columns)}`;
+  return `${lines.length} rows, ${columns.length} columns: ${nameList(columns, redact)}`;
 }
 
 const DECLARATION_MODIFIERS =
@@ -244,14 +272,14 @@ const SQL_STATEMENT =
 
 const HEADING = /^#{1,6}\s+(.+)$/;
 
-function codeStructure(path: string, text: string): string {
+function codeStructure(path: string, text: string, redact: Redact): string {
   const language = languageOf(path);
   const lines = lineCount(text);
-  if (language === "Markdown") return headingStructure(text, lines);
-  if (language === "SQL") return sqlStructure(text, lines);
+  if (language === "Markdown") return headingStructure(text, lines, redact);
+  if (language === "SQL") return sqlStructure(text, lines, redact);
   const declarations = topLevelDeclarations(text, language);
   if (declarations.length === 0) return `${language}, ${lines} lines`;
-  return `${language}, ${lines} lines; ${declarations.length} top-level declaration(s): ${nameList(declarations)}`;
+  return `${language}, ${lines} lines; ${declarations.length} top-level declaration(s): ${nameList(declarations, redact)}`;
 }
 
 /** Declarations come from lines with no leading whitespace, which is what
@@ -274,38 +302,38 @@ function topLevelDeclarations(text: string, language: string): string[] {
   return found;
 }
 
-function sqlStructure(text: string, lines: number): string {
+function sqlStructure(text: string, lines: number, redact: Redact): string {
   const found: string[] = [];
   for (const line of text.split("\n")) {
     const statement = line.replace(DECLARATION_MODIFIERS, "").match(SQL_STATEMENT);
     if (statement) found.push(`${statement[1]!.toLowerCase()} ${statement[2]}`);
   }
   if (found.length === 0) return `SQL, ${lines} lines`;
-  return `SQL, ${lines} lines; ${found.length} statement(s): ${nameList(found)}`;
+  return `SQL, ${lines} lines; ${found.length} statement(s): ${nameList(found, redact)}`;
 }
 
-function headingStructure(text: string, lines: number): string {
+function headingStructure(text: string, lines: number, redact: Redact): string {
   const headings: string[] = [];
   for (const line of text.split("\n")) {
     const heading = line.match(HEADING);
     if (heading) headings.push(`${line.match(/^#+/)?.[0] ?? "#"} ${heading[1]!.trim()}`);
   }
   if (headings.length === 0) return `Markdown, ${lines} lines`;
-  return `Markdown, ${lines} lines; ${headings.length} heading(s): ${nameList(headings)}`;
+  return `Markdown, ${lines} lines; ${headings.length} heading(s): ${nameList(headings, redact)}`;
 }
 
-function textStructure(text: string): string {
+function textStructure(text: string, redact: Redact): string {
   const lines = lineCount(text);
   const paragraphs = text.split(/\n\s*\n/).filter((p) => p.trim().length > 0).length;
   const first = text.split("\n").find((l) => l.trim().length > 0) ?? "";
-  return `${lines} lines, ${paragraphs} paragraph(s); first line: ${clip(first.trim(), 80)}`;
+  return `${lines} lines, ${paragraphs} paragraph(s); first line: ${clip(redact(first.trim()), 80)}`;
 }
 
 const NAME_BUDGET = 12;
 const NAME_CHARS = 60;
 
-function nameList(names: string[]): string {
-  const shown = names.slice(0, NAME_BUDGET).map((n) => clip(n, NAME_CHARS));
+function nameList(names: string[], redact: Redact): string {
+  const shown = names.slice(0, NAME_BUDGET).map((n) => clip(redact(n), NAME_CHARS));
   const more = names.length - shown.length;
   return more > 0 ? `${shown.join(", ")} (+${more} more)` : shown.join(", ");
 }
@@ -314,10 +342,8 @@ function clip(text: string, max: number): string {
   return text.length <= max ? text : `${text.slice(0, max)}…`;
 }
 
-function headPreview(label: string | undefined, text: string): string {
-  const flat = text.replace(/\s+/g, " ").trim();
-  const head = flat.length <= FILE_PREVIEW_CHARS ? flat : `${flat.slice(0, FILE_PREVIEW_CHARS)}…`;
-  return label === undefined ? head : `${label}\n${head}`;
+function headPreview(text: string): string {
+  return clip(text.replace(/\s+/g, " ").trim(), FILE_PREVIEW_CHARS);
 }
 
 function languageOf(path: string): string {

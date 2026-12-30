@@ -1270,6 +1270,17 @@ export class LcmStore {
     return rows.map(rToFile);
   }
 
+  /** The text a file was described from, or undefined when no message holds it. */
+  fileBody(fileId: string): string | undefined {
+    const row = this.db
+      .prepare(
+        `SELECT m.text FROM message_files mf JOIN messages m ON m.id = mf.message_id
+          WHERE mf.file_id = ? LIMIT 1`,
+      )
+      .get(fileId) as { text: string } | undefined;
+    return row?.text;
+  }
+
   allFiles(): Array<FileDescriptor & { entryIds: string[] }> {
     const rows = this.stmts.allFiles.all() as Array<Record<string, unknown>>;
     return rows.map((r) => ({
