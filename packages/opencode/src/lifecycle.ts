@@ -62,7 +62,9 @@ export interface HealRunRequest {
   readonly maxNodes?: number;
 }
 
-export type SessionState = "exists" | "gone" | "unknown";
+/** `not-ours` is a session the host does not have, whose sidecar does not carry the
+ * mark of the host's database. Another database can have it. */
+export type SessionState = "exists" | "gone" | "unknown" | "not-ours";
 
 export interface LifecycleDeps {
   readonly sidecars: Sidecars;
@@ -72,7 +74,7 @@ export interface LifecycleDeps {
   readonly prompt: (sessionID: string, text: string) => Promise<unknown>;
   readonly record: (row: Record<string, unknown>) => void;
   readonly heal: (request: HealRunRequest) => Promise<HealOutcome>;
-  /** Whether the host still has a session. */
+  /** Whether the host still has a session, or is known to have had it. */
   readonly sessionState: (sessionID: string) => Promise<SessionState>;
   readonly model?: (sessionID: string) => Promise<ModelRef | undefined>;
   readonly window?: (model: ModelRef) => Promise<number>;
@@ -476,6 +478,8 @@ export const GC_RECENCY_GRACE_MINUTES = 60;
 export const GC_WARN_YOUNG_HOURS = 24;
 const GC_GRACE_MS = GC_RECENCY_GRACE_MINUTES * 60_000;
 const GC_YOUNG_MS = GC_WARN_YOUNG_HOURS * 3_600_000;
+/** Kept sidecars that one answer names. The model reads every line of it. */
+const GC_KEPT_LINES = 20;
 
 function maxSidecarMtime(path: string): { stat: Stats; mtimeMs: number } | undefined {
   try {
@@ -607,7 +611,7 @@ export function gcCommand(deps: LifecycleDeps): CommandDefinition {
       const keptLines =
         kept.length === 0
           ? ""
-          : `\nKept, because it is not known that the session is gone:\n${kept.join("\n")}`;
+          : `\nKept, because it is not known that the session is gone:\n${kept.slice(0, GC_KEPT_LINES).join("\n")}${kept.length > GC_KEPT_LINES ? `\n  … and ${kept.length - GC_KEPT_LINES} more` : ""}\nA sidecar gets its mark when its session is next used. An old one without a mark stays until you delete it with \`--session <id> --force --apply\`.`;
       if (candidates.length === 0) {
         await deps.prompt(
           input.sessionID,
@@ -690,10 +694,16 @@ export function gcCommand(deps: LifecycleDeps): CommandDefinition {
 }
 
 function keptBecause(state: SessionState): string | undefined {
-  if (state === "gone") return undefined;
-  return state === "exists"
-    ? "OpenCode still has this session"
-    : "OpenCode could not say whether it still has this session";
+  switch (state) {
+    case "gone":
+      return undefined;
+    case "exists":
+      return "OpenCode still has this session";
+    case "not-ours":
+      return "it does not carry the mark of this OpenCode database, so another one can have the session";
+    default:
+      return "OpenCode could not say whether it still has this session";
+  }
 }
 
 export function healCommand(deps: LifecycleDeps): CommandDefinition {

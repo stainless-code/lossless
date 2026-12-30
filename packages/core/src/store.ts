@@ -417,6 +417,9 @@ CREATE TABLE IF NOT EXISTS session_file (
   path   TEXT PRIMARY KEY NOT NULL,
   folder TEXT
 );
+CREATE TABLE IF NOT EXISTS owner (
+  mark TEXT PRIMARY KEY NOT NULL
+);
 CREATE VIRTUAL TABLE IF NOT EXISTS messages_fts USING fts5(
   text, entry_id UNINDEXED, content='messages', content_rowid='id'
 );
@@ -1153,6 +1156,18 @@ export class LcmStore {
     return row && rows.length === 1
       ? { path: row.path, folder: row.folder ?? undefined }
       : undefined;
+  }
+
+  /** Note a mark of the host that works with this store. A second host adds its own,
+   * so a store with one mark belongs to nobody else. */
+  addOwner(mark: string): void {
+    this.db.prepare("INSERT OR IGNORE INTO owner (mark) VALUES (?)").run(mark);
+  }
+
+  owners(): string[] {
+    if (!tableColumns(this.db, "owner").has("mark")) return [];
+    const rows = this.db.prepare("SELECT mark FROM owner").all() as Array<{ mark: string }>;
+    return rows.map((row) => row.mark);
   }
 
   hasEntry(entryId: string): boolean {
