@@ -127,6 +127,10 @@ export interface SessionCreateInput {
 /** The created session, reduced to the identity the reader records. */
 export interface SessionInfo {
   readonly id: string;
+  /** One for a repository with its subfolders, worktrees and clones, and one for each
+   * folder without a repository. Older servers called all of those "global". */
+  readonly projectID?: string;
+  readonly location?: { readonly directory?: string };
   readonly parentID?: string;
 }
 

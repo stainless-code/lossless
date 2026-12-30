@@ -51,6 +51,22 @@ export function wordsOf(query: string): WordGroups | undefined {
   return groups.some((group) => group.length === 0) ? undefined : groups;
 }
 
+const STUCK_TOGETHER =
+  /[\p{sc=Han}\p{sc=Hiragana}\p{sc=Katakana}\p{sc=Hangul}\p{sc=Thai}\p{sc=Lao}\p{sc=Khmer}\p{sc=Myanmar}\p{sc=Tibetan}]/u;
+
+/** Whether the index is likely to miss a word of the query: in a language without
+ * spaces, and in Korean, where a word has its particles attached, it knows a word only
+ * where it happens to stand alone. */
+export function isStuckTogether(query: string): boolean {
+  return STUCK_TOGETHER.test(query);
+}
+
+/** Whether every word of a query is long enough for a piece that is no word itself. */
+export function hasPieces(query: string): boolean {
+  const words = wordsOf(query)?.flat() ?? [];
+  return words.length > 0 && words.every((word) => word.length > 2);
+}
+
 export interface TextSearch {
   hits: GrepHit[];
   /** Messages looked at. */

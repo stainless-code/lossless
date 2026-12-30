@@ -2,19 +2,24 @@ import { existsSync, mkdtempSync, readFileSync, statSync, writeFileSync } from "
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { LcmStore, ingestEntries } from "lossless-core";
+import {
+  ingestEntries,
+  LcmStore,
+  SESSION_HITS_LIMIT,
+  SESSION_SCAN_LIMIT,
+  SESSION_SEARCH_DEADLINE_MS,
+} from "lossless-core";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
-  CROSS_SESSION_DEADLINE_MS,
-  CROSS_SESSION_HITS_LIMIT,
   CROSS_SESSION_PER_STORE_HITS,
-  CROSS_SESSION_STORE_LIMIT,
   searchPastSessions,
+  type SessionProject,
+  sessionsOfProject,
 } from "../src/cross-session.ts";
 import type { ToolExecuteContext } from "../src/host.ts";
 import { Sidecars } from "../src/sidecars.ts";
-import { expandAnswer, grepAnswer } from "../src/tools.ts";
+import { expandAnswer, grepAnswer, searchAnswer } from "../src/tools.ts";
 
 const CURRENT = "ses_current";
 const PAST = "ses_past";
@@ -83,20 +88,123 @@ describe("cross-session recall", () => {
     // Two looks at the index and one at the text, then the time is over.
     let clock = 0;
     const cut = search("absent", () => (clock += 400));
-    expect(cut).toMatchObject({ hits: 0, scanned: 2, stoppedBy: "text" });
-    expect(cut.text).toContain("deadline");
-    expect(search("absent")).not.toHaveProperty("stoppedBy");
+    expect(cut).toMatchObject({ scanned: 2, textStopped: "deadline", readInFull: 0 });
+    expect(cut).not.toHaveProperty("stopped");
+    expect(cut.text).toContain("The text itself was read in 0 of 2 session(s)");
+    expect(search("absent")).not.toHaveProperty("textStopped");
     // The same when it ends inside the last session.
     clock = 0;
     const last = { list: () => sidecars.list().filter((ref) => ref.id === "ses_a") };
     const within = { past: last, redact: identity, now: () => (clock += 400) };
-    expect(searchPastSessions(within, undefined, "absent").stoppedBy).toBe("text");
+    expect(searchPastSessions(within, undefined, "absent").textStopped).toBe("deadline");
+    // What is wrong with the question itself is said, not taken for no match.
+    const wrong = { dateStart: -1 };
+    const refused = searchPastSessions({ past, redact: identity }, undefined, "token", wrong);
+    expect(refused).toMatchObject({ hits: 0, scanned: 0 });
+    expect(refused.text).toContain("must be a non-negative timestamp");
+    expect(refused.text).not.toMatch(/No matches|not searched/);
     // One session gets its share once, not once for each place.
     seed(dir, "ses_many", [
       ...Array.from({ length: 6 }, () => "one zebra"),
       ...Array.from({ length: 9 }, () => "two zebras"),
     ]);
     expect(search("zebra")).toMatchObject({ hits: CROSS_SESSION_PER_STORE_HITS, sessions: 1 });
+  });
+
+  it("reads the text of all sessions only when the index has no more than earlier searches", () => {
+    const dir = tempDir();
+    seed(dir, "ses_plain", ["hello"]);
+    seed(dir, "ses_place", ["class tokenRefreshGuard"]);
+    const add = (sessionID: string, role: "user" | "toolResult", text: string) => {
+      const store = new LcmStore(join(dir, `${sessionID}.sqlite`));
+      store.insertMessage({ entryId: "x", role, text, tokens: 1, timestamp: 1 });
+      store.close();
+    };
+    add("ses_search", "toolResult", 'tool lcm_expand_query {"prompt":"RefreshGuard"}\nnot there');
+    add("ses_question", "user", "where is RefreshGuard?");
+    const at = (id: string, file = id) => ({ id, path: join(dir, `${file}.sqlite`) });
+    const listOf = (newest: string) => [
+      at(newest),
+      ...Array.from({ length: 22 }, (_, i) => at(`ses_${i}`, "ses_plain")),
+      at("ses_place"),
+    ];
+    const search = (newest: string, query = "RefreshGuard") =>
+      searchPastSessions(
+        { past: { list: () => listOf(newest) }, redact: identity },
+        undefined,
+        query,
+      );
+    const all = search("ses_search");
+    expect(all).toMatchObject({ hits: 2, sessions: 2, scanned: 24, readInFull: 24 });
+    expect(all.text).not.toContain("by index only");
+    const newest = search("ses_question");
+    expect(newest).toMatchObject({ hits: 1, scanned: 24, readInFull: 20, textStopped: "enough" });
+    expect(newest.text).toContain("The text itself was read in 20 of 24 session(s)");
+    expect(newest.text).toContain("a piece of each word that is not a word by itself");
+    expect(search("ses_question", "efreshGuard")).toMatchObject({ hits: 2, readInFull: 24 });
+    const words = search("ses_question", "RefreshGuard NOT absent");
+    expect(words).toMatchObject({ hits: 1, readInFull: 0 });
+  });
+
+  describe("in the scope of this project", () => {
+    const projects: Record<string, SessionProject | undefined> = {
+      [CURRENT]: { id: "p1", directory: "/work/app" },
+      ses_same: { id: "p1", directory: "/work/app/sub" },
+      ses_folder: { id: "older", directory: "/work/app" },
+      ses_other: { id: "p2", directory: "/work/client" },
+      ses_empty: {},
+    };
+    const scoped = (
+      projectOf = (id: string) =>
+        id === "ses_gone"
+          ? Promise.reject(new Error("no such session"))
+          : Promise.resolve(projects[id]),
+    ) => {
+      const dir = tempDir();
+      for (const id of ["ses_same", "ses_folder", "ses_other", "ses_empty", "ses_gone"]) {
+        seed(dir, id, [`the walrus of ${id}`]);
+      }
+      const { recall, sidecars } = deps(dir);
+      const pastSessions = { ...recall.pastSessions, projectOf };
+      return {
+        ask: (scope: string) =>
+          searchAnswer({ ...recall, pastSessions }, contextOf(CURRENT), { query: "walrus", scope }),
+        sidecars,
+      };
+    };
+    const found = (text: string) =>
+      [...text.matchAll(/^\[lcm:session (\w+)\]/gm)].map((m) => m[1]!).sort();
+
+    it("finds only sessions of the same repository or folder, and counts the unknown ones", async () => {
+      const { ask, sidecars } = scoped();
+      const text = await ask("sessions");
+      expect(found(text)).toEqual(["ses_folder", "ses_same"]);
+      expect(text).not.toContain("ses_other");
+      expect(text).toContain(
+        "2 sessions of an unknown project were not searched; scope all_sessions includes them.",
+      );
+      const all = await ask("all_sessions");
+      expect(found(all)).toHaveLength(5);
+      expect(all).not.toContain("unknown project");
+      sidecars.close();
+    });
+
+    it("searches nothing when the project of this session is not known", async () => {
+      const { ask, sidecars } = scoped(() => Promise.resolve(undefined));
+      const text = await ask("sessions");
+      expect(text).toContain("does not tell the project of this session");
+      expect(text).not.toContain("walrus");
+      sidecars.close();
+    });
+
+    it("does not wait for a host that does not answer", async () => {
+      const past = {
+        list: () => [{ id: "ses_same", path: "x" }],
+        projectOf: (id: string) =>
+          id === CURRENT ? Promise.resolve(projects[id]) : new Promise<undefined>(() => {}),
+      };
+      expect(await sessionsOfProject(past, CURRENT, 20)).toEqual({ refs: [], unknown: 1 });
+    });
   });
 
   it("labels a hit from another sidecar and never reads the calling session", () => {
@@ -107,7 +215,7 @@ describe("cross-session recall", () => {
     try {
       const found = grepAnswer(recall, contextOf(CURRENT), {
         query: "ORCHID",
-        scope: "sessions",
+        scope: "all_sessions",
       });
       expect(found).toContain("ORCHID-7319");
       expect(found).toContain(`[lcm:session ${PAST}]`);
@@ -117,17 +225,10 @@ describe("cross-session recall", () => {
       // reachable only through the default scope, where this deps has no store.
       const own = grepAnswer(recall, contextOf(CURRENT), {
         query: "MARIGOLD",
-        scope: "sessions",
+        scope: "all_sessions",
       });
       expect(own).not.toContain("MARIGOLD-4421");
       expect(own).toContain("No matches");
-
-      // OpenCode keeps one global sidecar directory, so the two scopes agree.
-      const all = grepAnswer(recall, contextOf(CURRENT), {
-        query: "ORCHID",
-        scope: "all_sessions",
-      });
-      expect(all).toContain(`[lcm:session ${PAST}]`);
     } finally {
       sidecars.close();
     }
@@ -179,7 +280,7 @@ describe("cross-session recall", () => {
     try {
       const found = grepAnswer(recall, contextOf(CURRENT), {
         query: "ORCHID",
-        scope: "sessions",
+        scope: "all_sessions",
       });
       expect(found).toContain("ORCHID-7319");
       expect(found).toContain("skipped 1 unreadable");
@@ -198,41 +299,39 @@ describe("cross-session recall", () => {
         {
           past: recall.pastSessions,
           redact: identity,
-          now: () => (calls++ === 0 ? 0 : CROSS_SESSION_DEADLINE_MS + 1),
+          now: () => (calls++ === 0 ? 0 : SESSION_SEARCH_DEADLINE_MS + 1),
         },
         CURRENT,
         "walrus",
       );
-      expect(result.stoppedBy).toBe("deadline");
-      expect(result.text).toContain("deadline");
+      expect(result.stopped).toEqual({ by: "deadline", notReached: 1 });
+      expect(result.text).toContain("Stopped after 1.5 seconds; 1 older session was not searched.");
     } finally {
       sidecars.close();
     }
   });
 
-  it("reports the store cap and the hit cap", () => {
-    const storesDir = tempDir();
-    for (let index = 0; index < CROSS_SESSION_STORE_LIMIT + 2; index++) {
-      seed(storesDir, `ses_many_${index}`, ["walrus sighted"]);
-    }
-    const many = new Sidecars(storesDir);
-    try {
-      const storeCapped = searchPastSessions(
-        {
-          past: { list: (exclude?: string) => many.list(exclude) },
-          redact: identity,
-          now: () => 0,
-        },
-        CURRENT,
-        "walrus",
-      );
-      expect(storeCapped.hits).toBe(CROSS_SESSION_STORE_LIMIT);
-      expect(storeCapped.stoppedBy).toBe("stores");
-      expect(storeCapped.text).toContain(`${CROSS_SESSION_STORE_LIMIT}-store cap`);
-    } finally {
-      many.close();
-    }
+  it("searches the newest sessions up to the limit, and names what is left", () => {
+    const list = Array.from({ length: SESSION_SCAN_LIMIT + 2 }, (_, index) => ({
+      id: `ses_${index}`,
+      path: join(tmpdir(), "no-such-folder", `${index}.sqlite`),
+    }));
+    const dir = tempDir();
+    seed(dir, "ses_last", ["walrus sighted"]);
+    list[SESSION_SCAN_LIMIT - 1] = { id: "ses_last", path: join(dir, "ses_last.sqlite") };
+    const result = searchPastSessions(
+      { past: { list: () => list }, redact: identity, now: () => 0 },
+      CURRENT,
+      "walrus",
+    );
+    expect(result.hits).toBe(1);
+    expect(result.stopped).toEqual({ by: "sessions", notReached: 2 });
+    expect(result.text).toContain(
+      `This covers the newest ${SESSION_SCAN_LIMIT} sessions; 2 older sessions were not searched.`,
+    );
+  });
 
+  it("stops at the limit of hits", () => {
     const hitsDir = tempDir();
     for (let index = 0; index < 5; index++) {
       seed(
@@ -252,9 +351,9 @@ describe("cross-session recall", () => {
         CURRENT,
         "narwhal",
       );
-      expect(hitCapped.hits).toBe(CROSS_SESSION_HITS_LIMIT);
-      expect(hitCapped.stoppedBy).toBe("hits");
-      expect(hitCapped.text).toContain(`${CROSS_SESSION_HITS_LIMIT}-hit cap`);
+      expect(hitCapped.hits).toBe(SESSION_HITS_LIMIT);
+      expect(hitCapped.stopped).toEqual({ by: "hits", notReached: 1 });
+      expect(hitCapped.text).toContain("Stopped at the limit of matches; 1 older session was not");
     } finally {
       chatty.close();
     }
@@ -271,7 +370,7 @@ describe("cross-session recall", () => {
     const { sidecars, recall } = deps(dir);
     try {
       expect(
-        grepAnswer(recall, contextOf(CURRENT), { query: "ORCHID", scope: "sessions" }),
+        grepAnswer(recall, contextOf(CURRENT), { query: "ORCHID", scope: "all_sessions" }),
       ).toContain("ORCHID-7319");
       expect(
         expandAnswer(recall, contextOf(CURRENT), {

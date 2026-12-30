@@ -238,8 +238,8 @@ test("session list: the newest are found among any number of sessions", () => {
         storesDir: f.storesDir,
         ...(limit === undefined ? {} : { limit }),
       }).map((ref) => ref.sessionFile);
-    assert.deepEqual(list(), newest.slice(0, SESSION_SCAN_LIMIT));
-    assert.deepEqual(list(300), newest.slice(0, 300), "a higher limit needs nothing else");
+    assert.deepEqual(list(), newest);
+    assert.deepEqual(list(20), newest.slice(0, 20));
   } finally {
     f.cleanup();
   }
@@ -265,7 +265,10 @@ test("session list: one that takes too long keeps the newest, and the search say
     assert.deepEqual(listSessions(roots), listSessions(roots), "equal dates keep one order");
     const late = sessionsForScope({ ...roots, scope: "all_sessions", cwd: "/p", deadlineAt: -1 });
     assert.deepEqual(late, { refs: [], unread: 5 });
-    assert.equal(searchSessions(late.refs, "x", { unread: late.unread }).truncated, true);
+    assert.deepEqual(searchSessions(late.refs, "x", { unread: late.unread }).stopped, {
+      by: "deadline",
+      notReached: 5,
+    });
   } finally {
     f.cleanup();
   }
@@ -305,7 +308,7 @@ test("search across sessions: finds a past session's decision, not another proje
     assert.equal(result.hits[0]!.session, hashSessionPath(pastSession));
     assert.equal(result.hits[0]!.entryId, "e00");
     assert.equal(result.scanned, 1);
-    assert.equal(result.truncated, false);
+    assert.equal(result.stopped, undefined);
     assert.equal(result.skipped.missing, 0);
     assert.match(
       formatSessionHits(result, redactSecrets),
@@ -329,7 +332,9 @@ test("search across sessions: finds a past session's decision, not another proje
     assert.equal(all.hits.length, 2, "every project when the scope says so");
     assert.equal(new Set(all.hits.map((h) => h.session)).size, 2);
 
-    const none = searchSessions(refs, "a phrase that exists nowhere");
+    const none = searchSessions(refs, "a phrase that exists nowhere", {
+      redact: redactSecrets,
+    });
     assert.equal(none.hits.length, 0);
     assert.equal(formatSessionHits(none, redactSecrets), "No matches in 1 past session(s).");
   } finally {
@@ -450,7 +455,7 @@ test("search across sessions: the deadline ends the scan and says so", () => {
     const complete = searchSessions(refs, "WAL probe", { deadlineMs: 60_000 });
     assert.equal(complete.scanned, 4);
     assert.equal(complete.hits.length, 4);
-    assert.equal(complete.truncated, false);
+    assert.equal(complete.stopped, undefined);
 
     let clock = 0;
     const expired = searchSessions(refs, "WAL probe", {
@@ -458,14 +463,56 @@ test("search across sessions: the deadline ends the scan and says so", () => {
       now: () => (clock += 1_000),
     });
     assert.equal(expired.scanned, 0);
-    assert.equal(expired.truncated, true);
-    assert.equal(expired.hits.length, 0);
-    assert.match(formatSessionHits(expired, redactSecrets), /not a complete answer/);
+    assert.deepEqual(expired.stopped, { by: "deadline", notReached: 4 });
+    assert.equal(
+      formatSessionHits(expired, redactSecrets),
+      "No matches in 0 past session(s). Stopped after 1.5 seconds; 4 older sessions were not searched. The same search again can reach further.",
+    );
 
     const capped = searchSessions(refs, "WAL probe", { limit: 2, deadlineMs: 60_000 });
     assert.equal(capped.hits.length, 2);
-    assert.equal(capped.truncated, true);
+    assert.deepEqual(capped.stopped, { by: "hits", notReached: 2 });
     assert.equal(capped.scanned, 2);
+    assert.match(
+      formatSessionHits(capped, redactSecrets),
+      /\nStopped at the limit of matches; 2 older sessions were not searched\. Narrow/,
+    );
+  } finally {
+    f.cleanup();
+  }
+});
+
+test("search across sessions: more than twenty are searched, and what is beyond the limit is named", () => {
+  const f = fixture();
+  try {
+    const count = SESSION_SCAN_LIMIT + 1;
+    const at = (n: number) => new Date(Date.UTC(2026, 0, 1) + n * 60_000).toISOString();
+    for (let i = 0; i < count; i++) {
+      const file = f.session("--p--", `${i}.jsonl`, header("/p", at(i)));
+      // Files without a table of messages, but for the oldest two.
+      if (i < 2) f.store(file, [`walrus ${i}`]).close();
+      else writeFileSync(sessionStorePath(f.storesDir, file), "");
+    }
+    const refs = listSessions({ sessionsRoot: f.sessionsRoot, storesDir: f.storesDir });
+    const result = searchSessions(refs, "walrus", {
+      deadlineMs: 60_000,
+      redact: redactSecrets,
+    });
+    assert.deepEqual(
+      result.hits.map((hit) => hit.text),
+      ["walrus 1"],
+      "the last one within the limit",
+    );
+    assert.deepEqual(result.stopped, { by: "sessions", notReached: 1 });
+    let clock = 0;
+    const late = searchSessions(refs, "walrus", { deadlineMs: 1, now: () => (clock += 1_000) });
+    assert.deepEqual(late.stopped, { by: "deadline", notReached: count }, "those beyond it too");
+    assert.match(
+      formatSessionHits(result, redactSecrets),
+      new RegExp(
+        `\\nThis covers the newest ${SESSION_SCAN_LIMIT} sessions; 1 older session was not searched\\.$`,
+      ),
+    );
   } finally {
     f.cleanup();
   }

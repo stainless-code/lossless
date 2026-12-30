@@ -12,7 +12,13 @@ import {
   type RecallToolDeps as CoreRecallDeps,
 } from "lossless-core";
 
-import { openPastSession, searchPastSessions, type PastSessions } from "./cross-session.ts";
+import {
+  openPastSession,
+  type PastSessions,
+  type ProjectSessions,
+  searchPastSessions,
+  sessionsOfProject,
+} from "./cross-session.ts";
 import type { ToolEditor, ToolExecuteContext } from "./host.ts";
 import type { Reader } from "./reader.ts";
 
@@ -26,6 +32,8 @@ export interface RecallDeps {
   readonly record?: (row: Record<string, unknown>) => void;
   /** The sidecars a cross-session scope scans. Absent answers explained. */
   readonly pastSessions?: PastSessions;
+  /** What the scope `sessions` reads. Without it that scope reads nothing. */
+  readonly project?: ProjectSessions;
   /** The session whose sidecar this call reads. A reader child maps to its
    * parent, so its rows and its exclusion name the parent, not the child. */
   readonly sessionOf?: (sessionId: string) => string;
@@ -36,6 +44,9 @@ export interface RecallDeps {
 
 export { NO_STORE };
 
+const UNKNOWN_PROJECT =
+  "LCM: OpenCode does not tell the project of this session, so no past session was searched. The scope all_sessions searches those of every project.";
+
 /** Register the three recall tools on the host tool registry. The
  * descriptions match the loop tools core hands the reader, so both present
  * the same tools. */
@@ -44,7 +55,7 @@ export function registerRecallTools(editor: ToolEditor, deps: RecallDeps): void 
     name: "lcm_grep",
     options: { codemode: false },
     description:
-      "Full-text search over the stored session history. Each hit names the summary (#N) that covers it, which lcm_expand reads. `scope` widens the search: session (default) reads this session, while sessions and all_sessions read the other sessions' sidecars in this sidecar directory. OpenCode keeps one global sidecar directory, so sessions and all_sessions are equivalent today and no project index is kept. A past-session hit is a labelled pointer, [lcm:session <id>], and lcm_expand({session, entry_id}) reads it. Messages that were undone are left out unless include_removed is set.",
+      "Full-text search over the stored session history. Each hit names the summary (#N) that covers it, which lcm_expand reads. `scope` widens the search: session (default) reads this session, sessions reads the past sessions of this project, and all_sessions those of every project. A past-session hit is a labelled pointer, [lcm:session <id>], and lcm_expand({session, entry_id}) reads it. Messages that were undone are left out unless include_removed is set.",
     input: {
       type: "object",
       properties: {
@@ -72,12 +83,12 @@ export function registerRecallTools(editor: ToolEditor, deps: RecallDeps): void 
           type: "string",
           enum: [...RECALL_SCOPES],
           description:
-            "session (default), sessions, or all_sessions. The last two are equivalent here because the sidecar directory is global.",
+            "session (default) is this session, sessions the past ones of this project, all_sessions those of every project.",
         },
       },
       required: ["query"],
     },
-    execute: (input, context) => Promise.resolve({ content: grepAnswer(deps, context, input) }),
+    execute: async (input, context) => ({ content: await searchAnswer(deps, context, input) }),
   });
   editor.add({
     name: "lcm_describe",
@@ -198,6 +209,20 @@ export function registerExpandQueryTool(
   });
 }
 
+/** `grepAnswer`, after the host has told which past sessions belong to this project. */
+export async function searchAnswer(
+  deps: RecallDeps,
+  context: ToolExecuteContext,
+  input: unknown,
+): Promise<string> {
+  const past = deps.pastSessions;
+  if (asRecord(input).scope !== "sessions" || past === undefined) {
+    return grepAnswer(deps, context, input);
+  }
+  const project = await sessionsOfProject(past, sessionFor(deps, context));
+  return grepAnswer(project === undefined ? deps : { ...deps, project }, context, input);
+}
+
 export function grepAnswer(deps: RecallDeps, context: ToolExecuteContext, input: unknown): string {
   return coreGrepAnswer(toCoreDeps(deps), context.sessionID, input);
 }
@@ -236,7 +261,12 @@ function toCoreDeps(deps: RecallDeps): CoreRecallDeps {
     sessionOf: deps.sessionOf,
     isReader: deps.isReader,
     searchPast: (session, query, scope, limit, filters) => {
+      const { project } = deps;
+      if (scope === "sessions" && project === undefined) {
+        return { text: UNKNOWN_PROJECT, hits: 0, scanned: 0, skipped: 0 };
+      }
       const result = searchPastSessions({ past, redact: deps.redact }, session, query, {
+        ...(scope === "sessions" && project !== undefined ? { project } : {}),
         ...(typeof limit === "number" ? { limit } : {}),
         ...(filters?.role === undefined ? {} : { role: filters.role }),
         ...(filters?.dateStart === undefined ? {} : { dateStart: filters.dateStart }),

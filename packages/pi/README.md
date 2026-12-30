@@ -86,14 +86,23 @@ the budget per call.
 
 A new session starts empty. `lcm_grep` reaches the ones before it with
 `scope`: `"sessions"` searches this project's past sessions, `"all_sessions"`
-every project, and both walk the most recent 20 past sessions and grep their
+every project, and both walk the past sessions from the newest on and grep their
 stores under a wall-clock deadline. Nothing is injected: a hit from a past session is a
 pointer, labelled with that session, its date and its working directory, and the
 model reads it with `lcm_expand_query({ session: "<hash>", entry_id: "<id>" })`,
 which returns findings tagged as a past session's history. Cross-session recall
 is therefore always a tool call the model chose, never text that appeared by
-itself. A search stops at 20 stores, 40 hits, or 1.5 seconds, whichever comes
-first.
+itself. A search stops at 300 sessions, 40 hits, or 1.5 seconds, whichever comes
+first, and says how many older sessions it did not reach. The first search after
+the computer started reads from the disk and reaches fewer of them.
+
+It asks the index of every session, which knows whole words, and then reads the text
+itself in the newest 20. In the others it reads the text only when the index found
+nothing but earlier searches, or for a script in which the index often misses a word,
+such as Chinese, Japanese, Korean or Thai. The answer says in how many sessions the text
+was read. To read further back, search for a piece of each word that is not a word by
+itself: `efreshGuard` finds `tokenRefreshGuard`, and the index has no match for it that
+would end the search early.
 
 The scan reads session files for their one-line header (`cwd`, id, timestamp)
 and opens their stores read-only, so it never migrates, repairs or writes

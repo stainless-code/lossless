@@ -13,6 +13,8 @@ import {
 } from "../src/index.ts";
 import { wordsOf } from "../src/text-search.ts";
 
+type SessionRow = ["user" | "assistant" | "toolResult", string];
+
 const same = (text: string): string => text;
 
 function storeOf(texts: readonly string[], path = ":memory:"): LcmStore {
@@ -346,9 +348,10 @@ describe("a query over past sessions", () => {
     expect(formatSessionHits(both, same)).toMatch(
       /\[lcm:session c .*\nIn the text itself, also inside longer words:\n\[lcm:session b /,
     );
-    expect(search("refreshguard")).toMatchObject({ scanned: 3, truncated: false, textCut: false });
+    expect(search("refreshguard")).toMatchObject({ scanned: 3 });
     expect(formatSessionHits(search("hello"), same)).not.toContain("In the text itself");
-    expect(search("absent")).toMatchObject({ hits: [], truncated: false, textCut: false });
+    expect(search("absent")).not.toHaveProperty("textStopped");
+    expect(search("absent")).not.toHaveProperty("stopped");
     expect(search("token", { limit: 1 }).hits).toHaveLength(1);
   });
 
@@ -365,16 +368,190 @@ describe("a query over past sessions", () => {
   it("is not a complete answer when the time ended before the text was read", () => {
     let clock = 0;
     const cut = search("refreshguard", { now: () => (clock += 250) });
-    expect(cut).toMatchObject({ hits: [], scanned: 3, truncated: false, textCut: true });
-    expect(formatSessionHits(cut, same)).toContain("not a complete answer");
+    expect(cut).toMatchObject({
+      hits: [],
+      scanned: 3,
+      textStopped: "deadline",
+      readInFull: 1,
+    });
+    expect(cut).not.toHaveProperty("stopped");
+    expect(formatSessionHits(cut, same)).toContain("The text itself was read in 1 of 3 session(s)");
     // The same when it ends inside the last session.
     clock = 0;
     const long = [refOf("d", [...TEXTS, "tokenRefreshGuard"])];
     const within = search("absent", { now: () => (clock += 250) }, long);
-    expect(within).toMatchObject({ hits: [], scanned: 1, textCut: true });
+    expect(within).toMatchObject({ hits: [], scanned: 1, textStopped: "deadline", readInFull: 0 });
     clock = 0;
     const some = search("nothing", { now: () => (clock += 250) }, long);
     expect(some.hits).toHaveLength(1);
-    expect(formatSessionHits(some, same)).toContain("before the text of every session was read");
+    expect(formatSessionHits(some, same)).toContain(
+      "The text itself was read in 0 of 1 session(s)",
+    );
+  });
+
+  /** Many sessions, the newest first. Those without rows of their own share a store. */
+  const past = (name: string, count: number, own: Record<number, SessionRow[]>): SessionRef[] => {
+    const plain = refOf(`${name}-plain`, ["hello", "nothing here"]);
+    return Array.from({ length: count }, (_, i) => {
+      const rows = own[i];
+      if (rows === undefined) return { ...plain, hash: `${name}${i}`, sessionId: `${name}${i}` };
+      const ref = refOf(`${name}${i}`, []);
+      const store = new LcmStore(ref.storePath);
+      rows.forEach(([role, text], at) =>
+        store.insertMessage({ entryId: `e${at}`, role, text, tokens: 1, timestamp: at }),
+      );
+      store.close();
+      return ref;
+    });
+  };
+  const sessionsOf = (found: { hits: ReadonlyArray<{ session: string }> }) => [
+    ...new Set(found.hits.map((hit) => hit.session)),
+  ];
+  const PLACE: SessionRow[] = [["user", "class tokenRefreshGuard"]];
+
+  it.each<[string, SessionRow[]]>([
+    [
+      "a search in Pi",
+      [
+        ["assistant", 'Let me look.\n[tool:lcm_grep] {"query":"RefreshGuard"}'],
+        ["toolResult", 'No matches for "RefreshGuard" in session history.'],
+      ],
+    ],
+    [
+      "a question in Pi, with another call beside it",
+      [
+        ["assistant", '[tool:bash] {}\n[tool:lcm_expand_query] {"prompt":"RefreshGuard?"}'],
+        ["toolResult", "file.txt"],
+        ["toolResult", "RefreshGuard is not in the history."],
+      ],
+    ],
+    [
+      "a search in OpenCode",
+      [["toolResult", 'tool lcm_grep {"query":"RefreshGuard"}\nNo matches']],
+    ],
+    ["reading in OpenCode", [["toolResult", 'tool lcm_expand {"id":4}\nuser: RefreshGuard']]],
+  ])("does not take %s of yesterday for a match", (name, rows) => {
+    const found = search("RefreshGuard", {}, past(name, 25, { 0: rows, 24: PLACE }));
+    expect(sessionsOf(found)).toEqual([`${name}0`, `${name}24`]);
+    expect(found).toMatchObject({ scanned: 25, readInFull: 25 });
+    expect(formatSessionHits(found, same)).not.toContain("by index only");
+  });
+
+  it.each<[string, SessionRow[]]>([
+    ["a question", [["user", "where do we use RefreshGuard?"]]],
+    [
+      "another tool in Pi",
+      [
+        ["assistant", '[tool:bash] {"command":"ls"}'],
+        ["toolResult", "RefreshGuard and more"],
+      ],
+    ],
+    ["another tool in OpenCode", [["toolResult", "tool bash {}\ntool lcm_grep RefreshGuard"]]],
+  ])("ends with the newest sessions when %s has the word, and says so", (name, rows) => {
+    const refs = past(name, 25, { 3: rows, 19: PLACE, 20: PLACE });
+    const found = search("RefreshGuard", {}, refs);
+    expect(sessionsOf(found)).toEqual([`${name}3`, `${name}19`]);
+    expect(found).toMatchObject({ scanned: 25, readInFull: 20, textStopped: "enough" });
+    const answer = formatSessionHits(found, same);
+    expect(answer).toContain(
+      "The text itself was read in 20 of 25 session(s), from the newest on.",
+    );
+    // What it says to do reaches the rest.
+    expect(answer).toContain("search for a piece of each word that is not a word by itself");
+    expect(sessionsOf(search("efreshGuard", {}, refs))).toEqual([3, 19, 20].map((i) => name + i));
+  });
+
+  it("gives advice for each word, and none where it would not help", () => {
+    const list = past("advice", 25, {
+      0: [["user", "refresh, AI, a"]],
+      24: [["user", "tokenrefreshguard, MAIN"]],
+    });
+    const either = search("refresh OR guard", {}, list);
+    expect(formatSessionHits(either, same)).toContain("a piece of each word");
+    expect(sessionsOf(search("efresh OR uard", {}, list))).toEqual(["advice0", "advice24"]);
+    for (const query of ["AI", "a", "refresh OR AI"]) {
+      const answer = formatSessionHits(search(query, {}, list), same);
+      expect(answer).toContain("read in 20 of 25 session(s)");
+      expect(answer).not.toContain("a piece of");
+    }
+  });
+
+  it.each([
+    ["Japanese", "鍵", "合鍵を引き出しに保存した"],
+    ["Thai", "กุญแจ", "เก็บไว้ในพวงกุญแจ"],
+    ["Korean", "키체인", "액세스 토큰을 키체인에 저장"],
+  ])("reads on in %s, where the index has a word only by chance", (name, word, sentence) => {
+    const found = search(
+      word,
+      {},
+      past(name, 25, { 0: [["user", word]], 24: [["user", sentence]] }),
+    );
+    expect(sessionsOf(found)).toEqual([`${name}0`, `${name}24`]);
+    expect(found.readInFull).toBe(25);
+  });
+
+  it("counts the newest that can be read, and gives no advice that does not help", () => {
+    const broken = Array.from({ length: 30 }, (_, i) => ({
+      ...refs[0]!,
+      hash: `broken${i}`,
+      storePath: join(dir, "no-such-store.db"),
+    }));
+    const list = [
+      ...broken,
+      ...past("behind", 25, { 0: [["user", "RefreshGuard"]], 19: PLACE, 20: PLACE }),
+    ];
+    const found = search("RefreshGuard", {}, list);
+    expect(sessionsOf(found)).toEqual(["behind0", "behind19"]);
+    expect(found).toMatchObject({ scanned: 25, readInFull: 20 });
+    // Only the index knows NOT, so no text is read for it, however it is asked.
+    const words = formatSessionHits(search("RefreshGuard NOT absent", {}, list), same);
+    expect(words).toContain("read in 0 of 25 session(s)");
+    expect(words).not.toContain("a piece of");
+  });
+
+  it("takes little time when the index has a match, and the time that is there when not", () => {
+    // Each look at the clock is a millisecond: one for a session, one for a message.
+    const rows = Array.from({ length: 20 }, (): SessionRow => ["user", "a line"]);
+    const ref = past("long", 1, { 0: rows })[0]!;
+    const refs = Array.from({ length: 200 }, (_, i) => ({ ...ref, hash: `long${i}` }));
+    refs[0] = past("hit", 1, { 0: [["user", "RefreshGuard"]] })[0]!;
+    const timeOf = (query: string) => {
+      let clock = 0;
+      return search(query, { now: () => ++clock }, refs);
+    };
+    const short = timeOf("RefreshGuard");
+    expect(short).toMatchObject({ scanned: 200, readInFull: 20 });
+    expect(short.elapsedMs).toBeLessThan(700);
+    const long = timeOf("absent");
+    expect(long).toMatchObject({ scanned: 200, textStopped: "deadline" });
+    expect(long.elapsedMs).toBeGreaterThan(1_500);
+    expect(formatSessionHits(long, same)).toMatch(
+      /^No matches in 200 past session\(s\)\. The text itself was read in \d\d of 200 session\(s\).* The time was over\.$/,
+    );
+  });
+
+  it("reaches further back with a date when the time was over", () => {
+    const at = (i: number, text: string) => {
+      const ref = refOf(`dated${i}`, []);
+      const store = new LcmStore(ref.storePath);
+      for (let row = 0; row < 20; row++) {
+        store.insertMessage({
+          entryId: `e${row}`,
+          role: "user",
+          text: row === 7 ? text : "a line",
+          tokens: 1,
+          timestamp: 1_000 - i,
+        });
+      }
+      store.close();
+      return ref;
+    };
+    const refs = Array.from({ length: 8 }, (_, i) => at(i, i === 7 ? "tokenRefreshGuard" : "x"));
+    const timed = (more: object) => {
+      let clock = 0;
+      return search("RefreshGuard", { now: () => ++clock, deadlineMs: 80, ...more }, refs);
+    };
+    expect(timed({})).toMatchObject({ hits: [], scanned: 8, textStopped: "deadline" });
+    expect(sessionsOf(timed({ dateEnd: 994 }))).toEqual(["dated7"]);
   });
 });

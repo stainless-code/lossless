@@ -1623,6 +1623,19 @@ export class LcmStore {
     }
   }
 
+  /** The message whose tool calls a result belongs to: the last one in front of it
+   * that is no result itself. */
+  callerOf(entryId: string): StoredMessage | undefined {
+    const row = this.db
+      .prepare(
+        `SELECT entry_id FROM messages
+          WHERE rowid < (SELECT rowid FROM messages WHERE entry_id = ?) AND role <> 'toolResult'
+          ORDER BY rowid DESC LIMIT 1`,
+      )
+      .get(entryId) as { entry_id: string } | undefined;
+    return row === undefined ? undefined : this.messageByEntryId(String(row.entry_id));
+  }
+
   /** The row of every match, so that another way of searching can leave them out. */
   grepIds(pattern: string, opts?: RecallFilter): Set<number> {
     const extra = recallPredicates(opts ?? {});
