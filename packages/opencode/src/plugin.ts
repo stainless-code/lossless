@@ -39,6 +39,7 @@ import {
 import { storedEntries } from "./map.ts";
 import { appendMetricRow } from "./metrics.ts";
 import { opencodeModelHost, summarizerCatalogue } from "./model-host.ts";
+import { createOwnership } from "./owner.ts";
 import { runLosslessPass } from "./pass.ts";
 import { DEFAULT_READER_TIMEOUT_MS, createReader } from "./reader.ts";
 import { Sidecars } from "./sidecars.ts";
@@ -118,6 +119,17 @@ export async function setupOpencodeLossless(
   const say = (sessionID: string, text: string): Promise<unknown> =>
     ctx.session.prompt({ sessionID, text: redact(text) });
   const sidecars = new Sidecars(options.sidecarDir);
+  const ownership = createOwnership({
+    sidecars,
+    storage: ctx.storage,
+    channel: ctx.app?.channel,
+  });
+  /** The sidecar of a session that this host is working on. */
+  const sidecarOf = (sessionID: string): LcmStore => {
+    const store = sidecars.for(sessionID);
+    void ownership.claim(sessionID);
+    return store;
+  };
   const registrations: Registration[] = [];
   const windowOf = createWindowLookup(ctx, options.contextWindow);
   const record = (row: Record<string, unknown>): void => appendMetricRow(sidecars.dir, row);
@@ -144,7 +156,7 @@ export async function setupOpencodeLossless(
     await ctx.session.hook("prompt", (event) => {
       if (reader.isReader(event.sessionID) && !reader.isActive(event.sessionID)) return;
       try {
-        mirror(sidecars.for(event.sessionID), userEntry(event.sessionID, event));
+        mirror(sidecarOf(event.sessionID), userEntry(event.sessionID, event));
       } catch (error) {
         failMirror(event.sessionID, error);
       }
@@ -154,7 +166,7 @@ export async function setupOpencodeLossless(
     await ctx.tool.hook("execute.after", (event) => {
       if (reader.isReader(event.sessionID) && !reader.isActive(event.sessionID)) return;
       try {
-        mirror(sidecars.for(event.sessionID), toolEntry(event));
+        mirror(sidecarOf(event.sessionID), toolEntry(event));
       } catch (error) {
         failMirror(event.sessionID, error);
       }
@@ -164,7 +176,7 @@ export async function setupOpencodeLossless(
     await ctx.session.hook("compaction", async (event) => {
       if (reader.isReader(event.sessionID)) return;
       try {
-        mirror(sidecars.for(event.sessionID), compactionMark(event.sessionID, event));
+        mirror(sidecarOf(event.sessionID), compactionMark(event.sessionID, event));
       } catch (error) {
         failMirror(event.sessionID, error);
       }
@@ -240,10 +252,10 @@ export async function setupOpencodeLossless(
             await ctx.session.get({ sessionID });
             return "exists";
           } catch (error) {
-            return (error as Error | undefined)?.name === "SessionNotFoundError"
-              ? "gone"
-              : "unknown";
+            if ((error as Error | undefined)?.name !== "SessionNotFoundError") return "unknown";
           }
+          // Another database says the same about a session it never had.
+          return (await ownership.owns(sessionID).catch(() => false)) ? "gone" : "not-ours";
         },
         model: async (sessionID: string) => sessionModel(await ctx.session.context({ sessionID })),
         window: windowOf,
@@ -410,7 +422,7 @@ export async function setupOpencodeLossless(
       sessionId = typeof data?.sessionID === "string" ? data.sessionID : undefined;
       if (sessionId === undefined) return;
       if (reader.isReader(sessionId) && !reader.isActive(sessionId)) return;
-      mirrorBusEvent(sidecars.for(sessionId), {
+      mirrorBusEvent(sidecarOf(sessionId), {
         id: typeof event.id === "string" ? event.id : undefined,
         type: event.type,
         data: event.data,
