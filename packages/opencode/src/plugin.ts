@@ -518,6 +518,8 @@ const ZONE_KEYS: Readonly<Record<keyof ThresholdConfig, true>> = {
   recutAtTokens: true,
 };
 
+const LIST_OPTIONS: ReadonlySet<string> = new Set(["summarizer", "mechanicalTools"]);
+
 /** What was configured and `readOptions` did not take, one line each. */
 function optionProblems(raw: unknown, taken: RuntimeOptions): string[] {
   const problems: string[] = [];
@@ -526,6 +528,7 @@ function optionProblems(raw: unknown, taken: RuntimeOptions): string[] {
   };
   const compare = (prefix: string, known: object, given: object, used: object): void => {
     for (const [key, value] of Object.entries(given)) {
+      if (value === undefined) continue;
       const name = prefix === "" ? key : `${prefix}.${key}`;
       const result = (used as Record<string, unknown>)[key];
       if (!Object.hasOwn(known, key)) problems.push(`${name} is not an option of this plugin`);
@@ -535,9 +538,14 @@ function optionProblems(raw: unknown, taken: RuntimeOptions): string[] {
           if (isObject(zone)) compare(at, ZONE_KEYS, zone, taken.zones?.[model] ?? {});
           else unusable(at, zone);
         }
-      } else if (Array.isArray(value)) {
-        for (const entry of value) if (typeof entry !== "string") unusable(name, entry);
-      } else if (key === "mechanicalTools" ? result === undefined : result !== value) {
+      } else if (LIST_OPTIONS.has(key)) {
+        const entries: unknown[] = [value].flat();
+        // An empty list of tools is the default. An empty chain names no model.
+        if (key === "summarizer" && entries.length === 0) unusable(name, value);
+        for (const entry of entries) {
+          if (typeof entry !== "string" || entry.trim().length === 0) unusable(name, entry);
+        }
+      } else if (result !== value) {
         unusable(name, value);
       }
     }

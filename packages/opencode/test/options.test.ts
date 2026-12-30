@@ -1,8 +1,9 @@
 import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { inspect } from "node:util";
 
-import { resetSummarizerState } from "lossless-core";
+import { LcmStore, ingestEntries, resetSummarizerState } from "lossless-core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import type { ModelRef } from "../src/host.ts";
@@ -87,7 +88,10 @@ beforeEach(() => {
   vi.spyOn(console, "warn").mockImplementation((text: string) => void warnings.push(text));
   vi.spyOn(console, "log").mockImplementation(() => undefined);
 });
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllEnvs();
+});
 
 describe("summarizer option", () => {
   it("asks the model it names", async () => {
@@ -111,6 +115,52 @@ describe("summarizer option", () => {
     const { asked } = await chat({ summarizer: "test/none" });
     expect(new Set(asked.map((model) => model?.id))).toEqual(new Set(["large"]));
     expect(warnings).toEqual(["LCM: summarizer model not found: test/none; using test/large"]);
+  });
+});
+
+describe("summarizer option in a repair", () => {
+  it("asks the model it names", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "opencode-lossless-options-"));
+    const store = new LcmStore(join(dir, `${SESSION}.sqlite`));
+    ingestEntries(store, [
+      { entryId: "u0", role: "user", text: "words to repair ".repeat(200), timestamp: 1 },
+    ]);
+    store.insertSummary({
+      kind: "leaf",
+      text: "[lcm:truncated]\nwords",
+      tokens: 5,
+      depth: 0,
+      quality: "mechanical",
+      firstEntryId: "u0",
+      lastEntryId: "u0",
+      messageIds: store.allMessages().map((message) => message.id),
+    });
+    store.close();
+    const asked: Array<ModelRef | undefined> = [];
+    const host = fakeHost(
+      { sidecarDir: dir, summarizer: "test/small" },
+      {
+        history: [{ id: "a0", type: "assistant", model: SESSION_MODEL }],
+        generate: {
+          text: ({ model }) => {
+            asked.push(model);
+            return Promise.resolve({ text: "a repaired summary" });
+          },
+        },
+        model: {
+          list: () =>
+            Promise.resolve({
+              data: [{ providerID: "test", id: "small", limit: { context: 10_000 } }],
+            }),
+        },
+      },
+    );
+    const cleanup = await setupOpencodeLossless(host.ctx, host.options);
+    const heal = host.commands.find((command) => command.name === "lossless-heal");
+    await heal?.execute({ sessionID: SESSION, prompt: { text: "--apply" } } as never);
+    await cleanup();
+    expect(asked).toEqual([{ providerID: "test", id: "small" }]);
+    expect(warnings).toEqual([]);
   });
 });
 
@@ -170,4 +220,35 @@ describe("options without an effect", () => {
       'LCM options: zones["test/large"].smartzone is not an option of this plugin and has no effect',
     ]);
   });
+
+  const cases: Array<[Record<string, unknown>, string[]]> = [
+    [{ swapAtRatio: [] }, ["swapAtRatio has an unusable value ([])"]],
+    [{ enabled: ["yes"] }, ['enabled has an unusable value (["yes"])']],
+    [{ zones: ["foo"] }, ['zones has an unusable value (["foo"])']],
+    [{ zones: { "test/large": ["foo"] } }, ['zones["test/large"] has an unusable value (["foo"])']],
+    [{ summarizer: [] }, ["summarizer has an unusable value ([])"]],
+    [{ summarizer: "" }, ['summarizer has an unusable value ("")']],
+    [{ summarizer: [""] }, ['summarizer has an unusable value ("")']],
+    [{ summarizer: ["   "] }, ['summarizer has an unusable value ("   ")']],
+    [{ summarizer: { id: "x" } }, ['summarizer has an unusable value ({"id":"x"})']],
+    [{ mechanicalTools: ["bash", ""] }, ['mechanicalTools has an unusable value ("")']],
+    [{ mechanicalTools: 7 }, ["mechanicalTools has an unusable value (7)"]],
+    [{ sidecarDir: " " }, ['sidecarDir has an unusable value (" ")']],
+    [{ smartZone: null }, ["smartZone has an unusable value (null)"]],
+    [{ swapAtRatio: undefined, summarizer: undefined, zones: undefined }, []],
+    [{ zones: { "test/large": { smartZone: undefined, swapAtTokens: 9 } } }, []],
+    [{ mechanicalTools: [], summarizer: "auto" }, []],
+    [{ mechanicalTools: "bash", summarizer: ["test/small", "auto"] }, []],
+  ];
+  for (const [options, expected] of cases) {
+    it(`${inspect(options)} names ${expected.length}`, async () => {
+      vi.stubEnv("XDG_DATA_HOME", mkdtempSync(join(tmpdir(), "opencode-lossless-options-")));
+      const sidecarDir = mkdtempSync(join(tmpdir(), "opencode-lossless-options-"));
+      const host = fakeHost({ sidecarDir, ...options });
+      await (
+        await setupOpencodeLossless(host.ctx, host.options)
+      )();
+      expect(warnings).toEqual(expected.map((text) => `LCM options: ${text} and has no effect`));
+    });
+  }
 });
