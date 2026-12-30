@@ -1090,3 +1090,26 @@ test("store: stats reports real db bytes (page_count × page_size)", () => {
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("compaction: a leaf never encloses a message that another leaf already covers", async () => {
+  const store = new LcmStore(":memory:");
+  const span = Array.from({ length: 9 }, (_, i) => ({
+    entryId: `e${i}`,
+    role: "user" as const,
+    text: `message ${i} ${"x".repeat(200)}`,
+  }));
+  ingestEntries(
+    store,
+    span.map((e) => ({ ...e, timestamp: 1 })),
+  );
+  let calls = 0;
+  const llm = async () => `summary ${++calls}`;
+  await runCompaction(store, { span: span.slice(4, 5) }, llm);
+  await runCompaction(store, { span }, llm, { maxChunks: 1, leafChunkTokens: 60 });
+  const shown = store.frontier("e0", "e8").flatMap((node) => store.coveredMessageIds(node.id));
+  assert.deepEqual(
+    store.messagesByIds(shown).map((m) => m.entryId),
+    span.map((e) => e.entryId),
+  );
+  store.close();
+});

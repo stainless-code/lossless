@@ -1289,6 +1289,36 @@ test("adapter: a pass whose model changed under it is discarded and re-run", asy
   reader.close();
 });
 
+test("adapter: queued passes count against the limit, however often a pass is discarded", async () => {
+  const fake = makeFakePi();
+  mod(fake.pi as never);
+  const sessionFile = uniqueSessionFile();
+  const entries = agedEntries();
+  await startSession(fake.handlers, entries, sessionFile);
+  const mark = metricsMark();
+  let release = (): void => {};
+  const ctx = kickCtx(
+    sessionFile,
+    entries,
+    () =>
+      new Promise((resolve) => {
+        release = () => resolve({ content: [{ type: "text", text: "summary" }] });
+      }),
+  );
+  const messages = entries.flatMap((e) => sessionEntryToContextMessages(e as never));
+  // Every request comes from the other model, so every pass is stale when it ends.
+  for (let turn = 0; turn < 8; turn++) {
+    const model = { provider: "test", id: `model-${turn % 2}` };
+    const finish = release;
+    await fake.handlers.get("context")!({ messages } as never, { ...ctx, model } as never);
+    finish();
+    await settle();
+  }
+  const rows = metricsSince(basename(lcmDbPath(sessionFile)), mark);
+  assert.equal(rows.filter((m) => m.kind === "compaction-stale").length, 3);
+  await fake.handlers.get("session_shutdown")!({} as never, {} as never);
+});
+
 test("adapter: a pass whose summarizer fails stores its fallback through the run", async () => {
   const fake = makeFakePi();
   mod(fake.pi as never);

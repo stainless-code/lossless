@@ -10,6 +10,8 @@ A session picks up its stored summaries sooner after a restart, because they no 
 
 A summarizer that keeps failing is no longer asked again on every turn. After three passes without a replacement, the next one waits ten minutes.
 
+A summary no longer spans a message that another summary already holds. That could happen when a very large part was summarized at once, and it hid the other summary.
+
 After Pi's own compaction, a message Pi kept is no longer sent next to a summary that already covers it.
 
 For code that calls `applyContextPolicy` directly: the dependency `spanBounds` is now `rowsOf`, which `LcmStore` provides, and a `kick` names `waitingFrom`, the entry to count failed passes by. No config key or migration changes.

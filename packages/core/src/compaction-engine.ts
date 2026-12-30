@@ -340,7 +340,7 @@ export async function runCompaction(
         // Part of the range was claimed while the model ran. One more try on
         // the remainder keeps the text honest about the span it covers; a
         // second collision leaves those messages to whoever claimed them.
-        remaining = claimed;
+        remaining = leadingRun(claimed);
         continue;
       }
       const stored = storedSummaryText(text, level, redact);
@@ -924,12 +924,30 @@ function chunkContiguous(messages: readonly StoredMessage[], budget: number): St
   return chunks;
 }
 
-function mergeToLimit<T>(chunks: T[][], maxChunks: number): T[][] {
+/** Only neighbours merge, even if that leaves more chunks than the limit: a leaf
+ * that enclosed an already summarized message would hide that summary. */
+function mergeToLimit(chunks: StoredMessage[][], maxChunks: number): StoredMessage[][] {
   if (chunks.length <= maxChunks) return chunks;
   const per = Math.ceil(chunks.length / maxChunks);
-  const merged: T[][] = [];
-  for (let i = 0; i < chunks.length; i += per) merged.push(chunks.slice(i, i + per).flat());
+  const merged: StoredMessage[][] = [];
+  let taken = per;
+  for (const chunk of chunks) {
+    const last = merged[merged.length - 1];
+    if (last && taken < per && chunk[0]?.id === (last[last.length - 1]?.id ?? 0) + 1) {
+      last.push(...chunk);
+      taken++;
+    } else {
+      merged.push([...chunk]);
+      taken = 1;
+    }
+  }
   return merged;
+}
+
+/** The messages up to the first gap. */
+function leadingRun(messages: readonly StoredMessage[]): StoredMessage[] {
+  const gap = messages.findIndex((m, i) => i > 0 && m.id !== messages[i - 1]!.id + 1);
+  return gap < 0 ? [...messages] : messages.slice(0, gap);
 }
 
 function frontierTokens(frontier: readonly SummaryNode[]): number {

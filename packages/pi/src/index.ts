@@ -618,14 +618,8 @@ export default function (pi: ExtensionAPI) {
         });
         if (result.outcome === "kick") {
           const boundary = result.waitingFrom;
-          const latch = failedBoundaries.get(boundary);
-          if (shouldKickBoundary(latch, Date.now())) {
-            if (kickAsyncCompaction(ctx, branchOrdered(ctx, result.aged))) {
-              failedBoundaries.set(boundary, {
-                attempts: (latch?.attempts ?? 0) + 1,
-                lastAt: Date.now(),
-              });
-            }
+          if (shouldKickBoundary(failedBoundaries.get(boundary), Date.now())) {
+            kickAsyncCompaction(ctx, branchOrdered(ctx, result.aged), boundary);
           } else {
             appendMetric({
               event: "lcm",
@@ -781,6 +775,7 @@ export default function (pi: ExtensionAPI) {
   let passToken = 0;
   let pendingPass: {
     aged: AlignedEntry[];
+    boundary: string;
     session: string;
     generation: number;
     queued: number;
@@ -817,10 +812,14 @@ export default function (pi: ExtensionAPI) {
     });
   }
 
-  function startPass(ctx: ExtensionContext, aged: AlignedEntry[]): void {
+  function startPass(ctx: ExtensionContext, aged: AlignedEntry[], boundary: string): void {
     const db = store;
     const lastAged = aged[aged.length - 1];
     if (!db || !lastAged) return;
+    failedBoundaries.set(boundary, {
+      attempts: (failedBoundaries.get(boundary)?.attempts ?? 0) + 1,
+      lastAt: Date.now(),
+    });
     const span: MetricSpan = [(aged[0] ?? lastAged).entryId, lastAged.entryId];
     const llm = makeLlm(piModelHost(ctx), config, {
       session: sessionTag,
@@ -937,13 +936,14 @@ export default function (pi: ExtensionAPI) {
     pendingPass = null;
     const lastAged = pending.aged[pending.aged.length - 1];
     if (!lastAged) return;
-    if (!store || pending.generation !== storeGeneration) {
+    const reset = !store || pending.generation !== storeGeneration;
+    if (reset || !shouldKickBoundary(failedBoundaries.get(pending.boundary), Date.now())) {
       appendMetric({
         event: "lcm",
         kind: "compaction-queued-dropped",
         session: pending.session,
         entryId: lastAged.entryId,
-        reason: "store-reset",
+        reason: reset ? "store-reset" : "kick-backoff",
       });
       return;
     }
@@ -954,7 +954,7 @@ export default function (pi: ExtensionAPI) {
       entryId: lastAged.entryId,
       queued: pending.queued,
     });
-    startPass(pending.ctx, pending.aged);
+    startPass(pending.ctx, pending.aged, pending.boundary);
   }
 
   function clearHungPass(now: number): void {
@@ -977,22 +977,25 @@ export default function (pi: ExtensionAPI) {
       .map(({ entry }) => entry);
   }
 
-  /** True when a pass started, false when the kick waits for the one that runs. */
-  function kickAsyncCompaction(ctx: ExtensionContext, aged: AlignedEntry[]): boolean {
-    if (!store || aged.length === 0) return false;
+  function kickAsyncCompaction(
+    ctx: ExtensionContext,
+    aged: AlignedEntry[],
+    boundary: string,
+  ): void {
+    if (!store || aged.length === 0) return;
     clearHungPass(Date.now());
     if (passInFlight) {
       pendingPass = {
         aged,
+        boundary,
         session: sessionTag,
         generation: storeGeneration,
         queued: (pendingPass?.queued ?? 0) + 1,
         ctx,
       };
-      return false;
+      return;
     }
-    startPass(ctx, aged);
-    return true;
+    startPass(ctx, aged, boundary);
   }
 
   pi.registerTool(

@@ -238,8 +238,8 @@ describe("async pass", () => {
     );
     const swaps = rows.filter((row) => row.kind === "projection" && row.action === "swap");
     expect(swaps).toHaveLength(1);
-    const fronts = new Set(sent.map((messages) => JSON.stringify(messages[0])));
-    expect(fronts.size).toBe(2);
+    const fronts = sent.map((messages) => JSON.stringify(messages[0]));
+    expect(fronts.filter((front, i) => i > 0 && front !== fronts[i - 1])).toHaveLength(1);
     expect(JSON.stringify(sent[9]).length / 4).toBeLessThan(0.86 * 4000);
     expect(calls).toBeLessThan(10);
   });

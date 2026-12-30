@@ -572,7 +572,7 @@ export type CompactionQueuedRow = LcmRowBase & {
 export type CompactionQueuedDroppedRow = LcmRowBase & {
   kind: "compaction-queued-dropped";
   entryId: string;
-  reason: "store-reset";
+  reason: "store-reset" | "kick-backoff";
 };
 
 export type CompactionTimeoutClearedRow = LcmRowBase & {
