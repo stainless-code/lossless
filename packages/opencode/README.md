@@ -70,6 +70,12 @@ and drops `/lossless-pass` and `lcm_expand_query`. The
 documents every other key and its default: thresholds,
 summarizer chain and budgets, heal window, and reader timeout.
 
+Summaries use the model of the session. To use a smaller one, name it in `summarizer`, the way
+OpenCode spells it: `"provider/model"`, or `"provider/model#variant"`. If OpenCode does not list
+that model, the plugin says so once in the server output and uses the model of the session. An
+option the plugin does not know, or a value it cannot use, is named in the server output at the
+start and in `/lossless-status`.
+
 ## Verify
 
 From a checkout of this repo:

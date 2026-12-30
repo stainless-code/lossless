@@ -36,7 +36,7 @@ import {
 } from "./lifecycle.ts";
 import { storedEntries } from "./map.ts";
 import { appendMetricRow } from "./metrics.ts";
-import { opencodeModelHost } from "./model-host.ts";
+import { opencodeModelHost, summarizerCatalogue } from "./model-host.ts";
 import { runLosslessPass } from "./pass.ts";
 import { DEFAULT_READER_TIMEOUT_MS, createReader } from "./reader.ts";
 import { Sidecars } from "./sidecars.ts";
@@ -107,6 +107,10 @@ export async function setupOpencodeLossless(
   const options = readOptions(rawOptions);
   if (options.enabled === false) return async () => undefined;
   logSidecarDir(options.sidecarDir, options.sidecarSource);
+  const problems = optionProblems(rawOptions, options).map(
+    (problem) => `LCM options: ${problem} and has no effect`,
+  );
+  for (const problem of problems) console.warn(problem);
   const redact = makeRedactConfigAdapter(options);
   const sidecars = new Sidecars(options.sidecarDir);
   const registrations: Registration[] = [];
@@ -179,8 +183,9 @@ export async function setupOpencodeLossless(
     await ctx.command.transform((editor) => {
       editor.add(
         statusCommand({
-          lines: () =>
-            sidecars.ids().map((id) => {
+          lines: () => [
+            ...problems,
+            ...sidecars.ids().map((id) => {
               const store = sidecars.peek(id);
               if (!store) return `${id}: no store`;
               const stats = store.stats();
@@ -189,6 +194,7 @@ export async function setupOpencodeLossless(
                 summaries: stats.summaries,
               });
             }),
+          ],
           prompt: (sessionID, text) => ctx.session.prompt({ sessionID, text }),
         }),
       );
@@ -266,7 +272,7 @@ export async function setupOpencodeLossless(
               throw new Error("this session has no model to repair summaries with");
             }
             const llm = makeLlm(
-              opencodeModelHost(ctx, model),
+              opencodeModelHost(ctx, model, await summarizerCatalogue(ctx, options)),
               {
                 ...summarizerConfig(options),
                 summarizerTokensPerPass: options.summarizerTokensPerHeal,
@@ -483,6 +489,65 @@ export function readOptions(raw: unknown): RuntimeOptions {
     ...(zones === undefined ? {} : { zones }),
     ...(mechanicalTools === undefined ? {} : { mechanicalTools }),
   };
+}
+
+const OPTION_KEYS: Readonly<Record<keyof OpencodeLosslessOptions, true>> = {
+  enabled: true,
+  sidecarDir: true,
+  assembly: true,
+  summarizer: true,
+  summarizerTokensPerCall: true,
+  summarizerTokensPerPass: true,
+  summarizerTokensPerHeal: true,
+  mechanicalTools: true,
+  swapAtRatio: true,
+  recutAtRatio: true,
+  smartZone: true,
+  zones: true,
+  keepRecentTokens: true,
+  summaryTokens: true,
+  healSourceTokens: true,
+  contextWindow: true,
+  readerTimeoutMs: true,
+};
+const ZONE_KEYS: Readonly<Record<keyof ThresholdConfig, true>> = {
+  smartZone: true,
+  swapAtRatio: true,
+  swapAtTokens: true,
+  recutAtRatio: true,
+  recutAtTokens: true,
+};
+
+/** What was configured and `readOptions` did not take, one line each. */
+function optionProblems(raw: unknown, taken: RuntimeOptions): string[] {
+  const problems: string[] = [];
+  const unusable = (name: string, value: unknown): void => {
+    problems.push(`${name} has an unusable value (${JSON.stringify(value)})`);
+  };
+  const compare = (prefix: string, known: object, given: object, used: object): void => {
+    for (const [key, value] of Object.entries(given)) {
+      const name = prefix === "" ? key : `${prefix}.${key}`;
+      const result = (used as Record<string, unknown>)[key];
+      if (!Object.hasOwn(known, key)) problems.push(`${name} is not an option of this plugin`);
+      else if (key === "zones" && isObject(value)) {
+        for (const [model, zone] of Object.entries(value)) {
+          const at = `zones[${JSON.stringify(model)}]`;
+          if (isObject(zone)) compare(at, ZONE_KEYS, zone, taken.zones?.[model] ?? {});
+          else unusable(at, zone);
+        }
+      } else if (Array.isArray(value)) {
+        for (const entry of value) if (typeof entry !== "string") unusable(name, entry);
+      } else if (key === "mechanicalTools" ? result === undefined : result !== value) {
+        unusable(name, value);
+      }
+    }
+  };
+  if (isObject(raw)) compare("", OPTION_KEYS, raw, taken);
+  return problems;
+}
+
+function isObject(value: unknown): value is object {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 function readSidecarDir(raw: unknown): { dir: string; source: string } {
