@@ -308,6 +308,36 @@ describe("lifecycle commands", () => {
     }
   });
 
+  it("gc keeps everything when the host does not answer, and does not wait for each one", async () => {
+    let asked = 0;
+    const h = harness({
+      sessionState: () => {
+        asked++;
+        return new Promise(() => {});
+      },
+      sessionStateMs: 40,
+    });
+    try {
+      seed(h.sidecars, SESSION, "the current session");
+      for (const id of ["ses_1", "ses_2", "ses_3"]) {
+        seedDetached(h.sidecars, id, "old");
+        ageAll(h.sidecars, id, new Date(0));
+      }
+      const text = await run(gcCommand, h, "/lossless-gc --apply");
+      expect(text).toContain("nothing eligible");
+      for (const id of ["ses_1", "ses_2", "ses_3"]) {
+        expect(text).toContain(`${id}: OpenCode did not answer`);
+        expect(existsSync(h.sidecars.pathFor(id))).toBe(true);
+      }
+      expect(asked).toBe(1);
+      const forced = await run(gcCommand, h, "/lossless-gc --session ses_1 --force --apply");
+      expect(forced).toContain("OpenCode did not answer");
+      expect(existsSync(h.sidecars.pathFor("ses_1"))).toBe(true);
+    } finally {
+      h.sidecars.close();
+    }
+  });
+
   it("gc leaves no half export, and names the true reason for each sidecar it keeps", async () => {
     const h = harness({
       sessionState: (id) =>

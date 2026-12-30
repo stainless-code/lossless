@@ -71,7 +71,7 @@ async function serve(db: Database, storage: Storage = "works") {
             storage: {
               get: (key) =>
                 storage === "fails"
-                  ? Promise.reject(new Error("x"))
+                  ? Promise.reject(new Error("the disk is full"))
                   : Promise.resolve(db.kept.get(key)),
               set: (key, value) => {
                 if (storage !== "forgets") db.kept.set(key, value);
@@ -296,5 +296,22 @@ describe("gc with several databases", () => {
     expect(nameOf("my/build")).toBe("opencode.db");
     vi.stubEnv("OPENCODE_DB", ":memory:");
     expect(nameOf("latest")).toBeUndefined();
+  });
+
+  it("says once when a sidecar cannot be marked, with the reason", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const server = await serve(emptyDatabase(), "fails");
+      await server.use("ses_a");
+      await server.use("ses_a");
+      await server.use("ses_b");
+      await server.stop();
+      const said = warn.mock.calls.map(([text]) => String(text)).filter((t) => /marked/.test(t));
+      expect(said).toEqual([
+        "LCM: sidecars cannot be marked, so /lossless-gc will keep them: the disk is full",
+      ]);
+    } finally {
+      warn.mockRestore();
+    }
   });
 });

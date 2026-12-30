@@ -77,6 +77,8 @@ export interface LifecycleDeps {
   readonly heal: (request: HealRunRequest) => Promise<HealOutcome>;
   /** Whether the host still has a session, or is known to have had it. */
   readonly sessionState: (sessionID: string) => Promise<SessionState>;
+  /** How long gc waits for one of those answers. Five seconds by default. */
+  readonly sessionStateMs?: number;
   readonly model?: (sessionID: string) => Promise<ModelRef | undefined>;
   readonly window?: (model: ModelRef) => Promise<number>;
 }
@@ -560,13 +562,31 @@ export function gcCommand(deps: LifecycleDeps): CommandDefinition {
         return;
       }
 
+      const waitMs = deps.sessionStateMs ?? SESSION_STATE_MS;
+      let isSilent = false;
+      /** After one question without an answer the others are not asked: each one would
+       * take as long again. */
+      const stateOf = async (id: string): Promise<SessionState | "silent"> => {
+        if (isSilent) return "silent";
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        const late = new Promise<"silent">((resolve) => {
+          timer = setTimeout(() => resolve("silent"), waitMs);
+        });
+        const state = await Promise.race([deps.sessionState(id), late]).finally(() =>
+          clearTimeout(timer),
+        );
+        isSilent ||= state === "silent";
+        return state;
+      };
+
       /** Why a sidecar stays, or undefined. `--force` is for one that nobody can tell
        * about. It never takes the sidecar of a session that OpenCode still has: a
        * server that works with it would go on writing into the deleted file. */
       const keptBecause = async (ref: SidecarRef): Promise<string | undefined> => {
         try {
-          const states = await Promise.all(sessionIdsOf(ref).map(deps.sessionState));
+          const states = await Promise.all(sessionIdsOf(ref).map(stateOf));
           if (states.includes("exists")) return STILL_THERE;
+          if (states.includes("silent")) return SILENT;
           if (states.includes("unknown"))
             return "OpenCode could not say whether it still has this session";
           return states.includes("not-ours") && !force ? NOT_OURS : undefined;
@@ -701,6 +721,8 @@ export function gcCommand(deps: LifecycleDeps): CommandDefinition {
   };
 }
 
+const SESSION_STATE_MS = 5_000;
+const SILENT = "OpenCode did not answer whether it still has this session";
 const STILL_THERE = "OpenCode still has this session";
 const NOT_OURS =
   "it does not carry the mark of this OpenCode database, so another one can have the session";
