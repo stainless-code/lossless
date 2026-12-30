@@ -1,5 +1,6 @@
 import {
   existsSync,
+  mkdirSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
@@ -11,7 +12,7 @@ import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { LcmStore, ingestEntries } from "lossless-core";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 
 import type { CommandInvocation } from "../src/host.ts";
 import {
@@ -263,10 +264,93 @@ describe("lifecycle commands", () => {
       const named = await run(gcCommand, h, "/lossless-gc --session ses_idle --apply");
       expect(named).toContain("nothing was deleted. Session ses_idle: OpenCode still has this");
       expect(existsSync(h.sidecars.pathFor("ses_idle"))).toBe(true);
-      const forced = await run(gcCommand, h, "/lossless-gc --session ses_idle --force --apply");
-      expect(forced).toContain("removed 1 of 1");
-      expect(existsSync(h.sidecars.pathFor("ses_odd"))).toBe(true);
+      expect(named).toContain("Delete the session in OpenCode first");
+      expect(named).not.toContain("--force");
+      // Not by force either, and not when it was used a moment ago.
+      for (const id of ["ses_idle", "ses_odd"]) {
+        for (const age of [new Date(0), new Date()]) {
+          ageAll(h.sidecars, id, age);
+          for (const flags of ["--apply", "--force", "--force --apply"]) {
+            const text = await run(gcCommand, h, `/lossless-gc --session ${id} ${flags}`);
+            expect(text).toMatch(/^LCM gc: nothing was deleted\. Session ses_\w+: OpenCode /);
+            expect(text).not.toContain("--force");
+          }
+        }
+        expect(existsSync(h.sidecars.pathFor(id))).toBe(true);
+      }
     } finally {
+      h.sidecars.close();
+    }
+  });
+
+  it("gc asks for the real id of a session whose file name differs", async () => {
+    const asked: string[] = [];
+    const h = harness({
+      sessionState: (id) => {
+        asked.push(id);
+        return Promise.resolve(id === "ses_a.b" ? "exists" : "not-ours");
+      },
+    });
+    try {
+      seed(h.sidecars, SESSION, "the current session");
+      seedDetached(h.sidecars, "ses_a.b", "alive");
+      ageAll(h.sidecars, "ses_a.b", new Date(0));
+      // The listing shows the name of the file.
+      for (const id of ["ses_a.b", "ses_a_b"]) {
+        const text = await run(gcCommand, h, `/lossless-gc --session ${id} --force --apply`);
+        expect(text).toContain("OpenCode still has this session");
+      }
+      expect(await run(gcCommand, h, "/lossless-gc")).toContain("ses_a_b: OpenCode still has");
+      expect(new Set(asked)).toEqual(new Set(["ses_a.b"]));
+      expect(existsSync(h.sidecars.pathFor("ses_a.b"))).toBe(true);
+    } finally {
+      h.sidecars.close();
+    }
+  });
+
+  it("gc leaves no half export, and names the true reason for each sidecar it keeps", async () => {
+    const h = harness({
+      sessionState: (id) =>
+        id === "ses_second" && existsSync(join(h.dir, "full"))
+          ? Promise.reject(new Error("database or disk is full"))
+          : Promise.resolve("gone"),
+    });
+    vi.useFakeTimers({ now: new Date("2026-12-30T12:00:00.000Z"), toFake: ["Date"] });
+    try {
+      seed(h.sidecars, SESSION, "the current session");
+      const ids = ["ses_first", "ses_second", "ses_third"];
+      for (const id of ids) {
+        seedDetached(h.sidecars, id, `the session ${id}`);
+        ageAll(h.sidecars, id, new Date(0));
+      }
+      // The export cannot get its name, and from then on nothing can be asked.
+      const taken = join(h.dir, "lossless-export-gc-2026-12-30T12-00-00-000Z-ses_first.jsonl");
+      mkdirSync(taken);
+      const text = await run(gcCommand, h, "/lossless-gc --apply");
+      expect(text).toContain("removed 2 of 3");
+      expect(text).toMatch(
+        /Not deleted, because something went wrong:\n {2}ses_first: there is a file at/,
+      );
+      expect(readdirSync(h.dir).filter((name) => name.endsWith(".part"))).toEqual([]);
+      expect(existsSync(h.sidecars.pathFor("ses_first"))).toBe(true);
+
+      // The file is written and then cannot get its name.
+      vi.setSystemTime(new Date("2026-12-30T13:00:00.000Z"));
+      const part = join(h.dir, "lossless-export-gc-2026-12-30T13-00-00-000Z-ses_first.jsonl.part");
+      writeFileSync(part, "somebody else's");
+      const again = await run(gcCommand, h, "/lossless-gc --apply");
+      expect(again).toMatch(/something went wrong:\n {2}ses_first: EEXIST/);
+      expect(readFileSync(part, "utf8")).toBe("somebody else's");
+      expect(existsSync(h.sidecars.pathFor("ses_first"))).toBe(true);
+
+      seedDetached(h.sidecars, "ses_second", "again");
+      ageAll(h.sidecars, "ses_second", new Date(0));
+      mkdirSync(join(h.dir, "full"));
+      const kept = await run(gcCommand, h, "/lossless-gc --apply");
+      expect(kept).toContain("  ses_second: it could not be checked: database or disk is full");
+      expect(existsSync(h.sidecars.pathFor("ses_second"))).toBe(true);
+    } finally {
+      vi.useRealTimers();
       h.sidecars.close();
     }
   });
@@ -278,7 +362,9 @@ describe("lifecycle commands", () => {
       seed(h.sidecars, SESSION, "the current session");
       seedDetached(h.sidecars, "ses_back", "back again");
       ageAll(h.sidecars, "ses_back", new Date(0));
-      expect(await run(gcCommand, h, "/lossless-gc --apply")).toContain("removed 0 of 1");
+      const text = await run(gcCommand, h, "/lossless-gc --apply");
+      expect(text).toContain("removed 0 of 1");
+      expect(text).toContain("  ses_back: OpenCode still has this session");
       expect(existsSync(h.sidecars.pathFor("ses_back"))).toBe(true);
     } finally {
       h.sidecars.close();

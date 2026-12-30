@@ -20,6 +20,7 @@ import {
   buildDiagnoseBundle,
   checkIntegrity,
   depthStats,
+  closeUnused,
   effectiveThresholds,
   exportTranscript,
   importTranscript,
@@ -33,12 +34,13 @@ import {
   type FactConfig,
   type HealOutcome,
   type ThresholdConfig,
+  writeWholeFile,
 } from "lossless-core";
 
 import type { CommandDefinition, ModelRef } from "./host.ts";
 import { readMetricRows } from "./metrics.ts";
 import { dumpSidecar } from "./sidecar-dump.ts";
-import type { Sidecars } from "./sidecars.ts";
+import type { SidecarRef, Sidecars } from "./sidecars.ts";
 import { summarizerConfig, type SummarizerOptions } from "./summarizer.ts";
 
 export interface LifecycleOptions extends SummarizerOptions {
@@ -572,43 +574,69 @@ export function gcCommand(deps: LifecycleDeps): CommandDefinition {
         return;
       }
 
+      /** Why a sidecar stays, or undefined. `--force` is for one that nobody can tell
+       * about. It never takes the sidecar of a session that OpenCode still has: a
+       * server that works with it would go on writing into the deleted file. */
+      const keptBecause = async (ref: SidecarRef): Promise<string | undefined> => {
+        try {
+          const states = await Promise.all(sessionIdsOf(ref).map(deps.sessionState));
+          if (states.includes("exists")) return STILL_THERE;
+          if (states.includes("unknown"))
+            return "OpenCode could not say whether it still has this session";
+          return states.includes("not-ours") && !force ? NOT_OURS : undefined;
+        } catch (error) {
+          return `it could not be checked: ${errorText(error)}`;
+        }
+      };
       const recent: string[] = [];
-      const kept: string[] = [];
+      const kept: Array<{ id: string; why: string }> = [];
       const candidates: typeof entries = [];
       for (const entry of entries) {
         const { ref, mtimeMs } = entry;
-        if (isRecent(mtimeMs)) {
+        const isOld = ageMsOf(mtimeMs) >= days * 86_400_000;
+        if (sessionId === undefined && !isRecent(mtimeMs) && !isOld) continue;
+        // One that is named gets the whole answer, before its age is looked at.
+        const why =
+          sessionId === undefined && isRecent(mtimeMs) ? undefined : await keptBecause(ref);
+        if (why !== undefined) {
+          skip(ref.id, why);
+          kept.push({ id: ref.id, why });
+        } else if (isRecent(mtimeMs)) {
           skip(ref.id, "recency-grace");
           recent.push(ref.id);
-          continue;
-        }
-        if (sessionId === undefined && ageMsOf(mtimeMs) < days * 86_400_000) continue;
-        const why = force ? undefined : keptBecause(await deps.sessionState(ref.id));
-        if (why === undefined) candidates.push(entry);
-        else {
-          skip(ref.id, why);
-          kept.push(`  ${ref.id}: ${why}`);
-        }
+        } else candidates.push(entry);
       }
       if (sessionId !== undefined && candidates.length === 0) {
         const minutes = Math.floor(ageMsOf(entries[0]!.mtimeMs) / 60_000);
+        const why = kept[0]?.why;
+        const command = `--session ${sessionId} --force --apply`;
         await deps.prompt(
           input.sessionID,
-          recent.length > 0
-            ? `LCM gc: session ${sessionId} was active ${minutes} minute(s) ago. It may be live in another process. Re-run with --session ${sessionId} --force to delete it anyway.`
-            : `LCM gc: nothing was deleted. Session ${sessionId}: ${kept[0]!.split(": ")[1]}. Re-run with --session ${sessionId} --force to delete its sidecar anyway.`,
+          why === undefined
+            ? `LCM gc: session ${sessionId} was active ${minutes} minute(s) ago. It may be live in another process. Re-run with ${command} to delete it anyway.`
+            : `LCM gc: nothing was deleted. Session ${sessionId}: ${why}.${why === STILL_THERE ? " Delete the session in OpenCode first if you want its sidecar gone." : ""}${why === NOT_OURS ? ` If no other OpenCode uses this folder, re-run with ${command} to delete it.` : ""}`,
         );
         return;
       }
 
-      const keptLines =
-        kept.length === 0
-          ? ""
-          : `\nKept, because it is not known that the session is gone:\n${kept.slice(0, GC_KEPT_LINES).join("\n")}${kept.length > GC_KEPT_LINES ? `\n  … and ${kept.length - GC_KEPT_LINES} more` : ""}\nA sidecar gets its mark when its session is next used. An old one without a mark stays until you delete it with \`--session <id> --force --apply\`.`;
+      const keptLines = (): string => {
+        if (kept.length === 0) return "";
+        const more = kept.length - GC_KEPT_LINES;
+        return [
+          "\nKept, because it is not known that the session is gone:",
+          ...kept.slice(0, GC_KEPT_LINES).map(({ id, why }) => `  ${id}: ${why}`),
+          ...(more > 0 ? [`  … and ${more} more`] : []),
+          ...(kept.some(({ why }) => why === NOT_OURS)
+            ? [
+                "A sidecar gets its mark when its session is next used. An old one without a mark stays until you delete it with `--session <id> --force --apply`.",
+              ]
+            : []),
+        ].join("\n");
+      };
       if (candidates.length === 0) {
         await deps.prompt(
           input.sessionID,
-          `LCM gc: nothing eligible. ${refs.length} other sidecar(s), none older than ${days} day(s) whose session is gone.${recent.length === 0 ? "" : ` ${gcSkippedLine(recent)}`}${keptLines}`,
+          `LCM gc: nothing eligible. ${refs.length} other sidecar(s), none older than ${days} day(s) whose session is gone.${recent.length === 0 ? "" : ` ${gcSkippedLine(recent)}`}${keptLines()}`,
         );
         return;
       }
@@ -622,7 +650,7 @@ export function gcCommand(deps: LifecycleDeps): CommandDefinition {
         );
         await deps.prompt(
           input.sessionID,
-          `LCM gc dry-run: ${candidates.length} sidecar(s) removable:\n${lines.join("\n")}${young === undefined ? "" : `\n${young}`}${recent.length === 0 ? "" : `\n${gcSkippedLine(recent)}`}${keptLines}\nRun \`/lossless-gc --apply\` to export then delete them. Backups are never touched.`,
+          `LCM gc dry-run: ${candidates.length} sidecar(s) removable:\n${lines.join("\n")}${young === undefined ? "" : `\n${young}`}${recent.length === 0 ? "" : `\n${gcSkippedLine(recent)}`}${keptLines()}\nRun \`/lossless-gc --apply\` to export then delete them. Backups are never touched.`,
         );
         return;
       }
@@ -630,7 +658,7 @@ export function gcCommand(deps: LifecycleDeps): CommandDefinition {
       // One file for each, because `/lossless-import` reads one session from a file.
       const exportBase = join(deps.sidecars.dir, `lossless-export-gc-${STAMP()}`);
       let removed = 0;
-      let failed = 0;
+      const failed: string[] = [];
       for (const { ref } of candidates) {
         try {
           // A session can come back while the others are exported.
@@ -641,9 +669,10 @@ export function gcCommand(deps: LifecycleDeps): CommandDefinition {
             recent.push(ref.id);
             continue;
           }
-          const why = force ? undefined : keptBecause(await deps.sessionState(ref.id));
+          const why = await keptBecause(ref);
           if (why !== undefined) {
             skip(ref.id, why);
+            kept.push({ id: ref.id, why });
             continue;
           }
           const store = new LcmStore(ref.path, { queryOnly: true });
@@ -654,7 +683,7 @@ export function gcCommand(deps: LifecycleDeps): CommandDefinition {
             store.close();
           }
           const exportedTo = `${exportBase}-${ref.id}.jsonl`;
-          writeFileSync(exportedTo, `${rows}\n`, { encoding: "utf8", mode: 0o600, flag: "wx" });
+          writeWholeFile(exportedTo, `${rows}\n`);
           deps.sidecars.drop(ref.id);
           removed++;
           deps.record({
@@ -665,7 +694,7 @@ export function gcCommand(deps: LifecycleDeps): CommandDefinition {
             exportedTo,
           });
         } catch (error) {
-          failed++;
+          failed.push(`  ${ref.id}: ${errorText(error)}`);
           deps.record({
             kind: "gc",
             action: "failed",
@@ -680,22 +709,28 @@ export function gcCommand(deps: LifecycleDeps): CommandDefinition {
           : ` Each one is exported to ${exportBase}-<session>.jsonl. \`/lossless-import <file>\` in a new session brings back its messages and summaries, but not the longer texts behind the summaries, their file lists or the marks on undone messages.`;
       await deps.prompt(
         input.sessionID,
-        `LCM gc: removed ${removed} of ${candidates.length} sidecar(s).${exported}${failed === 0 ? "" : ` ${failed} failed. Migrate or inspect them first.`}${young === undefined ? "" : ` ${young}`}${recent.length === 0 ? "" : ` ${gcSkippedLine(recent)}`}`,
+        `LCM gc: removed ${removed} of ${candidates.length} sidecar(s).${exported}${young === undefined ? "" : ` ${young}`}${recent.length === 0 ? "" : ` ${gcSkippedLine(recent)}`}${failed.length === 0 ? "" : `\nNot deleted, because something went wrong:\n${failed.join("\n")}`}${keptLines()}`,
       );
     },
   };
 }
 
-function keptBecause(state: SessionState): string | undefined {
-  switch (state) {
-    case "gone":
-      return undefined;
-    case "exists":
-      return "OpenCode still has this session";
-    case "not-ours":
-      return "it does not carry the mark of this OpenCode database, so another one can have the session";
-    default:
-      return "OpenCode could not say whether it still has this session";
+const STILL_THERE = "OpenCode still has this session";
+const NOT_OURS =
+  "it does not carry the mark of this OpenCode database, so another one can have the session";
+
+/** The session ids a sidecar was written for. Its file name cannot hold every id, and
+ * the host knows only the real one. */
+function sessionIdsOf(ref: SidecarRef): string[] {
+  const store = new LcmStore(ref.path, { queryOnly: true });
+  try {
+    const ids = store
+      .entryMarks()
+      .map(({ entryId }) => /^(.+):(?:prompt|text|tool|summary|compaction):/.exec(entryId)?.[1])
+      .filter((id) => id !== undefined && sanitizeSidecarId(id) === ref.id);
+    return ids.length === 0 ? [ref.id] : [...new Set(ids as string[])];
+  } finally {
+    closeUnused(ref.path, store);
   }
 }
 

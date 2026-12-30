@@ -4,6 +4,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readdirSync,
+  readFileSync,
   renameSync,
   utimesSync,
   writeFileSync,
@@ -132,6 +133,22 @@ describe("gc with several databases", () => {
     db.down = false;
     expect(await gcOf(db)).toContain("removed 1 of 1");
     expect([has("ses_a"), has("ses_b")]).toEqual([false, true]);
+  });
+
+  it("deletes after a dry run, also when a crash left the log behind", async () => {
+    const db = emptyDatabase();
+    await usedOnce(db, "ses_a");
+    const path = join(stores, "ses_a.sqlite");
+    const open = new LcmStore(path);
+    open.insertMessage({ entryId: "x", role: "user", text: "x", tokens: 1, timestamp: 1 });
+    const [data, log] = [readFileSync(path), readFileSync(`${path}-wal`)];
+    open.close();
+    writeFileSync(path, data);
+    writeFileSync(`${path}-wal`, log);
+    age("ses_a");
+    db.sessions.clear();
+    expect(await gcOf(db, "")).toContain("1 sidecar(s) removable");
+    expect(await gcOf(db)).toContain("removed 1 of 1");
   });
 
   it("keeps the sidecar of another database in the same folder", async () => {

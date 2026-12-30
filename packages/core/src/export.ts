@@ -1,3 +1,5 @@
+import { existsSync, renameSync, rmSync, writeFileSync } from "node:fs";
+
 import type { FileKind } from "./files.ts";
 import type { LcmStore, LcmRole, StoredMessage, SummaryNode, SummaryQuality } from "./store.ts";
 
@@ -112,4 +114,21 @@ export function exportTranscript(store: LcmStore): {
     summaries,
     toJSONL: () => rows.map((r) => JSON.stringify(r)).join("\n"),
   };
+}
+
+/** Under another name until all of it is there, so that a full disk leaves nothing
+ * that looks like an export. */
+export function writeWholeFile(path: string, text: string): void {
+  const part = `${path}.part`;
+  // Refuses a file of somebody else, which must not be cleared away below. Whoever
+  // has it is alone, so a look at the other name is safe only from here on.
+  writeFileSync(part, "", { mode: 0o600, flag: "wx" });
+  try {
+    if (existsSync(path)) throw new Error(`there is a file at ${path} already`);
+    writeFileSync(part, text, "utf8");
+    renameSync(part, path);
+  } catch (error) {
+    rmSync(part, { force: true });
+    throw error;
+  }
 }

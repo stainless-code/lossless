@@ -379,6 +379,10 @@ test("command: gc --apply keeps prior candidates' transcripts when a later store
     );
     assert.ok(existsSync(garbageDb), "failed candidate is left in place (no rollback)");
     assert.ok(notifications.some((n) => n.includes("removed 1 of 2")));
+    assert.match(
+      notifications.join("\n"),
+      /\nNot deleted:\n {2}scratch-garbage\.db: .*not a database/,
+    );
     liveStore.close();
   } finally {
     env.restore();

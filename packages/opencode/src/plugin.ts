@@ -298,7 +298,7 @@ export async function setupOpencodeLossless(
             if ((error as Error | undefined)?.name !== "SessionNotFoundError") return "unknown";
           }
           // Another database says the same about a session it never had.
-          return (await ownership.owns(sessionID).catch(() => false)) ? "gone" : "not-ours";
+          return (await ownership.owns(sessionID)) ? "gone" : "not-ours";
         },
         model: async (sessionID: string) => sessionModel(await ctx.session.context({ sessionID })),
         window: windowOf,

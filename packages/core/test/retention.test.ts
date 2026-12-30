@@ -4,8 +4,10 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readFileSync,
   renameSync,
   rmSync,
+  statSync,
   symlinkSync,
   utimesSync,
   writeFileSync,
@@ -17,6 +19,7 @@ import { DatabaseSync } from "node:sqlite";
 import { test } from "vite-plus/test";
 
 import {
+  closeUnused,
   hashSessionPath,
   listDbFootprints,
   RECENT_USE_MS,
@@ -226,4 +229,39 @@ test("retention: an absent directory lists nothing", () => {
 test("retention: hashSessionPath is the first 16 hex chars of the path's sha256", () => {
   assert.equal(hashSessionPath("/some/session.jsonl"), "456e52c316cbe37b");
   assert.notEqual(hashSessionPath("/some/other.jsonl"), "456e52c316cbe37b");
+});
+
+test("retention: to look at a store that a crash left behind does not make it look used", () => {
+  const { stores, session } = place();
+  const { file, store } = session("sessions/a", "crashed.jsonl");
+  const path = join(stores, store);
+  // The system sets the real time, so the age and the question have to use it too.
+  const before = (Date.now() - 2 * RECENT_USE_MS) / 1_000;
+  const setAge = (left: string): void => utimesSync(left, before, before);
+  const removable = (): string[] =>
+    retentionPlan({ dirs: [stores], liveDbPath: undefined, now: Date.now() }).removable.map(
+      (c) => c.name,
+    );
+  // The log of an open store, as a killed process leaves it.
+  const open = new LcmStore(path);
+  open.insertMessage({ entryId: "a", role: "user", text: "x", tokens: 1, timestamp: 1 });
+  const [data, log] = [readFileSync(path), readFileSync(`${path}-wal`)];
+  open.close();
+  writeFileSync(path, data);
+  writeFileSync(`${path}-wal`, log);
+  rmSync(file);
+  for (const left of [path, `${path}-wal`]) setAge(left);
+  for (let look = 0; look < 3; look++) assert.deepEqual(removable(), [store]);
+  assert.equal(existsSync(`${path}-wal`), false, "the log was folded in");
+
+  // What another process wrote while this one looked is a use.
+  const looking = new LcmStore(path, { queryOnly: true });
+  const other = new LcmStore(path);
+  other.recordSessionFile(`${file}.moved`);
+  other.close();
+  assert.ok(existsSync(`${path}-wal`));
+  setAge(path);
+  closeUnused(path, looking);
+  assert.equal(existsSync(`${path}-wal`), false);
+  assert.ok(Date.now() - statSync(path).mtimeMs < 60_000);
 });

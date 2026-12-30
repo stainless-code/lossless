@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { readdirSync, statSync } from "node:fs";
+import { readdirSync, statSync, utimesSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 
 import { folderIdentity, LcmStore, type SessionFileRecord } from "./store.ts";
@@ -137,6 +137,19 @@ export function storeFate(store: DbFootprint, now: number): StoreFate {
   };
 }
 
+/** Close a store that was only looked into, without making it look used. After a
+ * crash its log is still beside it, and whoever closes the store next folds the log
+ * in, which sets the time of the file. The time is read last, so that what another
+ * process wrote meanwhile counts. One that has it open keeps the log. */
+export function closeUnused(path: string, store: LcmStore): void {
+  const lastUse = dbFootprint(path)?.modifiedAt;
+  store.close();
+  const now = dbFootprint(path)?.modifiedAt;
+  if (lastUse !== undefined && now !== undefined && now > lastUse) {
+    utimesSync(path, new Date(), lastUse / 1_000);
+  }
+}
+
 function recordedSession(path: string): SessionFileRecord | undefined {
   let store: LcmStore | undefined;
   try {
@@ -145,7 +158,7 @@ function recordedSession(path: string): SessionFileRecord | undefined {
   } catch {
     return undefined;
   } finally {
-    store?.close();
+    if (store !== undefined) closeUnused(path, store);
   }
 }
 
