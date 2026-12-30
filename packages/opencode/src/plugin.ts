@@ -235,6 +235,16 @@ export async function setupOpencodeLossless(
         host: () => "opencode v2",
         prompt: say,
         record,
+        sessionState: async (sessionID: string) => {
+          try {
+            await ctx.session.get({ sessionID });
+            return "exists";
+          } catch (error) {
+            return (error as Error | undefined)?.name === "SessionNotFoundError"
+              ? "gone"
+              : "unknown";
+          }
+        },
         model: async (sessionID: string) => sessionModel(await ctx.session.context({ sessionID })),
         window: windowOf,
         heal: async ({ sessionID, span, dryRun, maxNodes }) => {

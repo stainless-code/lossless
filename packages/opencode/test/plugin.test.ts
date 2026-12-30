@@ -1,4 +1,4 @@
-import { mkdtempSync } from "node:fs";
+import { existsSync, mkdtempSync, utimesSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -458,6 +458,34 @@ describe("setupOpencodeLossless", () => {
       await cleanup();
     }
     expect(summaryText(dir, sessionID)).toBe("[lcm:truncated]\nmechanical");
+  });
+
+  it("asks the host which sessions are gone before it deletes a sidecar", async () => {
+    const dir = tempDir();
+    const ids = ["ses_gone", "ses_idle", "ses_unclear"];
+    const old = new Date(0);
+    for (const id of ids) {
+      seedTruncatedSummary(dir, id, "an old session");
+      utimesSync(join(dir, `${id}.sqlite`), old, old);
+    }
+    const failure = (name: string) => Promise.reject(Object.assign(new Error(name), { name }));
+    const host = fakeHost(
+      { sidecarDir: dir },
+      {
+        session: {
+          get: ({ sessionID }) => {
+            if (sessionID === "ses_gone") return failure("SessionNotFoundError");
+            if (sessionID === "ses_unclear") return failure("ServiceUnavailableError");
+            return Promise.resolve({ id: sessionID });
+          },
+        },
+      },
+    );
+    const cleanup = await setupOpencodeLossless(host.ctx, host.options);
+    const gc = host.commands.find((command) => command.name === "lossless-gc");
+    await gc?.execute({ sessionID: "ses_now", prompt: { text: "--apply" } } as never);
+    await cleanup();
+    expect(ids.filter((id) => existsSync(join(dir, `${id}.sqlite`)))).toEqual(ids.slice(1));
   });
 
   it("answers the status command through a session prompt", async () => {

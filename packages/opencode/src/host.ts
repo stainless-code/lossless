@@ -142,6 +142,8 @@ export interface ReaderSession {
 }
 
 export interface SessionDomain extends SessionContextApi {
+  /** Rejects with `SessionNotFoundError` for a session that does not exist. */
+  get(input: { readonly sessionID: string }): Promise<SessionInfo>;
   hook(name: "prompt", callback: (event: PromptEvent) => void): Promise<Registration>;
   /** The prepared compaction request. A callback that sets `result` skips the
    * host's summarizer; the host stores both the summary and the metadata. */

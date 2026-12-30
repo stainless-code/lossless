@@ -130,6 +130,7 @@ function makeSession(
   }
   const session: SessionDomain = {
     hook,
+    get: ({ sessionID }) => Promise.resolve({ id: sessionID }),
     context: (): Promise<readonly SessionMessageInfo[]> => Promise.resolve(history),
     prompt(args: { readonly sessionID: string; readonly text: string }): Promise<unknown> {
       prompts.push(args);
