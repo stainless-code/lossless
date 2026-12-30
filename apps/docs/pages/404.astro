@@ -3,6 +3,7 @@ import PageLayout from "../components/blume/PageLayout.astro";
 import { withBase } from "blume/components/islands/base-path.ts";
 import { contentHref } from "blume/components/content/base-href.ts";
 import data from "blume:data";
+import { product } from "../product.ts";
 import { CURATED_POPULAR } from "../components/curated-popular";
 
 export const prerender = true;
@@ -58,9 +59,9 @@ const popular = CURATED_POPULAR.map(({ route, label }) => ({
       </a>
       <a
         class="sc-key px-4 py-2.5 font-semibold text-sm"
-        href={popular[0]!.href}
+        href={contentHref(product.start)}
       >
-        {popular[0]!.label}
+        Quickstart
       </a>
     </div>
     <nav
@@ -69,7 +70,7 @@ const popular = CURATED_POPULAR.map(({ route, label }) => ({
     >
       <span class="text-xs tracking-wider uppercase">Start here</span>
       {
-        popular.slice(1).map((link) => (
+        popular.map((link) => (
           <a class="py-1 transition-colors hover:text-foreground" href={link.href}>
             {link.label}
           </a>

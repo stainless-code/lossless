@@ -4,6 +4,7 @@ import data from "blume:data";
 import { contentHref } from "blume/components/content/base-href.ts";
 
 import PageLayout from "../components/blume/PageLayout.astro";
+import { newestFirst } from "../scripts/releases.ts";
 import { share } from "./_signature/index.ts";
 
 const { config } = data;
@@ -28,10 +29,7 @@ const releases = (await getCollection("docs"))
       },
     ];
   })
-  // Two of them can be from the same day.
-  .toSorted((a, b) =>
-    b.version.localeCompare(a.version, "en", { numeric: true }),
-  );
+  .toSorted(newestFirst);
 
 const format = new Intl.DateTimeFormat("en", {
   dateStyle: "long",
