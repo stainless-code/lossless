@@ -466,7 +466,7 @@ test("search across sessions: the deadline ends the scan and says so", () => {
     assert.deepEqual(expired.stopped, { by: "deadline", notReached: 4 });
     assert.equal(
       formatSessionHits(expired, redactSecrets),
-      "No matches in 0 past session(s). Stopped after 1.5 seconds; 4 older sessions were not searched. The same search again can reach further.",
+      "No matches in 0 past session(s). The time was over; 4 older sessions were not searched. The same search again can reach further.",
     );
 
     const capped = searchSessions(refs, "WAL probe", { limit: 2, deadlineMs: 60_000 });

@@ -303,6 +303,20 @@ describe("cross-session recall", () => {
     }
   });
 
+  it("does not say that a session was read in full when it has more matches", () => {
+    const dir = tempDir();
+    seed(dir, PAST, Array(15).fill("class tokenRefreshGuard"));
+    const { sidecars, recall } = deps(dir);
+    try {
+      const past = { past: recall.pastSessions, redact: identity };
+      const cut = searchPastSessions(past, CURRENT, "RefreshGuard");
+      expect(cut).toMatchObject({ hits: 10, readInFull: 0, readInPart: 1 });
+      expect(cut.text).toContain("1 session(s) can have more matches in the text");
+    } finally {
+      sidecars.close();
+    }
+  });
+
   it("stops at the wall-clock deadline", () => {
     const dir = tempDir();
     seed(dir, PAST, ["walrus sighted"]);
@@ -319,7 +333,7 @@ describe("cross-session recall", () => {
         "walrus",
       );
       expect(result.stopped).toEqual({ by: "deadline", notReached: 1 });
-      expect(result.text).toContain("Stopped after 1.5 seconds; 1 older session was not searched.");
+      expect(result.text).toContain("The time was over; 1 older session was not searched.");
     } finally {
       sidecars.close();
     }

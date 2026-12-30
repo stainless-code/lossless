@@ -248,6 +248,8 @@ export interface SessionWalk {
   scanned: number;
   /** Those of them whose text was read to its end as well. */
   readInFull: number;
+  /** Those whose text was read only up to the matches that one session may have. */
+  readInPart?: number;
   /** Absent when the index of every session was asked. */
   stopped?: SearchStop;
   /** What kept the text of the others from being read. */
@@ -264,6 +266,8 @@ export interface SessionVisit {
   earlierSearches?: number;
   /** The place was searched to its end. */
   isDone: boolean;
+  /** It was not, because it has more matches than there was room for. */
+  hasMore?: boolean;
   /** The time is over, or another session would say no more. */
   isLast?: boolean;
 }
@@ -296,11 +300,12 @@ export function walkSessions<Ref>(
   let matches = 0;
   const pass = (look: "index" | "text", list: typeof places) => {
     let done = 0;
+    let inPart = 0;
     for (const [index, place] of list.entries()) {
       const notReached = list.length - index;
-      if (hits >= opts.limit) return { done, stopped: { by: "hits", notReached } as const };
+      if (hits >= opts.limit) return { done, inPart, stopped: { by: "hits", notReached } as const };
       if (opts.now() > opts.deadline) {
-        return { done, stopped: { by: "deadline", notReached } as const };
+        return { done, inPart, stopped: { by: "deadline", notReached } as const };
       }
       const room = Math.min(opts.perSession - place.taken, opts.limit - hits);
       if (room <= 0) continue;
@@ -310,10 +315,11 @@ export function walkSessions<Ref>(
       matches += real;
       place.taken += real;
       if (visit.isDone) done++;
+      else if (visit.hasMore) inPart++;
       if (visit.isDone && look === "index") readable.push(place);
-      if (visit.isLast) return { done, stopped: { by: "deadline", notReached } as const };
+      if (visit.isLast) return { done, inPart, stopped: { by: "deadline", notReached } as const };
     }
-    return { done };
+    return { done, inPart };
   };
   const { done: scanned, stopped } = pass("index", places);
   if (stopped !== undefined) {
@@ -327,12 +333,13 @@ export function walkSessions<Ref>(
   }
   const goesOn = matches === 0 || isStuckTogether(opts.query);
   const count = goesOn ? readable.length : Math.min(SESSION_TEXT_LIMIT, readable.length);
-  const text = opts.withText ? pass("text", readable.slice(0, count)) : { done: 0 };
-  const isEnough = text.done > 0 && count < readable.length;
+  const text = opts.withText ? pass("text", readable.slice(0, count)) : { done: 0, inPart: 0 };
+  const isEnough = text.done + text.inPart > 0 && count < readable.length;
   const textStopped = text.stopped?.by ?? (isEnough ? "enough" : undefined);
   return {
     scanned,
     readInFull: text.done,
+    ...(text.inPart > 0 ? { readInPart: text.inPart } : {}),
     ...(textStopped === undefined ? {} : { textStopped }),
     ...(textStopped === "enough" && hasPieces(opts.query) ? { hasPieces: true } : {}),
     ...(left === 0
@@ -343,7 +350,8 @@ export function walkSessions<Ref>(
 
 /** Said to the model, so that "no match" is never claimed for what was not read. */
 export function sessionWalkNotes(walk: SessionWalk): string[] {
-  const { scanned, readInFull, stopped, textStopped } = walk;
+  const { scanned, readInFull, readInPart = 0, stopped, textStopped } = walk;
+  const read = readInFull + readInPart;
   const notes: string[] = [];
   if (stopped !== undefined) {
     const count = stopped.notReached;
@@ -352,11 +360,11 @@ export function sessionWalkNotes(walk: SessionWalk): string[] {
       {
         sessions: `This covers the newest ${SESSION_SCAN_LIMIT} sessions; ${left}.`,
         hits: `Stopped at the limit of matches; ${left}. Narrow the query to reach them.`,
-        deadline: `Stopped after ${SESSION_SEARCH_DEADLINE_MS / 1_000} seconds; ${left}. The same search again can reach further.`,
+        deadline: `The time was over; ${left}. The same search again can reach further.`,
       }[stopped.by],
     );
   }
-  if (readInFull < scanned) {
+  if (read < scanned) {
     const further = {
       enough: walk.hasPieces
         ? " To read further back, search for a piece of each word that is not a word by itself."
@@ -365,7 +373,12 @@ export function sessionWalkNotes(walk: SessionWalk): string[] {
       hits: "",
     };
     notes.push(
-      `The text itself was read in ${readInFull} of ${scanned} session(s), from the newest on. The others were searched by index only, which knows whole words.${textStopped === undefined || stopped?.by === "deadline" ? "" : further[textStopped]}`,
+      `The text itself was read in ${read} of ${scanned} session(s), from the newest on. The others were searched by index only, which knows whole words.${textStopped === undefined || stopped?.by === "deadline" ? "" : further[textStopped]}`,
+    );
+  }
+  if (readInPart > 0) {
+    notes.push(
+      `${readInPart} session(s) can have more matches in the text than one session may show here. Narrow the query to reach them.`,
     );
   }
   return notes;
@@ -416,6 +429,7 @@ export function searchSessions(
     "older-generation": 0,
   };
   const redact = opts?.redact;
+  const mask = redact ?? ((text: string) => text);
   const search = { query, filter: filters, offset: 0, now, ...(toolName ? { toolName } : {}) };
   const walk = walkSessions(refs, {
     query,
@@ -437,7 +451,7 @@ export function searchSessions(
           ...search,
           limit: room,
           look,
-          redact: redact ?? ((text) => text),
+          redact: mask,
           textDeadlineAt: deadline,
         });
         const found = result === undefined ? [] : [...result.indexed, ...result.inText];
@@ -452,12 +466,14 @@ export function searchSessions(
           });
         }
         const isLate = result?.text?.late === true;
+        const hasMore = result?.text?.more === true;
         return {
           found: found.length,
           ...(look === "index"
-            ? { earlierSearches: found.filter((hit) => isEarlierSearch(store, hit)).length }
+            ? { earlierSearches: found.filter((hit) => isEarlierSearch(store, hit, mask)).length }
             : {}),
-          isDone: look === "index" || (result?.text !== undefined && !isLate),
+          isDone: look === "index" || (result?.text !== undefined && !isLate && !hasMore),
+          hasMore,
           isLast: isLate,
         };
       } catch {
