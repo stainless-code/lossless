@@ -510,3 +510,15 @@ test("import: the host knows better than the file, which can be from before", ()
   source.close();
   target.close();
 });
+
+test("import: the count is of messages that are marked now, each one once", () => {
+  const source = seeded();
+  source.setRemoved(["e04", "e05"], 77);
+  const rows = fileOf(source);
+  const target = new LcmStore(":memory:");
+  const twice = [...rows, rows.find((r) => r.rowType === "message" && r.entryId === "e04")!];
+  assert.equal(importTranscript(target, twice).undone, 2);
+  assert.equal(importTranscript(target, rows).undone, 2, "the second time as well");
+  source.close();
+  target.close();
+});

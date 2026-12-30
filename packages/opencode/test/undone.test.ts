@@ -31,11 +31,15 @@ function storeOf(turns: number, path = ":memory:"): LcmStore {
 const history = (...ids: string[]): SessionMessageInfo[] =>
   ids.map((id) => ({ id, type: id.startsWith("u") ? "user" : "assistant" }));
 
+const assistant = (id: string): SessionMessageInfo => ({ id, type: "assistant" });
+
 const removed = (store: LcmStore): string[] =>
   store.entryMarks().flatMap((row) => (row.removed ? [row.entryId.split(":")[2]!] : []));
 
 describe("undone messages", () => {
-  const idsOf = (store: LcmStore) => new Set(store.entryMarks().map((row) => row.entryId));
+  const idsOf = (store: LcmStore) => ({
+    rows: new Set(store.entryMarks().map((row) => row.entryId)),
+  });
 
   it("are the rows from the one the host names on, and what comes back loses its mark", () => {
     const store = storeOf(4);
@@ -126,25 +130,116 @@ describe("undone messages", () => {
   describe("in a file that is imported", () => {
     const entry = (kind: string, id: string) =>
       `${SESSION}:${kind}:${id}${kind === "text" ? ":0" : ""}`;
+    /** Three turns, and a prompt that nobody has answered. */
     const FILE = [
-      ...["m1", "m2", "m3", "m4", "m5", "m6"].map((id, i) => entry(i % 2 ? "text" : "prompt", id)),
-      entry("prompt", "m7"),
-      "ses_other:text:m2:0",
+      ...["u1", "a1", "u2", "a2", "u3", "a3"].map((id) =>
+        entry(id.startsWith("u") ? "prompt" : "text", id),
+      ),
+      entry("prompt", "u4"),
+      "ses_other:text:a2:0",
       "p_leafs",
     ];
-    it("are the answers that the history lacks from its first message on, with their prompts", () => {
-      const answer = hostSaysOf(SESSION, history("m5", "m6"), FILE);
-      expect(FILE.slice(0, 4).map(answer)).toEqual(Array(4).fill("unknown"));
-      expect(answer(entry("prompt", "m7"))).toBe("unknown");
-      const undone = hostSaysOf(SESSION, history("m1", "m2"), FILE);
-      expect(FILE.slice(2, 7).map(undone)).toEqual([...Array(4).fill("undone"), "unknown"]);
+    const compaction = (id: string): SessionMessageInfo => ({
+      id,
+      type: "compaction",
+      status: "completed",
+    });
+    const undoneIn = (listed: readonly SessionMessageInfo[], file = FILE) =>
+      file.filter((id) => hostSaysOf(SESSION, listed, file)(id) === "undone");
+
+    it("are the answers that a complete history lacks, with their prompts", () => {
+      expect(undoneIn(history("u1", "a1"))).toEqual(FILE.slice(2, 6));
+      expect(undoneIn(history("u3", "a3"))).toEqual(FILE.slice(0, 4));
+      const says = hostSaysOf(SESSION, history("u1", "a1"), FILE);
+      expect(says(FILE[0]!)).toBe("live");
+      expect(says(entry("prompt", "u4"))).toBe("unknown");
+    });
+
+    it("are, after a compaction, only what follows an answer that came after it", () => {
+      expect(undoneIn([compaction("c1"), ...history("u2", "a2")])).toEqual(FILE.slice(4, 6));
+      expect(undoneIn([compaction("c1"), ...history("u2")])).toEqual([]);
+      // Whatever its id says: the client that asked for it can have another clock.
+      for (const id of ["a", "u2", "zz"]) expect(undoneIn([compaction(id)])).toEqual([]);
+    });
+
+    it("are not the end of a turn that was running when a compaction was asked for", () => {
+      const file = ["prompt:u1", "tool:m1:x", "tool:m2:x", "tool:m3:x", "text:m4:0"].map(
+        (id) => `${SESSION}:${id}`,
+      );
+      expect(undoneIn([compaction("m2")], file)).toEqual([]);
+      const next = [...file, entry("prompt", "u2"), entry("text", "m6")];
+      expect(undoneIn([compaction("m2"), ...history("u2"), assistant("m6")], next)).toEqual([]);
     });
 
     it("are unknown without a history, and in another session", () => {
       expect(new Set(FILE.map(hostSaysOf(SESSION, [], FILE)))).toEqual(new Set(["unknown"]));
-      expect(new Set(FILE.map(hostSaysOf("ses_new", history("m1"), FILE)))).toEqual(
+      expect(new Set(FILE.map(hostSaysOf("ses_new", history("u1"), FILE)))).toEqual(
         new Set(["unknown"]),
       );
+    });
+
+    it("are never live messages, whatever clocks the ids come from", () => {
+      let state = 11;
+      const next = (below: number): number => {
+        state = (Math.imul(state, 1_103_515_245) + 12_345) & 0x7fffffff;
+        return (state >> 8) % below;
+      };
+      let proven = 0;
+      for (let run = 0; run < 3_000; run++) {
+        let made = 0;
+        /** An id as a clock makes it that is wrong by up to a whole session. */
+        const id = (skew: number) =>
+          `msg_${String(500 + made++ + (skew === 0 ? 0 : next(2 * skew) - skew)).padStart(5, "0")}_${made}`;
+        const client = next(3) * 20;
+        // The clock of the server can be set back too.
+        const server = next(3) * 20;
+        const rows: Array<{ message: string; entryId: string }> = [];
+        const row = (kind: string, message: string) =>
+          rows.push({ message, entryId: entry(kind, message) });
+        let stored: SessionMessageInfo[] = [];
+        const undone = new Set<string>();
+        for (let step = 0; step < 3 + next(12); step++) {
+          const what = next(10);
+          if (what < 7) {
+            const user = id(client);
+            row("prompt", user);
+            // Sent while the turn runs. The host stores it behind the turn.
+            const queued = next(4) === 0 ? id(client) : undefined;
+            const isCompactionAsked = next(5) === 0 ? id(client) : undefined;
+            stored.push({ id: user, type: "user" });
+            const steps = 1 + next(4);
+            for (let i = 0; i < steps; i++) {
+              const answer = id(server);
+              if (i === 0 && queued !== undefined) row("prompt", queued);
+              row(i === steps - 1 ? "text" : "tool", answer);
+              stored.push({ id: answer, type: "assistant" });
+            }
+            if (isCompactionAsked !== undefined) stored.push(compaction(isCompactionAsked));
+            if (queued !== undefined) {
+              const answer = id(server);
+              stored.push({ id: queued, type: "user" }, { id: answer, type: "assistant" });
+              row("text", answer);
+            }
+          } else if (what === 7) stored.push(compaction(id(client)));
+          else {
+            const users = stored.flatMap((m, i) => (m.type === "user" ? [i] : []));
+            const at = users[next(Math.max(1, users.length))];
+            if (at === undefined) continue;
+            for (const message of stored.slice(at)) undone.add(message.id);
+            stored = stored.slice(0, at);
+          }
+        }
+        const from = Math.max(
+          0,
+          stored.findLastIndex((m) => m.type === "compaction"),
+        );
+        const file = rows.map((r) => r.entryId);
+        const says = hostSaysOf(SESSION, stored.slice(from), file);
+        const wrong = rows.filter((r) => says(r.entryId) === "undone" && !undone.has(r.message));
+        expect(wrong, `run ${run}`).toEqual([]);
+        proven += rows.filter((r) => says(r.entryId) === "undone").length;
+      }
+      expect(proven).toBeGreaterThan(1_000);
     });
   });
 
@@ -198,6 +293,33 @@ describe("undone messages", () => {
     await s.request();
     expect(s.marked()).toEqual([]);
     await s.stop();
+  });
+
+  it("are not the end of a turn that still ran when the undone prompt was sent", async () => {
+    // `u2` got its row before the rest of the first answer. A compaction came between
+    // the two turns, so the history no longer lists the first one.
+    const s = await running(1);
+    s.prompt("u2");
+    s.tool("a1_end");
+    s.prompt("u3");
+    s.tool("a2");
+    const compaction = { id: "z", type: "compaction", status: "completed" };
+    s.host.history.push(compaction, ...history("u2", "a2", "u3"));
+    await s.event("session.revert.staged", { revert: { messageID: "u2" } });
+    s.host.history.splice(1);
+    await s.event("session.revert.committed", { to: "u2" });
+    await vi.waitFor(() => expect(s.marked()).toEqual(["u2", "u3", "a2"]));
+    await s.stop();
+  });
+
+  it("are only those that are sure, when the plugin missed how the undo began", () => {
+    const compaction: SessionMessageInfo = { id: "z", type: "compaction", status: "completed" };
+    const store = storeOf(4);
+    markUndone(store, SESSION, [compaction], "u2");
+    expect(removed(store)).toEqual(["u2"]);
+    markUndone(store, SESSION, [compaction, ...history("u3"), assistant("a3")], "u4");
+    expect(removed(store)).toEqual(["u2", "u4", "a4", "a4"]);
+    store.close();
   });
 
   it("are not a message queued right behind the prompt that ends an undo", async () => {
