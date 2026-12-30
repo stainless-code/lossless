@@ -190,7 +190,9 @@ test("grep pattern: following after finds every hit, wherever the time ran out",
   const every = hitsIn(all.text);
   assert.equal(every.length, 7);
   // The clock is read once for the call, for each page, each message and each match.
-  for (let reads = 4; reads < 430; reads++) {
+  // On Bun every call starts a process, so there not each number is tried.
+  const step = process.versions["bun"] === undefined ? 1 : 31;
+  for (let reads = 4; reads < 430; reads += step) {
     const found: string[] = [];
     let after: string | undefined;
     do {
@@ -309,8 +311,12 @@ test("grep pattern: the parameter surface refuses what it cannot honor", async (
 
 test("grep pattern: a matched secret is masked before it is shown", async () => {
   const s = storeOf(["token ghp_0123456789012345678901234567890123ab here"]);
-  const r = await grepTool(s).execute("t", { pattern: "ghp_\\w+" });
-  assert.doesNotMatch(textOf(r), /ghp_0123/);
-  assert.match(textOf(r), /\[REDACTED\]/);
+  const shown = textOf(await grepTool(s).execute("t", { pattern: "REDACTED" }));
+  assert.match(shown, /\[REDACTED\]/);
+  assert.doesNotMatch(shown, /ghp_0123/);
+  // Whether a guess at a part of it is right is no answer either.
+  for (const pattern of ["ghp_\\w+", "ghp_0", "ghp_9"]) {
+    assert.match(textOf(await grepTool(s).execute("t", { pattern })), /^No matches for pattern/);
+  }
   s.close();
 });

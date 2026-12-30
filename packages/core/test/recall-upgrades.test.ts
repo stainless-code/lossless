@@ -59,11 +59,11 @@ test("grepView: a role filter equals the unfiltered result plus the filter", () 
   const store = seedRoleTime();
   try {
     const all = hitIds(grepView(store, redactSecrets, { query: "filterword" }));
-    assert.deepEqual(all, ["e00", "e01", "e02", "e03", "e04", "e05"]);
+    assert.deepEqual(all, ["e05", "e04", "e03", "e02", "e01", "e00"]);
     const users = hitIds(grepView(store, redactSecrets, { query: "filterword", role: "user" }));
-    assert.deepEqual(users, ["e00", "e02", "e04"]);
+    assert.deepEqual(users, ["e04", "e02", "e00"]);
     const asst = hitIds(grepView(store, redactSecrets, { query: "filterword", role: "assistant" }));
-    assert.deepEqual(asst, ["e01", "e03", "e05"]);
+    assert.deepEqual(asst, ["e05", "e03", "e01"]);
   } finally {
     store.close();
   }
@@ -75,7 +75,7 @@ test("grepView: a date range keeps its window and an empty range returns empty",
     const window = hitIds(
       grepView(store, redactSecrets, { query: "filterword", dateStart: 2000, dateEnd: 4000 }),
     );
-    assert.deepEqual(window, ["e01", "e02", "e03"]);
+    assert.deepEqual(window, ["e03", "e02", "e01"]);
     const empty = grepView(store, redactSecrets, {
       query: "filterword",
       dateStart: 9000,

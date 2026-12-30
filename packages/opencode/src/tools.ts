@@ -55,7 +55,7 @@ export function registerRecallTools(editor: ToolEditor, deps: RecallDeps): void 
     name: "lcm_grep",
     options: { codemode: false },
     description:
-      "Full-text search over the stored session history. Each hit names the summary (#N) that covers it, which lcm_expand reads. `scope` widens the search: session (default) reads this session, sessions reads the past sessions of this project, and all_sessions those of every project. A past-session hit is a labelled pointer, [lcm:session <id>], and lcm_expand({session, entry_id}) reads it. Messages that were undone are left out unless include_removed is set.",
+      "Full-text search over the stored session history, the best match first. Each hit names the summary (#N) that covers it, which lcm_expand reads. `scope` widens the search: session (default) reads this session, sessions reads the past sessions of this project, and all_sessions those of every project. A past-session hit is a labelled pointer, [lcm:session <id>], and lcm_expand({session, entry_id}) reads it. Messages that were undone are left out unless include_removed is set.",
     input: {
       type: "object",
       properties: {

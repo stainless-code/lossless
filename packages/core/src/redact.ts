@@ -1,4 +1,6 @@
-const REDACTED = "[REDACTED]";
+/** What stands in place of a secret. */
+export const MASK = "[REDACTED]";
+const REDACTED = MASK;
 
 /** Where a key can begin: not in the middle of a word. The `n` of an escaped
  * line break, the end of a `%3D` or of a terminal colour is no word, and an

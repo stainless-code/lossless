@@ -250,6 +250,27 @@ test("pattern scan: a process of its own finds the same, and is ended just as we
   assert.deepEqual([none.rows, none.stopped, none.cutEntryId], [0, "deadline", undefined]);
 });
 
+test("pattern scan: rows that took all the time to make ready are searched all the same", () => {
+  let clock = 0;
+  function* slowRows() {
+    for (let i = 1; i <= 5; i++) {
+      clock += 400;
+      yield row(i, "a hit");
+    }
+  }
+  const outcome = scanRows(slowRows(), {
+    pattern: compiled("hi.*"),
+    offset: 0,
+    limit: 20,
+    perRowChars: PATTERN_ROW_CHARS,
+    deadlineAt: 1_000,
+    now: () => clock,
+    ownProcess: true,
+  });
+  assert.equal(outcome.stopped, "deadline");
+  assert.deepEqual([outcome.rows, outcome.hits.length, outcome.lastEntryId], [3, 3, "e3"]);
+});
+
 test("pattern scan: only a pattern with a small bound on its work needs no guard", () => {
   for (const source of ["colou?r", "(?:a|b)c", "TODO|FIXME|HACK", "(?<=x )hit(?! y)", "^a.c$"]) {
     assert.equal(canBeSlow(source), false, source);

@@ -209,9 +209,23 @@ export function scanRows(rows: Iterable<ScannedRow>, opts: PatternScanOptions): 
     else if (row !== undefined) outcome.cutEntryId = row.entryId;
     if (outcome.stopped !== "page") outcome.stopped = "deadline";
   };
-  const left = timeLeft(deadlineAt - now());
   if (opts.ownProcess ?? needsOwnProcess(pattern)) {
-    const list = [...rows];
+    if (now() >= deadlineAt) {
+      outcome.stopped = "deadline";
+      return outcome;
+    }
+    // To make a row ready takes time as well.
+    const list: ScannedRow[] = [];
+    let isAll = true;
+    for (const row of rows) {
+      list.push(row);
+      isAll = now() < deadlineAt;
+      if (!isAll) break;
+    }
+    // If it took all of it, the rows are searched all the same: the next call would
+    // make the same ones ready, and never get further.
+    const rest = deadlineAt - now();
+    const left = rest > 0 ? timeLeft(rest) : PATTERN_DEADLINE_MS;
     const found = matchInProcess(pattern, list.map(windowOf), left);
     for (const [index, row] of list.entries()) {
       const matches = found?.[index];
@@ -219,8 +233,10 @@ export function scanRows(rows: Iterable<ScannedRow>, opts: PatternScanOptions): 
       else cutShort(found && row, { first: -1, matches: 0 });
       if (outcome.stopped !== "end") break;
     }
+    if (!isAll && outcome.stopped === "end") outcome.stopped = "deadline";
     return outcome;
   }
+  const left = timeLeft(deadlineAt - now());
   let open: ScannedRow | undefined;
   let found: RowMatches = { first: -1, matches: 0 };
   const inTime = withinTime(left, () => {
