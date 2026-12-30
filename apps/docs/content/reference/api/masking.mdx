@@ -1,0 +1,45 @@
+---
+title: Masking keys
+description: What replaces known kinds of keys on the way to a model, and how to turn it off.
+---
+
+## Functions
+
+### makeRedact
+
+Redactor that re-reads the flag on every call, so a cockpit toggle takes
+effect immediately: a getter, because patchConfig replaces the config object
+and closing over it would pin the session-start value.
+
+```ts
+export declare function makeRedact(getConfig: () => {
+  redactSecrets?: boolean;
+}): (text: string) => string;
+```
+
+### makeRedactConfigAdapter
+
+One adapter for `piConfig` (via getter) and `opencodeOpts` (via value):
+a config value or a getter for one, out a `(text) => string` redactor.
+
+```ts
+export declare function makeRedactConfigAdapter(config: RedactConfig | (() => RedactConfig)): (text: string) => string;
+```
+
+### redactSecrets
+
+```ts
+export declare function redactSecrets(text: string): string;
+```
+
+## Types
+
+### RedactConfig
+
+Flag carrier both adapters satisfy: unset redacts, `false` disables.
+
+```ts
+export interface RedactConfig {
+  readonly redactSecrets?: boolean;
+}
+```

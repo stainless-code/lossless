@@ -1,0 +1,754 @@
+---
+title: Finding and reading
+description: Searching a session, reading the original, a second reader, and earlier sessions.
+---
+
+## Functions
+
+### addressProblem
+
+Refusal text when an address names no stored summary or message, else undefined.
+
+```ts
+export declare function addressProblem(store: LcmStore, address: Address): string | undefined;
+```
+
+### compilePattern
+
+Compile a caller's pattern, with `g` for iteration and `i` unless the caller
+asked for case sensitivity, which is the reading the FTS path already has. A
+refusal is returned before any row is read.
+
+```ts
+export declare function compilePattern(pattern: string, caseSensitive: boolean): PatternCompileResult;
+```
+
+### describeAnswer
+
+Answer `lcm_describe`: the redacted cost and contents of one summary id, or why it missed.
+
+```ts
+export declare function describeAnswer(deps: RecallToolDeps, callerSessionID: string, input: unknown): string;
+```
+
+### describeView
+
+```ts
+export declare function describeView(store: LcmStore, redact: (text: string) => string, id: number): ViewResult;
+```
+
+### expandAnswer
+
+Answer `lcm_expand`: list a summary or read one message, capped at `MAX_EXPAND_CHARS`; a foreign `session` id reads a past sidecar read-only.
+
+```ts
+export declare function expandAnswer(deps: RecallToolDeps, callerSessionID: string, input: unknown): string;
+```
+
+### expandQueryOutcome
+
+Classify an `lcm_expand` reply as hit, miss, refused, or error for metric rows.
+
+```ts
+export declare function expandQueryOutcome(text: string): "hit" | "miss" | "refused" | "error";
+```
+
+### expandView
+
+```ts
+export declare function expandView(store: LcmStore, redact: (text: string) => string, params: ExpandParams): ViewResult;
+```
+
+### filesView
+
+A read-only files manifest, built at read time, so nothing is stored and
+no model is called.
+
+```ts
+export declare function filesView(store: LcmStore, redact: (text: string) => string, opts?: {
+  summaryId?: number;
+}): ViewResult;
+```
+
+### formatSessionHits
+
+The cross-session hits as one labelled block, plus what the scan did not read.
+`redact` is required because this hands a past session's stored text to a
+model, and that store holds secrets this session's mask has to reach.
+
+```ts
+export declare function formatSessionHits(result: SessionSearchResult, redact: (text: string) => string): string;
+```
+
+### ftsPhrase
+
+Quote a string as one FTS5 phrase. Embedded quotes double; JSON.stringify
+emits backslash escapes which FTS5 rejects.
+
+```ts
+export declare function ftsPhrase(text: string): string;
+```
+
+### grepAnswer
+
+Answer `lcm_grep`: the session `grepView`, or past sidecars when the scope names them; readers stay session-scoped.
+
+```ts
+export declare function grepAnswer(deps: RecallToolDeps, callerSessionID: string, input: unknown): string;
+```
+
+### grepView
+
+```ts
+export declare function grepView(store: LcmStore, redact: (text: string) => string, params: {
+  query?: string;
+  pattern?: string;
+  caseSensitive?: boolean;
+  offset?: number;
+  limit?: number;
+  summaryId?: number;
+  includeRemoved?: boolean;
+  /** Resume a pattern scan after this entry id, which is what a deadline stop
+   * names. A page cannot express where a clock ran out. */
+  after?: string;
+  now?: () => number;
+  /** Tool the continuation marker names. Defaults to `lcm_expand_query`. */
+  expandTool?: string;
+  role?: GrepFilter["role"];
+  dateStart?: number;
+  dateEnd?: number;
+  /** Query searches only; with a pattern it is refused. */
+  toolName?: string;
+}): ViewResult;
+```
+
+### historyManifest
+
+```ts
+export declare function historyManifest(store: LcmStore, limit: number, query?: string): string;
+```
+
+### listSessions
+
+```ts
+export declare function listSessions(opts: {
+  sessionsRoot: string;
+  storesDir: string;
+  cwd?: string;
+  limit?: number;
+  /** How deep to walk. Pi nests one directory per project cwd, so 4 is slack. */
+  maxDepth?: number;
+  excludeHash?: string;
+}): SessionRef[];
+```
+
+### openSessionStore
+
+```ts
+export declare function openSessionStore(ref: SessionRef): {
+  kind: "opened";
+  store: LcmStore;
+} | {
+  kind: "skipped";
+  reason: SessionSkip;
+};
+```
+
+### orderSummariesByOverlap
+
+Sort headers the caller already holds, so FTS plus regex stay the recall
+path and no score is stored. Ties keep input order.
+
+```ts
+export declare function orderSummariesByOverlap<T extends {
+  text: string;
+}>(query: string, nodes: readonly T[]): T[];
+```
+
+### readAddress
+
+Parse `id`/`entry_id`/`anchor` args into an `Address`: error text when malformed, undefined when neither is present.
+
+```ts
+export declare function readAddress(args: Record<string, unknown>): Address | string | undefined;
+```
+
+### readAddressed
+
+Read a validated address with `char_offset` paging capped at `maxChars` characters.
+
+```ts
+export declare function readAddressed(store: LcmStore, redact: (text: string) => string, address: Address, args: Record<string, unknown>, maxChars: number): {
+  ok: boolean;
+  text: string;
+};
+```
+
+### readSessionHeader
+
+```ts
+export declare function readSessionHeader(sessionFile: string): Omit<Static<typeof HEADER_LINE>, "type"> | undefined;
+```
+
+### runRetrieval
+
+```ts
+export declare function runRetrieval(store: LcmStore, request: RetrievalRequest, reader: Reader): Promise<RetrievalRun>;
+```
+
+### scanRows
+
+```ts
+export declare function scanRows(rows: Iterable<ScannedRow>, opts: PatternScanOptions): PatternScanOutcome;
+```
+
+### scopedGrepAll
+
+A scoped FTS search that stays complete. `store.grep` applies its SQL
+LIMIT before it intersects the id set, so one bounded call can miss rows
+that rank past the window. The unscoped count bounds the rank order, so one
+fetch of that size holds every in-scope match and the caller pages the
+filtered set. Rank order is preserved. Throws on invalid FTS5 syntax, like
+`store.grep`, so callers keep their quoted-phrase fallback.
+
+```ts
+export declare function scopedGrepAll(store: LcmStore, pattern: string, opts: {
+  includeRemoved: boolean;
+  role?: GrepFilter["role"];
+  dateStart?: number;
+  dateEnd?: number;
+  scoped: ReadonlySet<number>;
+}): ReturnType<LcmStore["grep"]>;
+```
+
+### searchSessions
+
+```ts
+export declare function searchSessions(refs: readonly SessionRef[], query: string, opts?: {
+  limit?: number;
+  deadlineMs?: number;
+  perSession?: number;
+  now?: () => number;
+  role?: "user" | "assistant" | "toolResult" | "custom";
+  dateStart?: number;
+  dateEnd?: number;
+  toolName?: string;
+}): SessionSearchResult;
+```
+
+### sessionsForScope
+
+```ts
+export declare function sessionsForScope(opts: {
+  scope: "sessions" | "all_sessions";
+  sessionsRoot: string;
+  storesDir: string;
+  cwd: string;
+  excludeHash?: string;
+  limit?: number;
+}): SessionRef[];
+```
+
+### sessionStorePath
+
+```ts
+export declare function sessionStorePath(storesDir: string, sessionFile: string): string;
+```
+
+### storeGeneration
+
+The generation a store file carries, read without migrating it. `undefined`
+when the file cannot be read at all.
+
+```ts
+export declare function storeGeneration(storePath: string): number | undefined;
+```
+
+### toolMarker
+
+The `[tool:Name]` marker in front of a tool call's arguments, so a scoped
+search needs no table or index.
+
+```ts
+export declare function toolMarker(toolName: string): string;
+```
+
+### toolScopeMessageIds
+
+Row ids a tool scope covers: the call rows that name the tool plus the
+toolResult rows that follow them. Pi stores a call and its result in
+separate rows, so a same-row `query AND marker` FTS misses a word found
+only in the result. A trailing run of toolResult rows after a marker row
+belongs to that call batch; any other role ends the run, as does a
+toolResult row that names a different tool. Bracket text is checked
+directly so one row naming two tools anchors both, and
+mechanicalToolNameOf covers the `tool <name>` and payload forms. User and
+custom rows never open a scope, so quoting a marker in chat pulls in no
+results; a mixed assistant block still opens through its literal marker.
+
+```ts
+export declare function toolScopeMessageIds(store: LcmStore, toolName: string, opts?: {
+  includeRemoved?: boolean;
+  withinMessageIds?: ReadonlySet<number>;
+}): Set<number>;
+```
+
+### withToolScope
+
+Rewrite an FTS5 query to its tool-scoped form. The marker passes as a quoted
+phrase, which the FTS5 tokenizer splits the same way as the stored text, so
+prose with the same adjacent words (for example "which tool read the file")
+can also match. Anchoring to the row start would miss mixed blocks because
+entryToText appends blocks in order, so the scoped search keeps this broader
+match and callers read the hit to confirm the tool.
+
+```ts
+export declare function withToolScope(query: string, toolName: string): string;
+```
+
+## Constants
+
+### DEFAULT_RETRIEVAL_TOKENS
+
+```ts
+export declare const DEFAULT_RETRIEVAL_TOKENS = 10000;
+```
+
+### GREP_PAGE_HITS
+
+```ts
+export declare const GREP_PAGE_HITS = 20;
+```
+
+### LARGE_INLINE_CHARS
+
+At or above this length with no linked file a body reads as `large-inline`,
+matching the ingest default, so view and writer agree.
+
+```ts
+export declare const LARGE_INLINE_CHARS = 32000;
+```
+
+### MANIFEST_NODES
+
+```ts
+export declare const MANIFEST_NODES = 20;
+```
+
+### MAX_EXPAND_CHARS
+
+```ts
+export declare const MAX_EXPAND_CHARS = 20000;
+```
+
+### MAX_MATCHES_PER_ROW
+
+Matches counted in one row before the scan moves on. A row that mentions a
+path a thousand times is one hit line, and counting the thousandth costs the
+deadline that the next row needs.
+
+```ts
+export declare const MAX_MATCHES_PER_ROW = 100;
+```
+
+### MAX_RETRIEVAL_TOKENS
+
+```ts
+export declare const MAX_RETRIEVAL_TOKENS = 40000;
+```
+
+### MIN_RETRIEVAL_TOKENS
+
+```ts
+export declare const MIN_RETRIEVAL_TOKENS = 500;
+```
+
+### NO_STORE
+
+Reply when the caller has no store: nothing ingested yet, or the session is ephemeral.
+
+```ts
+export declare const NO_STORE = "LCM: no stored history for this session yet (nothing has been ingested, or the session is ephemeral).";
+```
+
+### PATTERN_DEADLINE_MS
+
+How long one pattern call may scan. Long enough for a session's messages at
+200,000 characters a row, short enough that a pathological pattern is a slow
+call rather than a hung session.
+
+```ts
+export declare const PATTERN_DEADLINE_MS = 1000;
+```
+
+### PATTERN_PAGE_ROWS
+
+```ts
+export declare const PATTERN_PAGE_ROWS = 200;
+```
+
+### PATTERN_ROW_CHARS
+
+The characters a caller can hand a regular expression. A row longer than this
+is read up to the cap and the hit says so: a partial scan that looks complete
+is the same defect as an index that stops at 100,000 characters.
+
+```ts
+export declare const PATTERN_ROW_CHARS = 200000;
+```
+
+### RECALL_SCOPES
+
+Search scopes `lcm_grep` accepts: this session only, plus the past-session scopes.
+
+```ts
+export declare const RECALL_SCOPES: readonly ["session", "sessions", "all_sessions"];
+```
+
+### RETRIEVAL_STEPS
+
+```ts
+export declare const RETRIEVAL_STEPS = 6;
+```
+
+### SEARCH_SCOPE_HELP
+
+```ts
+export declare const SEARCH_SCOPE_HELP = "session (default) searches this session. sessions searches past sessions in this project's working directory. all_sessions searches past sessions in every project. A cross-session hit is a pointer labelled [lcm:session <hash>] that lcm_expand_query({session, entry_id}) reads, so a past session's text is never injected into the context on its own.";
+```
+
+### SESSION_HEADER_CAP
+
+Session headers one listing reads before it picks the newest `SESSION_SCAN_LIMIT`.
+A header is one small read, so a few hundred sessions cost one syscall each.
+
+```ts
+export declare const SESSION_HEADER_CAP = 200;
+```
+
+### SESSION_HITS_LIMIT
+
+```ts
+export declare const SESSION_HITS_LIMIT = 40;
+```
+
+### SESSION_SCAN_LIMIT
+
+Most recent past sessions one scan considers. A cap, not a promise: the
+deadline below is what bounds the work.
+
+```ts
+export declare const SESSION_SCAN_LIMIT = 20;
+```
+
+### SESSION_SEARCH_DEADLINE_MS
+
+Wall-clock budget for one cross-session search. A scan that runs out returns
+what it found and says it was truncated.
+
+```ts
+export declare const SESSION_SEARCH_DEADLINE_MS = 1500;
+```
+
+## Types
+
+### Address
+
+What `lcm_expand` reads: a summary listing by id (optionally centered on an
+anchor entry), or one message by entry id with an optional summary check.
+
+```ts
+export type Address = {
+  readonly kind: "summary";
+  readonly id: number;
+  readonly anchor?: string;
+} | {
+  readonly kind: "entry";
+  readonly entryId: string;
+  readonly id?: number;
+};
+```
+
+### CompiledPattern
+
+A pattern this module compiled and validated, so a scan cannot receive a
+caller's own stateful `RegExp`.
+
+```ts
+export type CompiledPattern = RegExp & {
+  readonly __brand: "CompiledPattern";
+};
+```
+
+### ExpandParams
+
+List a summary's messages, or read one as a window. Without a summary an
+entry id reads directly; with `anchor` and offset 0 the window centers on
+that entry, clamped at the span edges. A nonzero offset with `anchor` is an
+absolute message index, so the next page starts from the reported offset.
+
+```ts
+export type ExpandParams = {
+  mode: "list";
+  id: number;
+  offset: number;
+  limit: number;
+  maxChars: number;
+  anchor?: string;
+} | {
+  mode: "message";
+  id?: number;
+  entryId: string;
+  charOffset: number;
+  maxChars: number;
+};
+```
+
+### GrepFilterArgs
+
+Optional `lcm_grep` filters, shared by the session search and the past-session
+scan. Unknown roles and bad timestamps are caller errors; an empty tool name
+is too, while an unknown-but-well-formed tool name simply matches nothing.
+
+```ts
+export interface GrepFilterArgs {
+  role?: "user" | "assistant" | "toolResult" | "custom";
+  dateStart?: number;
+  dateEnd?: number;
+  toolName?: string;
+}
+```
+
+### OpenPastResult
+
+Past-session open outcome: the read-only store and id, or why it could not be opened.
+
+```ts
+export type OpenPastResult = {
+  readonly kind: "opened";
+  readonly sessionId: string;
+  readonly store: LcmStore;
+} | {
+  readonly kind: "missing" | "unreadable";
+};
+```
+
+### PatternCompileResult
+
+```ts
+export type PatternCompileResult = {
+  ok: true;
+  pattern: CompiledPattern;
+} | {
+  ok: false;
+  reason: string;
+};
+```
+
+### PatternHit
+
+A row that matched, with the first match's position and how many the row
+held. `partial` is set when the row was longer than the per-row cap, so a
+reader knows the scan stopped before the end of that row.
+
+```ts
+export interface PatternHit {
+  row: ScannedRow;
+  matches: number;
+  at: number;
+  partial: boolean;
+  scannedChars: number;
+}
+```
+
+### PatternScanOptions
+
+```ts
+export interface PatternScanOptions {
+  pattern: CompiledPattern;
+  offset: number;
+  limit: number;
+  /** Characters of one row the scan reads. Above the FTS prefix on purpose,
+   * below the size of an externalized body, and named on the hit when it bites. */
+  perRowChars: number;
+  deadlineAt: number;
+  now: () => number;
+}
+```
+
+### PatternScanOutcome
+
+```ts
+export interface PatternScanOutcome {
+  hits: PatternHit[];
+  rows: number;
+  partialRows: number;
+  more: boolean;
+  stopped: PatternStop;
+  lastRowId?: number;
+  lastEntryId?: string;
+}
+```
+
+### PatternStop
+
+```ts
+export type PatternStop = "end" | "deadline" | "page";
+```
+
+### RecallPastSearchResult
+
+Past-search outcome: redacted text plus hit, scanned, and skipped session counts.
+
+```ts
+export interface RecallPastSearchResult {
+  readonly text: string;
+  readonly hits: number;
+  readonly scanned: number;
+  readonly skipped: number;
+}
+```
+
+### RecallScope
+
+One of `RECALL_SCOPES`; `sessions` and `all_sessions` are equivalent and both read past sidecars.
+
+```ts
+export type RecallScope = (typeof RECALL_SCOPES)[number];
+```
+
+### RecallToolDeps
+
+Host seams the recall answers read through: store lookup, redactor, metrics recorder, and past-session hooks.
+
+```ts
+export interface RecallToolDeps {
+  readonly storeFor: (sessionId: string | undefined) => LcmStore | undefined;
+  readonly redact: (text: string) => string;
+  readonly record?: (row: Record<string, unknown>) => void;
+  readonly sessionOf?: (sessionId: string) => string;
+  readonly isReader?: (sessionId: string) => boolean;
+  readonly searchPast?: (session: string, query: string, scope: Exclude<RecallScope, "session">, limit: unknown, filters?: GrepFilterArgs) => RecallPastSearchResult;
+  readonly openPast?: (session: string, pastSession: string) => OpenPastResult;
+  readonly pastSearchUnreachableText?: string;
+  readonly pastReadUnreachableText?: string;
+}
+```
+
+### RetrievalRequest
+
+```ts
+export interface RetrievalRequest {
+  query: string;
+  prompt: string;
+  budgetTokens: number;
+  maxSteps: number;
+  /** Masks stored text on its way to the reader and on its way back. Applied
+   * inside this module so a reader cannot be wired without one. */
+  redact: (text: string) => string;
+  scope?: RetrievalScope;
+}
+```
+
+### RetrievalRun
+
+```ts
+export type RetrievalRun = (RetrievalBase & {
+  kind: "answered";
+  text: string;
+}) | (RetrievalBase & {
+  kind: "stopped";
+  reason: "steps" | "budget";
+  text: string;
+}) |
+/** The address named something the store does not hold, so no model was called. */
+```
+
+### RetrievalScope
+
+```ts
+export type RetrievalScope = {
+  kind: "summary";
+  summaryId: number;
+} | {
+  kind: "entry";
+  entryId: string;
+};
+```
+
+### ScannedRow
+
+One row the pattern path scans. The text is the stored message, whole: the
+FTS index holds a prefix, and reading only that is the defect this path
+exists to fix.
+
+```ts
+export interface ScannedRow {
+  rowid: number;
+  entryId: string;
+  role: string;
+  text: string;
+  removed: boolean;
+}
+```
+
+### SessionHit
+
+```ts
+export interface SessionHit extends GrepHit {
+  session: string;
+  sessionId: string;
+  cwd: string;
+  when: number;
+}
+```
+
+### SessionRef
+
+```ts
+export interface SessionRef {
+  hash: string;
+  sessionFile: string;
+  storePath: string;
+  cwd: string;
+  sessionId: string;
+  /** Header timestamp in ms, or the file's mtime when the header has none. */
+  when: number;
+}
+```
+
+### SessionSearchResult
+
+```ts
+export interface SessionSearchResult {
+  hits: SessionHit[];
+  scanned: number;
+  skipped: Record<SessionSkip, number>;
+  /** True when the deadline or the hit cap ended the scan early. */
+  truncated: boolean;
+  elapsedMs: number;
+}
+```
+
+### SessionSkip
+
+Why a candidate past session could not be searched. Each reason is a count the
+caller reports, never an error it raises: a store this build cannot read is
+skipped, not migrated.
+
+```ts
+export type SessionSkip = "missing" | "unreadable" | "older-generation";
+```
+
+### ViewResult
+
+```ts
+export type ViewResult = {
+  ok: true;
+  text: string;
+  details: Record<string, unknown>;
+} | {
+  ok: false;
+  text: string;
+};
+```

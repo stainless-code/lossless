@@ -1,0 +1,319 @@
+---
+title: Files and copies
+description: One file for each session, writing a session out, reading it in, and old files.
+---
+
+## Functions
+
+### dropSidecarFiles
+
+Delete a sidecar database and its WAL and shared-memory files.
+
+```ts
+export declare function dropSidecarFiles(path: string): void;
+```
+
+### ensureSidecarDir
+
+Create the sidecar directory when missing, then repair its mode.
+
+```ts
+export declare function ensureSidecarDir(dir: string): void;
+```
+
+### exportTranscript
+
+```ts
+export declare function exportTranscript(store: LcmStore): {
+  messages: StoredMessage[];
+  summaries: SummaryNode[];
+  toJSONL: () => string;
+};
+```
+
+### hashSessionPath
+
+```ts
+export declare function hashSessionPath(sessionFilePath: string): string;
+```
+
+### importTranscript
+
+```ts
+export declare function importTranscript(store: LcmStore, rows: readonly ExportRow[]): ImportResult;
+```
+
+### isUnderTempDir
+
+```ts
+export declare function isUnderTempDir(path: string): boolean;
+```
+
+### lcmHomePath
+
+Every path this extension touches under the user's home resolves here, so one
+guard covers them all instead of one per call site. A test run refuses a path
+outside its temp home rather than touching the real config.
+
+```ts
+export declare function lcmHomePath(...segments: string[]): string;
+```
+
+### listDbFootprints
+
+```ts
+export declare function listDbFootprints(dir: string): DbFootprint[];
+```
+
+### listSidecarRefs
+
+Live sidecar refs newest-first (mtime, then id); skips non-files and one optionally excluded path.
+
+```ts
+export declare function listSidecarRefs(dir: string, opts?: {
+  extension?: string;
+  excludePath?: string;
+}): SidecarRef[];
+```
+
+### parseExport
+
+Read a file written by `/lcm export`: every line is validated before any is
+used, so a truncated or foreign file is refused without a partial import and
+the caller can report a line number.
+
+```ts
+export declare function parseExport(text: string): ParsedExport;
+```
+
+### retentionCandidates
+
+```ts
+export declare function retentionCandidates(opts: {
+  dir: string;
+  liveDbPath: string | undefined;
+  sessionPathHashes: ReadonlySet<string>;
+  now: number;
+  scratchMaxAgeMs: number;
+}): GcCandidate[];
+```
+
+### sanitizeSidecarId
+
+Replace every character a session id cannot carry with `_`.
+
+```ts
+export declare function sanitizeSidecarId(sessionId: string): string;
+```
+
+### sidecarPathFor
+
+Sidecar file for a session id: sanitized stem plus extension, joined under the sidecar dir.
+
+```ts
+export declare function sidecarPathFor(dir: string, sessionId: string, extension?: string): string;
+```
+
+## Classes
+
+### SidecarStores
+
+One SQLite sidecar per session, opened on first use and held for reuse.
+
+```ts
+export declare class SidecarStores {
+  /** Sidecar directory this cache reads and writes. */
+  readonly dir: string;
+  /** File extension naming sidecar databases, including the leading dot. */
+  readonly extension: string;
+  /** Open the cache, creating the dir (mode 0700) when missing; stores open lazily. */
+  constructor(options: SidecarStoresOptions);
+  /** File path for one session id under this cache's dir and extension. */
+  pathFor(sessionId: string): string;
+  /** Open-once store for a session id, reused across calls until dropped or closed. */
+  for(sessionId: string): LcmStore;
+  /** Open store already held for a session id, if any, without opening one. */
+  peek(sessionId: string): LcmStore | undefined;
+  /** Session ids with an open store in this cache. */
+  ids(): string[];
+  /** Live sidecar refs newest-first, optionally excluding one session id. */
+  list(excludeSessionId?: string): SidecarRef[];
+  /** Close the held store, forget it, and delete its database plus WAL and SHM files. */
+  drop(sessionId: string): void;
+  /** Close every held store and forget them; files stay on disk. */
+  close(): void;
+}
+```
+
+## Constants
+
+### ALLOW_REAL_HOME_FLAG
+
+Escape hatch for a live session that carries a test signal for another
+reason, so the guard can never brick one.
+
+```ts
+export declare const ALLOW_REAL_HOME_FLAG = "LCM_ALLOW_REAL_HOME";
+```
+
+### EXPORT_VERSION
+
+The format this build writes, and the only one it reads. A range reads as a
+compatibility promise while the row readers ignore the number, and the store,
+not the file, holds the truth: a file that does not fit is re-exported.
+
+```ts
+export declare const EXPORT_VERSION = 1;
+```
+
+### SCRATCH_MAX_AGE_MS
+
+```ts
+export declare const SCRATCH_MAX_AGE_MS: number;
+```
+
+### SIDECAR_EXTENSION
+
+File suffix for sidecar databases. OpenCode uses `.sqlite`.
+
+```ts
+export declare const SIDECAR_EXTENSION = ".sqlite";
+```
+
+## Types
+
+### DbFootprint
+
+```ts
+export interface DbFootprint {
+  path: string;
+  name: string;
+  sizeBytes: number;
+  modifiedAt: number;
+}
+```
+
+### ExportFileRow
+
+```ts
+export interface ExportFileRow {
+  v: number;
+  rowType: "file";
+  fileId: string;
+  path: string;
+  bytes: number;
+  sha256: string;
+  kind: FileKind;
+  preview: string;
+  entryIds: string[];
+}
+```
+
+### ExportMessageRow
+
+A message row: the store's numeric id is not portable, so the entry id is
+the handle an importer resolves through.
+
+```ts
+export interface ExportMessageRow {
+  v: number;
+  rowType: "message";
+  entryId: string;
+  role: LcmRole;
+  text: string;
+  tokens: number;
+  timestamp: number;
+  payload?: string;
+}
+```
+
+### ExportRow
+
+```ts
+export type ExportRow = ExportMessageRow | ExportSummaryRow | ExportFileRow;
+```
+
+### ExportSummaryRow
+
+A summary row. Provenance makes a summary usable: a leaf names the messages
+it covers, a condensed node names children by file position, since ids are
+assigned on import. `createdAt` is not carried, because the store assigns its
+own and a field no import can restore would be a lie in the file. A run in
+flight is not exported: what this returns is committed memory, so a pass still
+holding pending rows is invisible here and an import waits for it.
+
+```ts
+export interface ExportSummaryRow {
+  v: number;
+  rowType: "summary";
+  ordinal: number;
+  kind: "leaf" | "condensed";
+  text: string;
+  tokens: number;
+  depth: number;
+  firstEntryId: string;
+  lastEntryId: string;
+  /** Absent in files written before the quality verdict existed. */
+  quality?: SummaryQuality;
+  messageEntryIds: string[];
+  childOrdinals: number[];
+}
+```
+
+### GcCandidate
+
+```ts
+export interface GcCandidate {
+  path: string;
+  sizeBytes: number;
+  modifiedAt: number;
+  reason: "session-gone" | "scratch-expired";
+}
+```
+
+### ImportResult
+
+```ts
+export interface ImportResult {
+  messagesInserted: number;
+  messagesSkipped: number;
+  summariesInserted: number;
+  summariesSkipped: number;
+  /** Set when the import was refused, with the text naming the reason. The
+   * counters say what landed before it was: a refusal ahead of the summary loop
+   * writes nothing, and one inside it names the rows that did land. */
+  refused?: string;
+}
+```
+
+### ParsedExport
+
+```ts
+export type ParsedExport = {
+  rows: ExportRow[];
+} | {
+  error: string;
+};
+```
+
+### SidecarRef
+
+One sidecar on disk, named by its file stem.
+
+```ts
+export interface SidecarRef {
+  readonly id: string;
+  readonly path: string;
+}
+```
+
+### SidecarStoresOptions
+
+Where sidecars live and which extension names them; defaults to `.sqlite`.
+
+```ts
+export interface SidecarStoresOptions {
+  readonly dir: string;
+  readonly extension?: string;
+}
+```

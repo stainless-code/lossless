@@ -1,0 +1,835 @@
+---
+title: Keeping messages
+description: The store, putting messages into it, describing files, and checking that all is well.
+---
+
+## Functions
+
+### checkIntegrity
+
+```ts
+export declare function checkIntegrity(store: LcmStore, opts?: IntegritySnapshotOptions): IntegrityReport;
+```
+
+### computeRawIngestDelta
+
+```ts
+export declare function computeRawIngestDelta(entries: readonly RawEntryLike[], watermark: IngestWatermark | null): RawIngestDelta;
+```
+
+### describeFile
+
+```ts
+export declare function describeFile(path: string, text: string): FileDescriptor;
+```
+
+### entryToText
+
+```ts
+export declare function entryToText(content: unknown): string;
+```
+
+### fileHandle
+
+```ts
+export declare function fileHandle(d: FileDescriptor): string;
+```
+
+### filePreviewText
+
+```ts
+export declare function filePreviewText(d: FileDescriptor): string;
+```
+
+### ingestEntries
+
+```ts
+export declare function ingestEntries(store: IngestStore, entries: readonly IngestibleEntry[], opts?: {
+  externalize?: {
+    largeFileChars: number;
+  };
+}): IngestStats;
+```
+
+### isFileKind
+
+```ts
+export declare function isFileKind(value: unknown): value is FileKind;
+```
+
+### isIngestible
+
+```ts
+export declare function isIngestible(e: {
+  entryId: string;
+  text: string;
+}): boolean;
+```
+
+### isSummaryQuality
+
+```ts
+export declare function isSummaryQuality(value: unknown): value is SummaryQuality;
+```
+
+### kindOf
+
+What the body is, decided by structure rather than by extension alone: a
+`.ts` file holding a JSON array is JSON, and a `.txt` file holding JSON is
+JSON too. The parse is tried before the extension for that reason.
+
+```ts
+export declare function kindOf(path: string, text: string): FileKind;
+```
+
+### nextIngestWatermark
+
+The watermark a hook carries after considering `delta`: its last entry,
+whether or not any of it was stored. A turn that carries nothing addressable
+still moves the watermark, or the next turn rescans the whole session.
+
+```ts
+export declare function nextIngestWatermark(delta: Array<{
+  entryId: string;
+}>): IngestWatermark | null;
+```
+
+### normalizeRole
+
+Any role string Pi may emit (custom, branchSummary, bashExecution...) folds to the four stored roles.
+
+```ts
+export declare function normalizeRole(r: string): LcmRole;
+```
+
+### payloadOf
+
+The raw content blocks as JSON when `entryToText(content)` is not a faithful
+rendering of them, `undefined` when the derived text is the whole message.
+The whole array is stored, so a payload is never itself a lossy projection;
+the rule about which messages get one is what keeps a text-only message at a
+single copy.
+
+```ts
+export declare function payloadOf(content: unknown): string | undefined;
+```
+
+### previewOf
+
+```ts
+export declare function previewOf(kind: FileKind, path: string, text: string): string;
+```
+
+### repairIntegrity
+
+Fix what can be fixed without guessing: the derived index, rows whose span no
+longer exists, nodes whose child no longer resolves, rows a run whose writer is
+gone left behind, and predated duplicate spans. An inverted span is left
+alone, because which end is right needs the session file.
+
+```ts
+export declare function repairIntegrity(store: LcmStore): string[];
+```
+
+### structureOf
+
+```ts
+export declare function structureOf(kind: FileKind, path: string, text: string): string;
+```
+
+## Classes
+
+### LcmStore
+
+```ts
+export declare class LcmStore {
+  /** Opened for reading a past session's store: no migration ran, so `generation`
+   * is the file's own and a caller may have to skip it. */
+  /** The schema generation this file carries, which read-only opens do not
+   * change. A writer holds `SCHEMA_VERSION` by the time its constructor returns. */
+  readonly generation: number;
+  /** True while a `transaction` callback is running, so a reentrant call joins
+   * the open transaction instead of nesting one, which SQLite rejects. */
+  /** Tokens of the runs this handle has open. Two runs can overlap inside one
+   * handle, because the blocking path stops waiting for the async pass, so a
+   * token names a run and not the handle. Whether a run this handle does not
+   * hold is still running is read from the `runs` table, never from here. */
+  constructor(dbPath: string, opts?: {
+    readOnly?: boolean;
+    queryOnly?: boolean;
+  });
+  /** Close the handle: no run of this handle survives it, and the connection is
+   * released even when a run could not be abandoned, so a failure here cannot
+   * leave a connection and a set of invisible rows behind. */
+  close(): void;
+  /** Open a run: rows written with its token are pending until `commitRun`, and
+   * the row this writes is what lets another handle tell it from a run whose
+   * writer is gone. Reaps what such a run left, which this handle cannot be. */
+  openRun(opts?: {
+    session?: string;
+  }): {
+    token: string;
+    dropped: number;
+  };
+  /** True while any run is open whose writer is still there, this handle's or
+   * another process's, which is what an import has to wait for. */
+  hasLiveRun(): boolean;
+  /** Commit a run: drop its pending rows whose child no longer resolves, then flip
+   * the rest. One transaction, so a reader never sees a half-committed run, and
+   * idempotent for a token this handle no longer holds. */
+  commitRun(token: string): {
+    committed: number;
+    dropped: number;
+  };
+  /** Delete a run's pending rows and close it. Idempotent, so a `finally` can call
+   * it after a commit has already closed the run. */
+  abandonRun(token: string): number;
+  /** A view of this store for one run: the committed memory plus that run's own
+   * rows, which is what a pass must read to see its own writes. */
+  forRun(token: string): PassStore;
+  /** True while the run that wrote a row is still going somewhere, as far as this
+   * store can tell. A run this handle holds is live; a run written by this
+   * process is live, because a pid cannot separate two handles in one process and
+   * refusing to delete is the safe answer; a run written by another process is
+   * live while its pid is. A row whose run has no record at all was written
+   * without one, which no open path does, so nothing owns it. */
+  /** Delete what a run left behind whose writer is gone, and its record with it.
+   * A live owner's rows are never touched, whatever handle asks, which is what
+   * makes a second handle safe to open. No reader can see the rows this removes,
+   * and each one holds the span it claims. */
+  /** Delete this run's pending rows whose child no longer exists, deepest first: a
+   * parent that loses a child must not leave a grandparent behind. A child can go
+   * away between the frontier read that selected it and this commit. */
+  hasEntry(entryId: string): boolean;
+  insertMessage(m: {
+    entryId: string;
+    role: LcmRole;
+    text: string;
+    tokens: number;
+    timestamp: number;
+    payload?: string;
+  }): number;
+  /** One write transaction around a group of statements, so a compaction is
+   * atomic: the node row, its provenance rows and its file links either all
+   * land or none do. `node:sqlite` ships no transaction helper, so the
+   * statements are explicit. A reentrant call joins the open transaction: the
+   * caller that opened it owns the commit, so an inner throw rolls the whole
+   * group back rather than leaving a half-applied write. */
+  transaction<T>(fn: () => T): T;
+  insertSummary(s: InsertSummaryInput): InsertSummaryResult;
+  insertFile(d: FileDescriptor, firstEntryId: string): void;
+  linkMessageFile(messageId: number, fileId: string): void;
+  filesForMessages(ids: readonly number[]): Array<FileDescriptor & {
+    messageId: number;
+  }>;
+  fileIdsForMessages(ids: readonly number[]): string[];
+  fileIdsForSummaries(ids: readonly number[]): string[];
+  filesForSummaries(ids: readonly number[]): FileDescriptor[];
+  allFiles(): Array<FileDescriptor & {
+    entryIds: string[];
+  }>;
+  /** Replace a node's text in place: the span, provenance, and created_at stay.
+   * A caller that knows the new text's verdict passes it; a caller that does not
+   * leaves the stored verdict alone. */
+  updateSummaryText(id: number, text: string, tokens: number, quality?: SummaryQuality): void;
+  setThoroughText(id: number, thoroughText: string): void;
+  messagesInSpan(firstEntryId: string, lastEntryId: string): StoredMessage[];
+  spanBounds(entryIds: readonly string[]): {
+    firstEntryId: string;
+    lastEntryId: string;
+  } | null;
+  /** The row of every entry the store holds. Rows are appended in branch order. */
+  rowsOf(entryIds: readonly string[]): Map<string, number>;
+  uncoveredMessagesInSpan(firstEntryId: string, lastEntryId: string, run?: string): StoredMessage[];
+  /** Minimal top-level cover: no summary's child, oldest first, dropping any node
+   * whose span sits inside the previous kept one, which is what keeps the cover
+   * non-nested: condensation's group span must be one no row already holds. */
+  frontier(firstEntryId: string, lastEntryId: string, run?: string): SummaryNode[];
+  grep(pattern: string, opts?: {
+    limit?: number;
+    offset?: number;
+    withinMessageIds?: ReadonlySet<number>;
+    includeRemoved?: boolean;
+    role?: LcmRole;
+    dateStart?: number;
+    dateEnd?: number;
+  }): GrepHit[];
+  grepCount(pattern: string, opts?: {
+    withinMessageIds?: ReadonlySet<number>;
+    includeRemoved?: boolean;
+    role?: LcmRole;
+    dateStart?: number;
+    dateEnd?: number;
+  }): number | undefined;
+  messagePage(afterRowId: number, limit: number, opts?: {
+    withinMessageIds?: ReadonlySet<number>;
+    includeRemoved?: boolean;
+    role?: LcmRole;
+    dateStart?: number;
+    dateEnd?: number;
+  }): ScannedRow[];
+  coveringSummaryId(entryId: string): number | undefined;
+  messageByEntryId(entryId: string): StoredMessage | undefined;
+  parentSummaryIds(summaryId: number, run?: string): number[];
+  /** In conversation order: a pass stores leaves as they are answered, so ids
+   * do not follow it. */
+  childSummaryIds(summaryId: number): number[];
+  taintedSummaries(prefix: string): SummaryNode[];
+  summarySources(summaryId: number): SummarySources;
+  /** One statement, so the text and its token count move together and a row
+   * another writer changed is reported as not updated rather than overwritten. */
+  casUpdateSummaryText(update: SummaryTextCas): boolean;
+  /** A clean node whose child changed becomes `derived`; a node that already
+   * carries a stronger verdict keeps it. Returns true when this call wrote. */
+  markSummaryDerived(id: number): boolean;
+  getSummary(id: number, run?: string): SummaryNode | undefined;
+  /** Bounded by a visited set, so a corrupt cycle cannot recurse forever. */
+  coveredMessageIds(summaryId: number, seen?: Set<number>): number[];
+  integritySnapshot(opts?: IntegritySnapshotOptions): IntegritySnapshot;
+  /** Restore the full-text index. The schema is re-applied first, because a
+   * dropped virtual table cannot be rebuilt, only recreated, and the DDL that
+   * knows how is the schema itself. Everything in it is `IF NOT EXISTS` apart
+   * from the two triggers, which are dropped and recreated on purpose. */
+  rebuildFts(): void;
+  deleteOrphanSpans(): number;
+  /** The frontier shows the enclosing leaf and hides the one inside, so the
+   * message in between is in no summary the model gets. */
+  /** Drop the enclosing leaves, so that the next pass summarizes their messages
+   * again. Their parents go with `deleteOrphanChildren`. */
+  deleteEnclosingLeaves(): number;
+  deleteOrphanChildren(): number;
+  reapDeadRuns(): number;
+  /** When one span is claimed twice, the row that carries provenance wins over
+   * one that cannot be expanded, and the newest wins between equals. */
+  dedupeSpans(): number;
+  /** Mark entries that left the active branch, or clear the mark when a
+   * navigation brings them back. Returns the rows the call actually changed, so
+   * a metric can tell a real change from a no-op reconciliation. */
+  setRemoved(entryIds: readonly string[], removedAt: number | null): number;
+  removedMessageCount(): number;
+  messagesByIds(ids: readonly number[]): StoredMessage[];
+  allMessages(): StoredMessage[];
+  entrySpan(): {
+    first: string;
+    last: string;
+  } | undefined;
+  coveredSize(summaryId: number): {
+    tokens: number;
+    messages: number;
+  };
+  allSummaries(): SummaryNode[];
+  messageCount(): number;
+  /** Number of stored messages whose entry id starts with `prefix`. Used by
+   * status reporting to count a family of rows (for example compaction marks
+   * and summaries) without scanning the table. */
+  entryCountWithPrefix(prefix: string): number;
+  backup(backupPath: string): void;
+  /** The calibration recorded for a model. `undefined` is a model nothing has
+   * sampled; a null ratio is one whose samples disagreed, which the caller reads
+   * as "keep the constant" rather than "no data". */
+  getModelState(modelKey: string): ModelState | undefined;
+  setModelState(modelKey: string, state: Pick<ModelState, "charsPerToken" | "samples">): void;
+  /** Records the window a provider stated. Its own statement rather than part of
+   * `setModelState`, because the two are learned at different moments: a later
+   * calibration must not clear a window, and a window must not touch samples. */
+  setModelWindow(modelKey: string, contextWindow: number, source: string): void;
+  stats(): {
+    messages: number;
+    summaries: number;
+    dbBytes: number;
+    payloadMessages: number;
+    payloadBytes: number;
+    files: number;
+    fileBytes: number;
+    removedMessages: number;
+  };
+}
+```
+
+### StaleStoreError
+
+A store left behind by an older build. A read-only open refuses it rather than
+migrating it: a search must not rewrite a file it is only reading, and a store
+that cannot answer this build's statements has to be a reported skip.
+
+```ts
+export declare class StaleStoreError extends Error {
+  readonly generation: number;
+  constructor(generation: number);
+}
+```
+
+## Constants
+
+### FILE_KINDS
+
+```ts
+export declare const FILE_KINDS: readonly ["json", "jsonl", "csv", "tsv", "code", "text"];
+```
+
+### FILE_PREVIEW_CHARS
+
+Characters of a body's description that stay in the preview. The message row
+keeps every character, so this bounds what the summarizer reads, not what is
+retained.
+
+```ts
+export declare const FILE_PREVIEW_CHARS = 1200;
+```
+
+### FTS_PREFIX_CHARS
+
+Characters of a message the full-text index covers. Storage is verbatim, so
+this bounds the index and not the row.
+
+```ts
+export declare const FTS_PREFIX_CHARS = 100000;
+```
+
+### SCHEMA_VERSION
+
+First published schema: pre-publish development stores were wiped, so every
+store in the wild starts here and later generations count from this one.
+Generation 2 adds the summary quality verdict.
+
+```ts
+export declare const SCHEMA_VERSION = 2;
+```
+
+### TRUNCATED_SUMMARY_PREFIX
+
+The level-3 ladder stores this prefix ahead of the mechanical truncate. It is
+a storage marker, so a store migration can recognise predated rows without
+running the summarizer.
+
+```ts
+export declare const TRUNCATED_SUMMARY_PREFIX = "[lcm:truncated]";
+```
+
+### WINDOW_SOURCE_PROVIDER
+
+```ts
+export declare const WINDOW_SOURCE_PROVIDER = "provider-error";
+```
+
+## Types
+
+### ExternalizedFile
+
+```ts
+export interface ExternalizedFile {
+  entryId: string;
+  fileId: string;
+  path: string;
+  kind: string;
+  bytes: number;
+}
+```
+
+### FileDescriptor
+
+```ts
+export interface FileDescriptor {
+  fileId: string;
+  path: string;
+  /** Characters retained in the message, not bytes on disk. */
+  bytes: number;
+  sha256: string;
+  kind: FileKind;
+  preview: string;
+}
+```
+
+### FileKind
+
+```ts
+export type FileKind = (typeof FILE_KINDS)[number];
+```
+
+### Finding
+
+```ts
+export interface Finding {
+  kind: FindingKind;
+  /** `violation` is an invariant the DAG depends on; `coverage` is a count. */
+  severity: "violation" | "info";
+  count: number;
+  detail: string;
+  sample: string[];
+}
+```
+
+### FindingKind
+
+```ts
+export type FindingKind = "fts-index" | "summary-span" | "summary-shape" | "orphan-child" | "enclosing-leaf" | "duplicate-span" | "foreign-key" | "schema-version" | "dead-run" | "orphan-sidecar" | "coverage";
+```
+
+### GrepHit
+
+```ts
+export interface GrepHit {
+  entryId: string;
+  role: LcmRole;
+  text: string;
+  /** The entry has left the active branch; its text is retained. */
+  removed?: boolean;
+  coveringSummaryId?: number;
+}
+```
+
+### HealStore
+
+The store surface a heal run needs. It is a `PassStore` plus the committed
+scan and compare-and-swap write that a repair uses, so a heal cannot write
+through a run view whose pending rows the projection does not serve.
+
+```ts
+export interface HealStore extends PassStore {
+  /** Committed nodes whose quality is not clean, or whose text carries the
+   * mechanical prefix as a fallback for imported and predated rows. */
+  taintedSummaries(prefix: string): SummaryNode[];
+  summarySources(summaryId: number): SummarySources;
+  casUpdateSummaryText(update: SummaryTextCas): boolean;
+  /** Mark a clean node stale because a child changed under it. A node already
+   * non-clean keeps its verdict: mechanical and clipped are facts about its own
+   * text, and derived is already the retry marker. */
+  markSummaryDerived(id: number): boolean;
+}
+```
+
+### IngestibleEntry
+
+```ts
+export interface IngestibleEntry {
+  entryId: string;
+  role: LcmRole;
+  text: string;
+  timestamp: number;
+  payload?: string;
+  /** The path a tool call named for this body, when one did. The only
+   * deterministic signal that a body is a file, so the only externalization
+   * trigger. */
+  fileHint?: {
+    path: string;
+  };
+  /** Pi's own head compaction, landing as a `custom` role because every role Pi
+   * does not name folds to `custom`: the one observable event that the window
+   * filled and LCM did not hold it. */
+  piCompaction?: boolean;
+}
+```
+
+### IngestStats
+
+```ts
+export interface IngestStats {
+  inserted: number;
+  skipped: number;
+  /** Entry ids inserted with `piCompaction`, so a re-scan cannot count one twice. */
+  piCompactions: string[];
+  files: ExternalizedFile[];
+  largeInline: Array<{
+    entryId: string;
+    chars: number;
+  }>;
+}
+```
+
+### IngestStore
+
+```ts
+export interface IngestStore {
+  hasEntry(entryId: string): boolean;
+  insertMessage(m: {
+    entryId: string;
+    role: LcmRole;
+    text: string;
+    tokens: number;
+    timestamp: number;
+    payload?: string;
+  }): number;
+  insertFile(d: FileDescriptor, firstEntryId: string): void;
+  linkMessageFile(messageId: number, fileId: string): void;
+}
+```
+
+### IngestWatermark
+
+```ts
+export interface IngestWatermark {
+  id: string;
+}
+```
+
+### InsertSummaryInput
+
+What a caller hands `insertSummary`. `run` stamps the row pending for that run;
+without it the row is committed memory.
+
+```ts
+export type InsertSummaryInput = {
+  kind: "leaf" | "condensed";
+  text: string;
+  tokens: number;
+  depth: number;
+  firstEntryId: string;
+  lastEntryId: string;
+  /** Defaults to `clean`: a caller that does not know the provenance quality
+   * must not invent a loss the store would then try to repair. */
+  quality?: SummaryQuality;
+  messageIds?: number[];
+  childSummaryIds?: number[];
+  fileIds?: string[];
+  thoroughText?: string;
+  run?: string;
+};
+```
+
+### InsertSummaryResult
+
+A fresh row, or the row that already owns the span; `existingTokens` comes
+from that row, so a caller reports the collision, not its intended write.
+`own` says whether the run that asked may count this row as its own and replace
+its text: a row it wrote, a committed row, or its own pending row. Another live
+run's pending row is none of those.
+
+```ts
+export type InsertSummaryResult = {
+  id: number;
+  created: true;
+  own: true;
+} | {
+  id: number;
+  created: false;
+  own: boolean;
+  existingTokens: number;
+  /** The colliding row's summary text. A caller whose view cannot read the row
+   * still has to answer for the span it was given, and this is that span's
+   * summary to reuse. */
+  existingText: string;
+  foreignLive: boolean;
+};
+```
+
+### IntegrityReport
+
+```ts
+export interface IntegrityReport {
+  /** How many checks ran, so "no findings" cannot be confused with "no checks". */
+  checks: number;
+  findings: Finding[];
+}
+```
+
+### IntegritySnapshot
+
+```ts
+export interface IntegritySnapshot {
+  ftsOk: boolean;
+  messageRows: number;
+  shapes: Array<{
+    id: number;
+    kind: "leaf" | "condensed";
+    depth: number;
+    messages: number;
+    children: number;
+  }>;
+  spans: Array<{
+    id: number;
+    first: string;
+    last: string;
+    firstRowid: number | null;
+    lastRowid: number | null;
+  }>;
+  duplicateSpans: Array<{
+    first: string;
+    last: string;
+    kind: string;
+    count: number;
+  }>;
+  orphanChildParents: number[];
+  /** Leaves whose span holds a message that only another leaf covers. */
+  enclosingLeaves: number[];
+  deadRuns: Array<{
+    session: string | null;
+    rows: number[];
+  }>;
+  untrackedPending: number[];
+  foreignKeyViolations: number;
+  schemaVersion: number;
+  uncoveredMessages: number;
+  /** Full paths, sorted, so doctor can name what a manual drop would remove. */
+  orphanSidecars: string[];
+}
+```
+
+### IntegritySnapshotOptions
+
+```ts
+export interface IntegritySnapshotOptions {
+  /** Paths with an open store in this process; every other sidecar file in
+   * `sidecarDir` reports as unopened, even when its session still exists. */
+  liveSidecarPaths?: readonly string[];
+  sidecarDir?: string;
+  sidecarExtension?: string;
+}
+```
+
+### LcmRole
+
+```ts
+export type LcmRole = "user" | "assistant" | "toolResult" | "custom";
+```
+
+### ModelState
+
+What a store knows about a model rather than about a session: the token ratio
+measured for it against Pi's reported usage, and the context window a provider
+stated when it refused an over-window request. A null ratio is a measurement that
+disagree with itself, which is a state the estimator reads as "keep the
+constant" and the report names. A null window is a model no provider has
+corrected, which leaves Pi's belief in place.
+
+```ts
+export interface ModelState {
+  charsPerToken: number | null;
+  samples: number;
+  contextWindow: number | null;
+  windowSource: string | null;
+}
+```
+
+### PassStore
+
+What a compaction pass needs from the store: the committed memory plus, when
+the pass reads through `LcmStore.forRun`, the rows of its own run. `LcmStore`
+satisfies this with the committed-only meaning.
+
+```ts
+export interface PassStore extends IngestStore {
+  /** The branch range a set of entry ids occupies: the oldest and the newest row
+   * the store holds among them, or null when it holds none. Pi's context array
+   * is not branch order (it hoists the newest compaction entry to the front),
+   * while a span is a row range, so the store, whose rows are appended in
+   * branch order, is what decides which end comes first. */
+  spanBounds(entryIds: readonly string[]): {
+    firstEntryId: string;
+    lastEntryId: string;
+  } | null;
+  uncoveredMessagesInSpan(firstEntryId: string, lastEntryId: string): StoredMessage[];
+  filesForMessages(ids: readonly number[]): Array<FileDescriptor & {
+    messageId: number;
+  }>;
+  frontier(firstEntryId: string, lastEntryId: string): SummaryNode[];
+  getSummary(id: number): SummaryNode | undefined;
+  parentSummaryIds(summaryId: number): number[];
+  fileIdsForSummaries(ids: readonly number[]): string[];
+  /** Stored messages in row order, so a pass can re-read the exact source a
+   * leaf's provenance names. */
+  messagesByIds(ids: readonly number[]): StoredMessage[];
+  insertSummary(s: InsertSummaryInput): InsertSummaryResult;
+  /** `quality` is optional so a caller rewriting text it did not derive keeps
+   * the stored verdict; a replacement that knows its source passes it. */
+  updateSummaryText(id: number, text: string, tokens: number, quality?: SummaryQuality): void;
+  setThoroughText(id: number, thoroughText: string): void;
+}
+```
+
+### RawEntryLike
+
+```ts
+export interface RawEntryLike {
+  id?: string;
+}
+```
+
+### RawIngestDelta
+
+```ts
+export interface RawIngestDelta {
+  startIndex: number;
+  reset: boolean;
+}
+```
+
+### StoredMessage
+
+```ts
+export interface StoredMessage {
+  id: number;
+  entryId: string;
+  role: LcmRole;
+  text: string;
+  tokens: number;
+  timestamp: number;
+  /** JSON of the content blocks, present only when `text` is not a faithful
+   * rendering of them (a thinking block, an image, a signature). Absent means
+   * the derived text is the whole message. */
+  payload?: string;
+  /** Set when the entry has left the active branch. The bytes stay; search
+   * excludes the row unless a caller asks for it. */
+  removedAt?: number;
+}
+```
+
+### SummaryNode
+
+```ts
+export interface SummaryNode {
+  id: number;
+  kind: "leaf" | "condensed";
+  text: string;
+  tokens: number;
+  depth: number;
+  firstEntryId: string;
+  lastEntryId: string;
+  createdAt: number;
+  quality: SummaryQuality;
+  /** A richer sibling text the ladder produced and did not store as primary,
+   * so the projection can serve more detail when the budget has room. */
+  thoroughText?: string;
+  thoroughTokens?: number;
+}
+```
+
+### SummaryQuality
+
+What a stored summary's text is worth: `clean` came from an unclipped source
+of clean children, `clipped` lost source before the model saw it, `mechanical`
+is the deterministic truncate, and `derived` was built from a non-clean source.
+The value is durable so a failed ancestor stays discoverable after the child
+that made it stale has been repaired.
+
+```ts
+export type SummaryQuality = "clean" | "clipped" | "mechanical" | "derived";
+```
+
+### SummarySources
+
+A node's provenance split into the two child types, each in the order the
+source ran: messages by row, child summaries by the row their span starts at.
+
+```ts
+export interface SummarySources {
+  messages: number[];
+  summaries: number[];
+}
+```
+
+### SummaryTextCas
+
+Replace a node's text only if it still holds the text the caller read. The
+rich tier is cleared in the same statement: it described the old source.
+
+```ts
+export interface SummaryTextCas {
+  id: number;
+  expectedText: string;
+  expectedTokens: number;
+  text: string;
+  tokens: number;
+  /** The verdict for the new text. A repair always writes `clean`. */
+  quality: SummaryQuality;
+}
+```
