@@ -394,6 +394,7 @@ export function searchSessions(
     dateStart?: number;
     dateEnd?: number;
     toolName?: string;
+    includeRemoved?: boolean;
   },
 ): SessionSearchResult {
   const now = opts?.now ?? Date.now;
@@ -407,6 +408,7 @@ export function searchSessions(
     ...(opts?.role === undefined ? {} : { role: opts.role }),
     ...(opts?.dateStart === undefined ? {} : { dateStart: opts.dateStart }),
     ...(opts?.dateEnd === undefined ? {} : { dateEnd: opts.dateEnd }),
+    ...(opts?.includeRemoved === true ? { includeRemoved: true } : {}),
   };
   const skipped: Record<SessionSkip, number> = {
     missing: 0,

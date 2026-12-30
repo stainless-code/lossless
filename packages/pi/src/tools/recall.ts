@@ -264,6 +264,7 @@ function searchPastSessions(
     date_start?: number;
     date_end?: number;
     tool_name?: string;
+    include_removed?: boolean;
   },
   scope: "sessions" | "all_sessions",
 ): ToolResultShape {
@@ -298,6 +299,7 @@ function searchPastSessions(
     ...(params.date_start === undefined ? {} : { dateStart: params.date_start }),
     ...(params.date_end === undefined ? {} : { dateEnd: params.date_end }),
     ...(params.tool_name === undefined ? {} : { toolName: params.tool_name }),
+    ...(params.include_removed === true ? { includeRemoved: true } : {}),
   });
   const skipped =
     result.skipped.missing + result.skipped.unreadable + result.skipped["older-generation"];

@@ -237,6 +237,32 @@ test.skipIf(givesUpItself)(
   },
 );
 
+test("grep pattern: a later page that ran out of time says which offset is left", () => {
+  const s = storeOf(Array.from({ length: 30 }, (_, i) => `hit ${i}`));
+  const page = (reads: number, params: object) => {
+    let left = reads;
+    // Without a repeat in the pattern there is one read of the clock for each of these:
+    // the call, the page, and then for each message and each match.
+    const now = () => (left-- > 0 ? 0 : 5_000);
+    return grepView(s, redactSecrets, { pattern: "hit", limit: 5, now, ...params }).text;
+  };
+  const seen: string[] = [];
+  let rest: object = { offset: 10 };
+  for (let calls = 0; calls < 20; calls++) {
+    const text = page(9, rest);
+    seen.push(...[...text.matchAll(/hit (\d+)/g)].map((m) => m[1]!));
+    const [, after, offset] = /pass after "(e\d+)" and offset (\d+)/.exec(text) ?? [];
+    if (after === undefined) break;
+    rest = { after, offset: Number(offset) };
+    if (offset === "0") break;
+  }
+  const { offset, ...others } = rest as { offset: number; after: string };
+  assert.equal(offset, 0);
+  seen.push(...[...page(1_000, others).matchAll(/hit (\d+)/g)].map((m) => m[1]!));
+  assert.deepEqual(seen.slice(0, 5), ["10", "11", "12", "13", "14"]);
+  s.close();
+});
+
 test("grep pattern: every hit is on exactly one page, over more rows than one read takes", async () => {
   const s = storeOf(Array.from({ length: 450 }, (_, i) => (i % 9 === 0 ? `hit ${i}` : `row ${i}`)));
   const tool = grepTool(s);

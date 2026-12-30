@@ -272,6 +272,7 @@ function toCoreDeps(deps: RecallDeps): CoreRecallDeps {
         ...(filters?.dateStart === undefined ? {} : { dateStart: filters.dateStart }),
         ...(filters?.dateEnd === undefined ? {} : { dateEnd: filters.dateEnd }),
         ...(filters?.toolName === undefined ? {} : { toolName: filters.toolName }),
+        ...(filters?.includeRemoved === undefined ? {} : { includeRemoved: true }),
       });
       return {
         text: result.text,

@@ -93,6 +93,7 @@ interface RowMatches {
   first: number;
   matches: number;
 }
+const NO_MATCH: RowMatches = { first: -1, matches: 0 };
 
 /** Bun ends only some patterns when a time is set, `.*.*.*b` for one runs on. So
  * there another process matches, and it is killed when the time is over. */
@@ -115,7 +116,8 @@ export function needsOwnProcess(pattern: CompiledPattern): boolean {
   return RUNS_ON_BUN && canBeSlow(pattern.source);
 }
 
-/** Says "0 0" when it begins, then a line for each text. A second thread ends it
+/** Says "0 0" when it begins, then a line for each text: where its first match is, as
+ * soon as that is known, and how many there are. A second thread ends it
  * soon after its time, also when nobody is left who could kill it. */
 const MATCH_IN_PROCESS = `
 const { readFileSync, writeSync } = require("node:fs");
@@ -129,22 +131,22 @@ for (const text of texts) {
   pattern.lastIndex = 0;
   let first = -1, matches = 0, match;
   while (matches < most && (match = pattern.exec(text)) !== null) {
-    if (first < 0) first = match.index;
+    if (first < 0) writeSync(1, (first = match.index) + " ");
     matches++;
     if (match[0].length === 0) pattern.lastIndex++;
   }
-  writeSync(1, first + " " + matches + "\\n");
+  writeSync(1, (first < 0 ? "-1 " : "") + matches + "\\n");
 }`;
 
-/** The matches of each text, up to the one that took too long. Undefined when the
- * time was over before the first one. A program that holds Bun acts as Bun when it
+/** The matches of each text, up to the one that took too long, and what is known of
+ * that one. Undefined when the time was over before the first one. A program that holds Bun acts as Bun when it
  * is told to. It runs in its own folder and knows nothing of ours, so that no
  * settings of a project load code into it. */
 function matchInProcess(
   pattern: CompiledPattern,
   texts: string[],
   ms: number,
-): RowMatches[] | undefined {
+): { done: RowMatches[]; cut: RowMatches } | undefined {
   const { stdout, error, status } = spawnSync(process.execPath, ["-e", MATCH_IN_PROCESS], {
     input: JSON.stringify({
       source: pattern.source,
@@ -165,12 +167,14 @@ function matchInProcess(
   if (!late && status !== 0) {
     throw new Error("the pattern could not be run in a process of its own; pass query instead");
   }
-  const [begun, ...lines] = stdout.split("\n").slice(0, -1);
-  if (begun === undefined) return undefined;
-  return lines.map((line) => {
+  const [begun, ...lines] = stdout.split("\n");
+  const last = lines.pop();
+  if (begun === undefined || last === undefined) return undefined;
+  const done = lines.map((line) => {
     const [first, matches] = line.split(" ").map(Number);
     return { first: first!, matches: matches! };
   });
+  return { done, cut: last === "" ? NO_MATCH : { first: Number.parseInt(last, 10), matches: 1 } };
 }
 
 export function scanRows(rows: Iterable<ScannedRow>, opts: PatternScanOptions): PatternScanOutcome {
@@ -228,9 +232,9 @@ export function scanRows(rows: Iterable<ScannedRow>, opts: PatternScanOptions): 
     const left = rest > 0 ? timeLeft(rest) : PATTERN_DEADLINE_MS;
     const found = matchInProcess(pattern, list.map(windowOf), left);
     for (const [index, row] of list.entries()) {
-      const matches = found?.[index];
+      const matches = found?.done[index];
       if (matches !== undefined) take(row, matches);
-      else cutShort(found && row, { first: -1, matches: 0 });
+      else cutShort(found && row, found?.cut ?? NO_MATCH);
       if (outcome.stopped !== "end") break;
     }
     if (!isAll && outcome.stopped === "end") outcome.stopped = "deadline";
@@ -238,7 +242,7 @@ export function scanRows(rows: Iterable<ScannedRow>, opts: PatternScanOptions): 
   }
   const left = timeLeft(deadlineAt - now());
   let open: ScannedRow | undefined;
-  let found: RowMatches = { first: -1, matches: 0 };
+  let found = NO_MATCH;
   const inTime = withinTime(left, () => {
     for (const row of rows) {
       if (now() >= deadlineAt) return cutShort(undefined, found);

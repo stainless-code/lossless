@@ -600,6 +600,18 @@ test("grep tool: scope sessions returns labelled pointers and never this session
     const missing = await tool.execute("t3", { query: "WAL probe", scope: "all_sessions" });
     assert.match(missing.content[0]!.text, /we decided to keep the WAL probe/);
 
+    const undone = new LcmStore(sessionStorePath(f.storesDir, pastSession));
+    undone.setRemoved(
+      undone.allMessages().map((message) => message.entryId),
+      1,
+    );
+    undone.close();
+    const ask = async (more: object) =>
+      (await tool.execute("t7", { query: "scan path", scope: "sessions", ...more })).content[0]!
+        .text;
+    assert.match(await ask({}), /^No matches/);
+    assert.match(await ask({ include_removed: true }), /\[removed\] we decided to keep/);
+
     const bare = createGrepTool({
       store: () => myStore,
       session: () => "s1",
