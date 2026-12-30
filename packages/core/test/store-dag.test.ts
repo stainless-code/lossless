@@ -523,7 +523,7 @@ test("compaction: a condensed insert refused mid-pass is replaced and reported a
   const s = new LcmStore(":memory:");
   sixMessages(s);
   const messages = s.uncoveredMessagesInSpan("e0", "e5").map((m) => m.id);
-  s.insertSummary({
+  const left = s.insertSummary({
     kind: "leaf",
     text: "left",
     tokens: 300,
@@ -531,8 +531,8 @@ test("compaction: a condensed insert refused mid-pass is replaced and reported a
     firstEntryId: "e0",
     lastEntryId: "e2",
     messageIds: messages.slice(0, 3),
-  });
-  s.insertSummary({
+  }).id;
+  const right = s.insertSummary({
     kind: "leaf",
     text: "right",
     tokens: 300,
@@ -540,7 +540,7 @@ test("compaction: a condensed insert refused mid-pass is replaced and reported a
     firstEntryId: "e3",
     lastEntryId: "e5",
     messageIds: messages.slice(3),
-  });
+  }).id;
   const mark = metricsMark();
   let raced = false;
   await storedPass(
@@ -557,6 +557,7 @@ test("compaction: a condensed insert refused mid-pass is replaced and reported a
           quality: "mechanical",
           firstEntryId: "e0",
           lastEntryId: "e5",
+          childSummaryIds: [left, right],
         });
       }
       throw new Error("summarizer down");
@@ -570,6 +571,33 @@ test("compaction: a condensed insert refused mid-pass is replaced and reported a
   const fallbacks = events.filter((m) => m.kind === "summary-fallback-stored");
   assert.equal(fallbacks.length, 1, JSON.stringify(events));
   assert.equal(fallbacks[0]?.stage, "condensed");
+  s.close();
+});
+
+test("compaction: a parent of other summaries over the same span keeps its text", async () => {
+  const s = new LcmStore(":memory:");
+  sixMessages(s);
+  leafOver(s, "e0", "e2", "left ".repeat(100));
+  leafOver(s, "e3", "e5", "right ".repeat(100));
+  let other: number | undefined;
+  await storedPass(
+    s,
+    { span: sixSpan(), targetTokens: 100 },
+    async () => {
+      other ??= s.insertSummary({
+        kind: "condensed",
+        text: "about other summaries",
+        tokens: 90,
+        depth: 1,
+        firstEntryId: "e0",
+        lastEntryId: "e5",
+        childSummaryIds: [leafOver(s, "e0", "e5", "another leaf")],
+      }).id;
+      return "short";
+    },
+    { leafChunkTokens: 100_000 },
+  );
+  assert.equal(s.getSummary(other!)!.text, "about other summaries");
   s.close();
 });
 

@@ -242,6 +242,32 @@ describe("compaction checkpoint", () => {
     }
   });
 
+  it("asks for a pass when only the last message has a summary", async () => {
+    const seeded = await setup("uncovered");
+    try {
+      const [first, last] = storedEntries(SESSION, HISTORY).entries;
+      const store = new LcmStore(sidecarPath(seeded.dir));
+      store.insertSummary({
+        kind: "leaf",
+        text: "only the answer",
+        tokens: 3,
+        depth: 0,
+        firstEntryId: last!.entryId,
+        lastEntryId: last!.entryId,
+        messageIds: [store.messageByEntryId(last!.entryId)!.id],
+      });
+      const request = event(transcript());
+      await seeded.host.sessionHooks.compaction?.(request);
+      expect(seeded.calls()).toBe(1);
+      expect(store.coveringSummaryId(first!.entryId)).toBeDefined();
+      expect(request.result?.summary).toContain("the blocking summary");
+      expect(request.result?.summary).toContain("only the answer");
+      store.close();
+    } finally {
+      await seeded.cleanup();
+    }
+  });
+
   it("leaves the result unset and records a failure when the pass fails", async () => {
     const seeded = await setup("failing");
     try {

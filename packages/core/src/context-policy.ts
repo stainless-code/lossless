@@ -101,6 +101,10 @@ export interface ContextPolicyDeps {
   cutIndexFor: (msgs: readonly AssemblyMsg[], keepRecentTokens: number) => number | null;
   cutMayReplace: (previous: CommitState | null, newCutCount: number) => boolean;
   frontier: (firstEntryId: string, lastEntryId: string) => SummaryNode[];
+  /** For each stored row that these summaries hold, the place of the first one that
+   * does. A span is not enough: a summary can lie around a message it does not
+   * hold, and that message must not be replaced by it. */
+  holders: (nodes: readonly SummaryNode[]) => ReadonlyMap<number, number>;
   /** Where the store holds each entry, without the ones it does not hold. Pi's
    * context array is not branch order (it hoists the newest compaction entry to
    * the front), so what a summary's span covers is decided by these rows. */
@@ -243,7 +247,7 @@ export function applyContextPolicy(
     ctxEntries,
     aged.length,
     deps.frontier(span.firstEntryId, span.lastEntryId),
-    deps.rowsOf,
+    deps,
   );
   const summary = ready?.nodes[ready.nodes.length - 1];
   const readyCut = ready ? ready.count - aged.length + cut : 0;
@@ -337,26 +341,22 @@ function readyRun(
   entries: readonly AlignedEntry[],
   limit: number,
   frontier: readonly SummaryNode[],
-  rowsOf: ContextPolicyDeps["rowsOf"],
+  { rowsOf, holders }: Pick<ContextPolicyDeps, "rowsOf" | "holders">,
 ): { nodes: readonly SummaryNode[]; count: number } | null {
   const entryRows = rowsOf(entries.map((entry) => entry.entryId));
-  const ends = rowsOf(frontier.flatMap((node) => [node.firstEntryId, node.lastEntryId]));
-  const spans = frontier.map((node) => ({
-    first: ends.get(node.firstEntryId) ?? Number.POSITIVE_INFINITY,
-    last: ends.get(node.lastEntryId) ?? Number.NEGATIVE_INFINITY,
-  }));
-  // The node that covers each entry. An entry with nothing to store needs none.
+  const ends = rowsOf(frontier.map((node) => node.lastEntryId));
+  const held = holders(frontier);
+  // The first node that holds each entry. An entry with nothing to store needs none.
   const nodeOf = entries.map((entry) => {
     const row = entryRows.get(entry.entryId);
     if (row === undefined) return isIngestible(entry) ? Number.POSITIVE_INFINITY : -1;
-    const node = spans.findIndex((span) => span.first <= row && row <= span.last);
-    return node < 0 ? Number.POSITIVE_INFINITY : node;
+    return held.get(row) ?? Number.POSITIVE_INFINITY;
   });
   for (let used = frontier.length; used > 0; used--) {
     const open = nodeOf.findIndex((node) => node >= used);
     const count = open < 0 ? limit : Math.min(open, limit);
     const sentTwice = nodeOf.slice(count).some((node) => node >= 0 && node < used);
-    const end = frontier[used - 1]?.lastEntryId;
+    const end = lastOf(frontier.slice(0, used), ends);
     // A host message can be stored as several rows, and a summary can end
     // between two of them.
     const endsWhole = entries.slice(0, count).some((entry) => entry.entryId === end);
@@ -364,6 +364,21 @@ function readyRun(
     if (!sentTwice && endsWhole && !orphansResult) return { nodes: frontier.slice(0, used), count };
   }
   return null;
+}
+
+/** The entry the last of these summaries ends at. One that starts later can lie
+ * inside an earlier one. */
+function lastOf(
+  nodes: readonly SummaryNode[],
+  ends: ReadonlyMap<string, number>,
+): string | undefined {
+  let last: string | undefined;
+  for (const { lastEntryId } of nodes) {
+    if (last === undefined || (ends.get(lastEntryId) ?? 0) > (ends.get(last) ?? 0)) {
+      last = lastEntryId;
+    }
+  }
+  return last;
 }
 
 function pinnedProjection(state: CommitState, rawMessages: readonly AssemblyMsg[]): AssemblyMsg[] {

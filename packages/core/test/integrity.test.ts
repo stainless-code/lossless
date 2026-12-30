@@ -6,7 +6,6 @@ import { DatabaseSync } from "node:sqlite";
 
 import { test } from "vite-plus/test";
 
-import { runCompaction } from "../src/compaction-engine.ts";
 import { ingestEntries } from "../src/ingest.ts";
 import { checkIntegrity, repairIntegrity, type FindingKind } from "../src/integrity.ts";
 import { LcmStore, SCHEMA_VERSION } from "../src/store.ts";
@@ -53,12 +52,12 @@ function messagesOnly(): { dir: string; path: string; store: LcmStore } {
   return { dir, path, store };
 }
 
-test("integrity: a healthy store reports eleven checks and no violation", () => {
+test("integrity: a healthy store reports ten checks and no violation", () => {
   const { store } = fixture();
   const report = checkIntegrity(store);
   assert.equal(
     report.checks,
-    11,
+    10,
     "one per FindingKind; the check table is exhaustive at compile time",
   );
   assert.deepEqual(report.findings, [], "a leaf covers every message");
@@ -345,45 +344,4 @@ test("integrity: a live session sidecar never reports", () => {
     second.close();
     rmSync(dir, { recursive: true, force: true });
   }
-});
-
-test("integrity: a leaf that hides another one is named, and a repair makes room for a new one", async () => {
-  const store = new LcmStore(":memory:");
-  const ids = ["e0", "e1", "e2", "e3"];
-  for (const entryId of ids) {
-    store.insertMessage({ entryId, role: "user", text: entryId, tokens: 1, timestamp: 1 });
-  }
-  const add = (messages: string[], child?: number) =>
-    store.insertSummary({
-      kind: child === undefined ? "leaf" : "condensed",
-      text: messages.join(" "),
-      tokens: 1,
-      depth: child === undefined ? 0 : 1,
-      firstEntryId: messages[0]!,
-      lastEntryId: messages.at(-1)!,
-      messageIds: child === undefined ? [...store.rowsOf(messages).values()] : [],
-      childSummaryIds: child === undefined ? [] : [child],
-    }).id;
-  const inside = add(["e1"]);
-  const around = add(["e0", "e2", "e3"]);
-  add(["e0", "e2", "e3"], around);
-  const finding = () =>
-    checkIntegrity(store).findings.find((entry) => entry.kind === "enclosing-leaf");
-  assert.equal(finding()?.severity, "violation");
-  assert.deepEqual(finding()?.sample, [`#${around}`]);
-  repairIntegrity(store);
-  assert.equal(finding(), undefined);
-  assert.deepEqual(
-    store.allSummaries().map((node) => node.id),
-    [inside],
-  );
-  const span = ids.map((entryId) => ({ entryId, role: "user" as const, text: entryId }));
-  await runCompaction(store, { span }, async () => "summary");
-  const shown = store.frontier("e0", "e3").flatMap((node) => store.coveredMessageIds(node.id));
-  assert.deepEqual(
-    store.messagesByIds(shown).map((m) => m.entryId),
-    ids,
-  );
-  assert.equal(finding(), undefined);
-  store.close();
 });

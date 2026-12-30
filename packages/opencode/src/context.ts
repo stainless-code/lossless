@@ -370,6 +370,7 @@ export function createContextProjector(deps: ProjectorDeps): Projector {
         cutMayReplace,
         frontier: (_first, lastEntryId) => (inOrder ? store.frontier(firstRow, lastEntryId) : []),
         rowsOf: (entryIds) => store.rowsOf(entryIds),
+        holders: (nodes) => store.holders(nodes),
         buildSynthetic,
         redact,
       },

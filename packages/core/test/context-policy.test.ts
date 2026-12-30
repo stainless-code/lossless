@@ -50,6 +50,16 @@ const RECUT = 0.85;
 const arrayRows: ContextPolicyDeps["rowsOf"] = (entryIds) =>
   new Map(entryIds.map((entryId) => [entryId, Number(entryId.slice(1))]));
 
+/** Every summary holds all of its span. */
+const spanHolders: ContextPolicyDeps["holders"] = (nodes) => {
+  const places = new Map<number, number>();
+  for (const [place, node] of nodes.entries()) {
+    const [first, last] = [node.firstEntryId, node.lastEntryId].map((id) => Number(id.slice(1)));
+    for (let row = first!; row <= last!; row++) if (!places.has(row)) places.set(row, place);
+  }
+  return places;
+};
+
 function rawMsgs(n: number): { role: string; content: string }[] {
   return Array.from({ length: n }, (_, i) => ({
     role: i % 2 === 0 ? "user" : "assistant",
@@ -147,6 +157,7 @@ function run(opts: Opts = {}) {
     cutMayReplace,
     frontier: () => opts.frontierNodes ?? (opts.summary ? [opts.summary] : []),
     rowsOf: arrayRows,
+    holders: spanHolders,
     buildSynthetic,
     redact: opts.redact ?? ((text: string) => text),
   };
@@ -515,6 +526,7 @@ test("context policy: a session with one user turn swaps instead of bailing on t
     cutMayReplace,
     frontier: (a, b) => (a === "e0" && b === `e${cut - 1}` ? [summary(`e${cut - 1}`)] : []),
     rowsOf: arrayRows,
+    holders: spanHolders,
     buildSynthetic,
     redact: (text: string) => text,
   };
@@ -597,6 +609,7 @@ test("context policy: a recommit onto a foreign tail drops the pin before re-cut
       cutMayReplace,
       frontier: () => [],
       rowsOf: arrayRows,
+      holders: spanHolders,
       buildSynthetic,
       redact: (text: string) => text,
     },
@@ -718,6 +731,7 @@ test("stable pin: tail identity mismatch clears the pin", () => {
     cutMayReplace,
     frontier: () => [summary("e1")],
     rowsOf: arrayRows,
+    holders: spanHolders,
     buildSynthetic,
     redact: (text: string) => text,
   });
@@ -824,6 +838,7 @@ test("context policy: real cut pipeline end-to-end lands on a user boundary", ()
     cutMayReplace,
     frontier: (a, b) => (a === "e0" && b === "e13" ? [summary("e13")] : []),
     rowsOf: arrayRows,
+    holders: spanHolders,
     buildSynthetic,
     redact: (text: string) => text,
   };
@@ -871,6 +886,7 @@ test("policy: a compaction entry at the head is replaced together with the entri
         }),
         cutIndexFor: () => cut,
         rowsOf: (ids) => new Map(ids.flatMap((id) => (rows.has(id) ? [[id, rows.get(id)!]] : []))),
+        holders: () => new Map([0, 1, 2, 3, 4].map((row) => [row, 0])),
       },
     );
   const whole = at(5);
@@ -909,6 +925,7 @@ test("policy: an aged set the store holds none of bails instead of kicking", () 
         throw new Error("a bail must not ask for a frontier");
       },
       rowsOf: () => new Map(),
+      holders: () => new Map(),
       buildSynthetic,
       redact: (text: string) => text,
     },
@@ -954,6 +971,7 @@ function recommitDeps(frontier: ContextPolicyDeps["frontier"]): ContextPolicyDep
     cutMayReplace,
     frontier,
     rowsOf: arrayRows,
+    holders: spanHolders,
     buildSynthetic,
     redact: (text: string) => text,
   };
@@ -1054,6 +1072,95 @@ test("ready run: a gap ends it, and a later summary is not used past the gap", (
     [1],
   );
   assert.equal(shortRun([["e1", "e7"]]).outcome, "kick", "the first entry is covered by nothing");
+});
+
+test("ready run: summaries for exactly half of what waits are enough, one message less is not", () => {
+  const half = (last: string) => shortRun([["e0", last]], { rawMessages: evenMsgs(10) });
+  const evenMsgs = (n: number) => rawMsgs(n).map((m) => ({ ...m, content: "x".repeat(100) }));
+  assert.equal(half("e3").commitState?.cutCount, 4);
+  assert.equal(half("e2").outcome, "kick");
+});
+
+test("ready run: a summary that also covers a kept message further on is not used", () => {
+  // Pi's own compaction can move a kept message behind younger ones.
+  const listed = entries(10);
+  listed.splice(8, 0, ...listed.splice(3, 1));
+  const over = {
+    getCtxEntries: () => listed,
+    rawMessages: listed.map(({ role, text }) => ({ role, content: text })),
+    occupancy: 0.9,
+  };
+  assert.equal(shortRun([["e0", "e6"]], over).outcome, "kick", "e3 would be sent twice");
+  assert.deepEqual(
+    shortRun(
+      [
+        ["e0", "e2"],
+        ["e3", "e6"],
+      ],
+      over,
+    ).commitState?.applied.map((n) => n.id),
+    [1],
+  );
+});
+
+test("ready run: a summary that ends inside a message is not used", () => {
+  // The host message e5 is stored in two rows, and the summary holds the first.
+  assert.equal(shortRun([["e0", "e5.5"]]).outcome, "kick");
+  const before = shortRun([
+    ["e0", "e4"],
+    ["e5", "e5.5"],
+  ]);
+  assert.equal(before.commitState?.cutCount, 5);
+});
+
+/** Summaries by the messages they hold, which need not be all of their span. */
+function heldRun(held: number[][], cut: number) {
+  const nodes = held.map((rows, i) =>
+    summaryNode(i + 1, `summary ${i + 1}`, [`e${rows[0]}`, `e${rows.at(-1)}`]),
+  );
+  return applyContextPolicy(
+    { ...recommitInput(null), rawMessages: rawMsgs(10), getCtxEntries: () => entries(10) },
+    {
+      ...recommitDeps((_first, last) =>
+        nodes.filter((_, i) => held[i]!.at(-1)! <= Number(last.slice(1))),
+      ),
+      holders: (shown) =>
+        new Map(
+          shown.flatMap((node, place) => held[node.id - 1]!.map((row) => [row, place] as const)),
+        ),
+      cutIndexFor: () => cut,
+    },
+  );
+}
+
+test("ready run: a summary around a message it does not hold never replaces that message", () => {
+  const overlapping = [
+    [0, 1, 2, 3, 4, 6],
+    [4, 5, 6, 7],
+  ];
+  assert.equal(heldRun(overlapping, 7).outcome, "kick", "e5 is in the second one only");
+  const both = heldRun(overlapping, 8);
+  assert.equal(both.commitState?.cutCount, 8);
+  assert.equal(both.commitState?.applied.length, 2);
+});
+
+test("ready run: a summary inside another one goes along, and the outer one says where they end", () => {
+  const nested = [
+    [0, 1, 4, 5],
+    [2, 3],
+  ];
+  const state = heldRun(nested, 7).commitState;
+  assert.equal(state?.cutCount, 6);
+  assert.deepEqual(
+    state?.applied.map((node) => node.id),
+    [1, 2],
+  );
+  // The host message e5 is stored in two rows, and the outer summary ends between them.
+  const inside = [
+    [0, 1, 4, 5, 5.5],
+    [2, 3],
+  ];
+  assert.equal(heldRun(inside, 7).outcome, "kick");
 });
 
 test("ready run: no short cut where the entries and the messages do not line up", () => {

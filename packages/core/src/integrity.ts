@@ -12,7 +12,6 @@ export type FindingKind =
   | "summary-span"
   | "summary-shape"
   | "orphan-child"
-  | "enclosing-leaf"
   | "duplicate-span"
   | "foreign-key"
   | "schema-version"
@@ -119,19 +118,6 @@ const CHECKS: { readonly [K in FindingKind]: Check<K> } = {
           count: snap.orphanChildParents.length,
           detail: `${snap.orphanChildParents.length} node(s) name a summary child that is gone`,
           sample: sample(snap.orphanChildParents),
-        },
-
-  "enclosing-leaf": (snap) =>
-    snap.enclosingLeaves.length === 0
-      ? undefined
-      : {
-          kind: "enclosing-leaf",
-          severity: "violation",
-          count: snap.enclosingLeaves.length,
-          detail:
-            "these summaries span a message they do not hold and hide the summary that does, so the model can miss it; " +
-            "--repair drops them and the next pass writes them again",
-          sample: sample(snap.enclosingLeaves),
         },
 
   // Pending rows belong to a run and no reader can see them, so a run whose writer
@@ -265,12 +251,6 @@ export function repairIntegrity(store: LcmStore): string[] {
   const dead = before.deadRuns.length;
   if (reaped > 0 || dead > 0) {
     notes.push(`reaped ${reaped} pending row(s) and cleared ${dead} run(s) whose writer is gone`);
-  }
-  const enclosing = store.deleteEnclosingLeaves();
-  if (enclosing > 0) {
-    notes.push(
-      `dropped ${enclosing} summar(y|ies) that hid another; the next pass writes them again`,
-    );
   }
   const unlinked = store.deleteOrphanChildren();
   if (unlinked > 0) notes.push(`dropped ${unlinked} summar(y|ies) whose child no longer resolves`);

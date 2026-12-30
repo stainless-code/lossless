@@ -85,3 +85,49 @@ export function holdRun(
     });
   });
 }
+
+/** A whole pass over `m1..mN` in a second process. It is done when this resolves,
+ * and waits before its commit. */
+export async function passInProcess(
+  dbPath: string,
+  messages: number,
+): Promise<{ commit: () => Promise<void>; stop: () => Promise<void> }> {
+  const engine = JSON.stringify(
+    fileURLToPath(new URL("../../src/compaction-engine.ts", import.meta.url)),
+  );
+  const script = `
+(async () => {
+  const { LcmStore } = await import(${STORE});
+  const { runCompaction } = await import(${engine});
+  const store = new LcmStore(${JSON.stringify(dbPath)});
+  const { token } = store.openRun({ session: "other" });
+  const span = Array.from({ length: ${messages} }, (_, i) => ({ entryId: "m" + (i + 1), role: "user", text: "x" }));
+  const llm = Object.assign(async () => "from the other process", { metrics: () => undefined });
+  await runCompaction(store.forRun(token), { span, targetTokens: 4000 }, llm);
+  process.stdout.write("ready\\n");
+  process.stdin.once("data", () => {
+    store.commitRun(token);
+    process.exit(0);
+  });
+})();
+`;
+  const child = spawn(process.execPath, holderArgs(script), { stdio: "pipe" });
+  const exited = once(child, "exit");
+  let out = "";
+  child.stdout.on("data", (chunk: Buffer) => (out += String(chunk)));
+  child.stderr.on("data", (chunk: Buffer) => (out += String(chunk)));
+  while (!/^ready$/m.test(out)) {
+    if (child.exitCode !== null) throw new Error(`the pass exited ${child.exitCode}: ${out}`);
+    await Promise.race([once(child.stdout, "data"), exited]);
+  }
+  return {
+    commit: async () => {
+      child.stdin.write("commit\n");
+      await exited;
+    },
+    stop: async () => {
+      child.kill("SIGKILL");
+      await exited;
+    },
+  };
+}

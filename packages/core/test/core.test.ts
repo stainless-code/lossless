@@ -328,7 +328,7 @@ test("compaction: a span the store holds no row for names the state instead of t
   s.close();
 });
 
-test("compaction: a span whose messages are already memory stores nothing and says covered", async () => {
+test("compaction: a span inside a summary stores nothing and answers with that summary", async () => {
   const s = new LcmStore(":memory:");
   const span: CompactionSpanEntry[] = Array.from({ length: 4 }, (_, i) => ({
     entryId: `e${i}`,
@@ -336,9 +336,13 @@ test("compaction: a span whose messages are already memory stores nothing and sa
     text: `msg ${i} ${"content ".repeat(50)}`,
   }));
   const llm = async () => "leaf text";
-  await storedPass(s, { span, targetTokens: 10_000 }, llm);
-  const inner = await runCompaction(s, { span: span.slice(1, 3), targetTokens: 10_000 }, llm);
-  assert.deepEqual(inner, { kind: "nothing", reason: "covered", ingested: 0 });
+  const whole = await storedPass(s, { span, targetTokens: 10_000 }, llm);
+  const input = { span: span.slice(1, 3), targetTokens: 10_000 };
+  const inner = await storedPass(s, input, llm);
+  assert.deepEqual([inner.leafSummaryIds, inner.condensedSummaryIds], [[], []]);
+  assert.equal(inner.summaryText, whole.summaryText);
+  const later = await storedPass(s, { ...input, previousSummary: "older memory" }, llm);
+  assert.equal(later.summaryText, `older memory\n\n${whole.summaryText}`);
   s.close();
 });
 

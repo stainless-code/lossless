@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
 import { ingestEntries, LcmStore, metricsPath, type AlignedEntry } from "lossless-core";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 
 import type { GenerateText, ModelDomain, OpencodeContext } from "../src/host.ts";
 import { runLosslessPass } from "../src/pass.ts";
@@ -234,6 +234,30 @@ describe("runLosslessPass", () => {
         stage: "blocking",
         dropped: 1,
       });
+    } finally {
+      store.close();
+    }
+  });
+
+  it("has nothing to do when the store holds the whole span, and says so", async () => {
+    const session = "ses_pass_again";
+    const { store, entries } = seeded(session);
+    try {
+      const text = vi.fn(() => Promise.resolve({ text: "a terse summary" }));
+      const deps = { store: () => store, ctx: ctxWith({ text }), model: MODEL };
+      const pass = () =>
+        runLosslessPass(deps, session, entries, { summarizer: { summarizer: "auto" } });
+      const first = await pass();
+      expect(await pass()).toMatchObject({ ...first, leafSummaryIds: [], ingested: 0 });
+      expect(text).toHaveBeenCalledTimes(1);
+
+      const before = store.allSummaries();
+      text.mockRejectedValue(new Error("provider down"));
+      const smaller = { targetTokens: 1, summarizer: { summarizer: "auto" } };
+      await expect(runLosslessPass(deps, session, entries, smaller)).rejects.toThrow(
+        /did not answer/,
+      );
+      expect(store.allSummaries()).toEqual(before);
     } finally {
       store.close();
     }

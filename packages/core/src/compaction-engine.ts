@@ -12,6 +12,7 @@ import {
   type SummaryStage,
 } from "./metrics.ts";
 import {
+  type EntrySpan,
   type PassStore,
   type LcmRole,
   type StoredMessage,
@@ -138,7 +139,18 @@ export async function runCompaction(
     ...(input.mechanicalTools ?? []),
     ...(opts?.mechanicalTools ?? []),
   ]);
-  const uncoveredAll = store.uncoveredMessagesInSpan(bounds.firstEntryId, bounds.lastEntryId);
+  // A frontier is resolved by rows, and a caller's anchor is a claim about Pi's
+  // branch that this store may hold no row for: a session the store first saw
+  // after Pi compacted it, or a row retention removed. Every comparison in the
+  // query is then null and the answer is no nodes, which leaves a pass that just
+  // wrote memory rendering nothing. The span start is always a row, and a render
+  // that begins there carries `previousSummary` by the rule below, which is the
+  // memory the missing row stood for.
+  const from =
+    input.frontierFrom && store.hasEntry(input.frontierFrom)
+      ? input.frontierFrom
+      : bounds.firstEntryId;
+  const uncoveredAll = uncoveredFrom(store, from, bounds);
   const payloadByEntry = new Map(input.span.map((e) => [e.entryId, e.payload]));
   const mechanicalIds = mechanicalMessageIds(uncoveredAll, mechanicalTools, payloadByEntry);
   const maxChunks = opts?.maxChunks ?? 24;
@@ -277,11 +289,10 @@ export async function runCompaction(
   // with no await before the insert, leaving no gap for another claim.
   async function storeLeaf(rangeHead: string, rangeTail: string, into: ChunkLeaves): Promise<void> {
     let remaining = store.uncoveredMessagesInSpan(rangeHead, rangeTail);
-    let paid = false;
-    for (let attempt = 0; attempt < 2; attempt++) {
+    while (remaining.length > 0) {
       const chunkHead = remaining[0];
       const chunkTail = remaining[remaining.length - 1];
-      if (!chunkHead || !chunkTail) break;
+      if (!chunkHead || !chunkTail) return;
       // A body that has a file handle is represented by the handle and its
       // description: the node names the file instead of summarizing the first
       // slice of it. The message row keeps every character, so nothing is lost
@@ -333,15 +344,22 @@ export async function runCompaction(
       const started = Date.now();
       const answer = await summarizeWithEscalation(items, leafChunkBudget / 2, llm, session);
       const { text, level } = answer;
-      paid = true;
       const claimed = store.uncoveredMessagesInSpan(chunkHead.entryId, chunkTail.entryId);
       const ours =
         claimed.length === remaining.length && claimed.every((m, i) => m.id === remaining[i]?.id);
       if (!ours) {
-        // Part of the range was claimed while the model ran. One more try on
-        // the remainder keeps the text honest about the span it covers; a
-        // second collision leaves those messages to whoever claimed them.
-        remaining = leadingRun(claimed);
+        // Another run committed part of the range while the model ran, so this
+        // text says too much. What is left gets its own, in one leaf even if a
+        // summary now lies between: a frontier shows both.
+        emit({
+          event: "lcm",
+          kind: "summary-skipped-covered",
+          stage: "leaf",
+          session,
+          span: [chunkHead.entryId, chunkTail.entryId],
+          messages: claimed.length,
+        });
+        remaining = claimed;
         continue;
       }
       const stored = storedSummaryText(text, level, redact);
@@ -447,16 +465,6 @@ export async function runCompaction(
       });
       return;
     }
-    if (paid) {
-      emit({
-        event: "lcm",
-        kind: "summary-skipped-covered",
-        stage: "leaf",
-        session,
-        span: [rangeHead, rangeTail],
-        messages: remaining.length,
-      });
-    }
   }
   const leaves = await sideBySide(chunks, async (chunk) => {
     const into: ChunkLeaves = { stored: [], claimed: [] };
@@ -467,28 +475,17 @@ export async function runCompaction(
   });
   const leafIds = leaves.flatMap((chunk) => chunk.stored);
 
-  // A frontier is resolved by rows, and a caller's anchor is a claim about Pi's
-  // branch that this store may hold no row for: a session the store first saw
-  // after Pi compacted it, or a row retention removed. Every comparison in the
-  // query is then null and the answer is no nodes, which leaves a pass that just
-  // wrote memory rendering nothing. The span start is always a row, and a render
-  // that begins there carries `previousSummary` by the rule below, which is the
-  // memory the missing row stood for.
-  const from =
-    input.frontierFrom && store.hasEntry(input.frontierFrom)
-      ? input.frontierFrom
-      : bounds.firstEntryId;
   let frontier = store.frontier(from, bounds.lastEntryId);
   const condensedIds: number[] = [];
   let frontierTok = frontierTokens(frontier);
   /** The node this pass wrote for the group, or undefined when it wrote none. */
   async function storeCondensed(group: readonly SummaryNode[]): Promise<number | undefined> {
     const groupHead = group[0];
-    const groupTail = group[group.length - 1];
-    if (!groupHead || !groupTail) return undefined;
-    const depth = groupHead.depth + 1;
+    if (!groupHead) return undefined;
+    const depth = parentDepth(group);
     const started = Date.now();
-    const span: [string, string] = [groupHead.firstEntryId, groupTail.lastEntryId];
+    const end = endOf(group, placesOf(store, group));
+    const span: [string, string] = [groupHead.firstEntryId, end.lastEntryId];
     const sourceChars = group.reduce((n, s) => n + s.text.length, 0);
     // No clean source in mechanical-only groups, so truncate without a call;
     // heal repairs leaves first, as with any tainted ancestor.
@@ -512,8 +509,8 @@ export async function runCompaction(
       tokens,
       depth,
       quality,
-      firstEntryId: groupHead.firstEntryId,
-      lastEntryId: groupTail.lastEntryId,
+      firstEntryId: span[0],
+      lastEntryId: span[1],
       childSummaryIds: group.map((n) => n.id),
       // A parent inherits its children's handles, which is how a top-level
       // node answers "which files does this cover" without expanding.
@@ -537,6 +534,8 @@ export async function runCompaction(
       );
       if (
         inserted.own &&
+        // The same span can also belong to a parent of other children.
+        group.every((n) => store.parentSummaryIds(n.id).includes(inserted.id)) &&
         replaceIfSmaller(
           store,
           inserted.id,
@@ -588,7 +587,7 @@ export async function runCompaction(
   }
   let claimed = false;
   while (frontier.length >= 2 && frontierTok > targetTokens) {
-    const batch = condensationBatch(frontier, targetTokens, maxDepth);
+    const batch = condensationBatch(store, frontier, targetTokens, maxDepth);
     if (batch.length === 0) break;
     const written = await sideBySide(batch, storeCondensed);
     condensedIds.push(...written.filter((id) => id !== undefined));
@@ -670,7 +669,7 @@ export async function runCompaction(
     emit({
       event: "lcm",
       kind: "condensation-stalled",
-      reason: claimed ? "claimed" : stallReason(frontier),
+      reason: claimed ? "claimed" : stallReason(store, frontier),
       session,
       nodes: frontier.length,
       minDepth: Math.min(...frontier.map((n) => n.depth)),
@@ -680,9 +679,16 @@ export async function runCompaction(
     });
   }
 
-  // A span another live run claimed is not this run's to store, so it is not in
-  // this run's frontier either, and the text that run wrote stands in for it.
-  const rendered = frontier.length > 0 ? frontier : leaves.flatMap((chunk) => chunk.claimed);
+  // A leaf of another live run is not in this run's frontier, so its text joins
+  // here: the host can drop the messages for good once it has this answer. That
+  // run can have committed in the meantime, hence the second look.
+  const claimedLeaves = leaves
+    .flatMap((chunk) => chunk.claimed)
+    .filter((leaf) => store.getSummary(leaf.id)?.text !== leaf.text);
+  const rendered = inRowOrder(store, [
+    ...store.frontierAcross(from, bounds.lastEntryId),
+    ...claimedLeaves,
+  ]);
   if (rendered.length === 0) {
     // for, so a pass that stored anything renders something: nothing to render
     // means the span's messages were already memory.
@@ -691,7 +697,10 @@ export async function runCompaction(
   let finalText = renderFrontier(rendered);
   // A frontier that starts at the span start represents nothing older;
   // whatever Pi summarized before this span lives only in previousSummary.
-  if (input.previousSummary && rendered[0]?.firstEntryId === bounds.firstEntryId) {
+  if (
+    input.previousSummary &&
+    (from === bounds.firstEntryId || rendered[0]?.firstEntryId === bounds.firstEntryId)
+  ) {
     finalText = `${input.previousSummary}\n\n${finalText}`;
   }
   // A model reads this text next. Masked before the cut, like every source.
@@ -923,8 +932,27 @@ function chunkContiguous(messages: readonly StoredMessage[], budget: number): St
   return chunks;
 }
 
+/** The messages of a pass that no summary holds. A summary from before its span can
+ * lie around one too: no later pass would reach that one. */
+function uncoveredFrom(store: PassStore, from: string, bounds: EntrySpan): StoredMessage[] {
+  const spans: EntrySpan[] = [bounds];
+  if (from !== bounds.firstEntryId) spans.push(...store.frontier(from, bounds.lastEntryId));
+  const found = new Map<number, StoredMessage>();
+  for (const { firstEntryId, lastEntryId } of spans) {
+    for (const m of store.uncoveredMessagesInSpan(firstEntryId, lastEntryId)) found.set(m.id, m);
+  }
+  return [...found.values()].sort((a, b) => a.id - b.id);
+}
+
+function inRowOrder(store: PassStore, summaries: readonly PlainSummary[]): PlainSummary[] {
+  const rows = store.rowsOf(summaries.map((summary) => summary.firstEntryId));
+  return [...summaries].sort(
+    (a, b) => (rows.get(a.firstEntryId) ?? 0) - (rows.get(b.firstEntryId) ?? 0),
+  );
+}
+
 /** Only neighbours merge, even if that leaves more chunks than the limit: a leaf
- * that enclosed an already summarized message would hide that summary. */
+ * around an already summarized message can only be sent together with it. */
 function mergeToLimit(chunks: StoredMessage[][], maxChunks: number): StoredMessage[][] {
   if (chunks.length <= maxChunks) return chunks;
   const per = Math.ceil(chunks.length / maxChunks);
@@ -943,35 +971,61 @@ function mergeToLimit(chunks: StoredMessage[][], maxChunks: number): StoredMessa
   return merged;
 }
 
-/** The messages up to the first gap. */
-function leadingRun(messages: readonly StoredMessage[]): StoredMessage[] {
-  const gap = messages.findIndex((m, i) => i > 0 && m.id !== messages[i - 1]!.id + 1);
-  return gap < 0 ? [...messages] : messages.slice(0, gap);
-}
-
 function frontierTokens(frontier: readonly SummaryNode[]): number {
   return estimateTokens(renderFrontier(frontier));
 }
 
-/** The next group to condense: the oldest run of adjacent same-depth nodes, at
- * the shallowest depth with a run of two or more, capped at MAX_DAG_FANOUT.
- * Shallowest first keeps the tree balanced and the depth cap unreachable, since
- * a parent mixing depths grows the frontier instead of shrinking it. */
+/** The rows a summary begins and ends at. */
+interface Place {
+  first: number;
+  last: number;
+}
+type Places = ReadonlyMap<SummaryNode, Place>;
+
+function placesOf(store: PassStore, nodes: readonly SummaryNode[]): Map<SummaryNode, Place> {
+  const rows = store.rowsOf(nodes.flatMap((node) => [node.firstEntryId, node.lastEntryId]));
+  const rowOf = (entryId: string) => rows.get(entryId) ?? 0;
+  return new Map(
+    nodes.map((node) => [node, { first: rowOf(node.firstEntryId), last: rowOf(node.lastEntryId) }]),
+  );
+}
+
+/** The one of these summaries that ends last. The last one can lie inside an
+ * earlier one. */
+function endOf(group: readonly SummaryNode[], places: Places): SummaryNode {
+  const lastRow = (node: SummaryNode) => places.get(node)?.last ?? Number.POSITIVE_INFINITY;
+  return group.reduce((end, node) => (lastRow(node) >= lastRow(end) ? node : end));
+}
+
+/** The next group to condense: the oldest one in the shallowest run of two or
+ * more, capped at MAX_DAG_FANOUT. Shallowest first keeps the tree balanced and
+ * the depth cap unreachable, since a parent mixing depths grows the frontier
+ * instead of shrinking it. */
 export function condensationGroup(
   frontier: readonly SummaryNode[],
-  opts?: { maxDepth?: number },
+  opts?: {
+    maxDepth?: number;
+    places?: Places;
+    /** False for a group whose parent the store would refuse. */
+    isFree?: (group: readonly SummaryNode[]) => boolean;
+  },
 ): SummaryNode[] | undefined {
   const maxDepth = opts?.maxDepth ?? MAX_DAG_DEPTH;
-  let best: SummaryNode[] | undefined;
-  for (const run of adjacentRuns(frontier)) {
-    if (run.length < 2) continue;
-    const head = run[0];
-    if (!head) continue;
-    // The cap filters candidates; it never ends the pass by itself.
-    if (head.depth + 1 > maxDepth) continue;
-    if (!best || head.depth < (best[0]?.depth ?? Number.POSITIVE_INFINITY)) best = run;
+  const runs = runsOf(frontier, opts?.places ?? new Map());
+  for (const { nodes } of runs.toSorted((a, b) => a.depth - b.depth)) {
+    for (let start = 0; start + 2 <= nodes.length; start++) {
+      for (let size = Math.min(MAX_DAG_FANOUT, nodes.length - start); size >= 2; size--) {
+        const group = nodes.slice(start, start + size);
+        // The cap filters candidates; it never ends the pass by itself.
+        if (parentDepth(group) <= maxDepth && (opts?.isFree?.(group) ?? true)) return group;
+      }
+    }
   }
-  return best?.slice(0, MAX_DAG_FANOUT);
+  return undefined;
+}
+
+function parentDepth(group: readonly SummaryNode[]): number {
+  return Math.max(...group.map((node) => node.depth)) + 1;
 }
 
 /** Every group the pass is sure to condense, in the order it would pick them one
@@ -980,26 +1034,31 @@ export function condensationGroup(
  * the parent says, so the next group is needed too. A group that would contain
  * a stand-in needs text no one has written yet, so it waits for the next batch. */
 function condensationBatch(
+  store: PassStore,
   frontier: readonly SummaryNode[],
   targetTokens: number,
   maxDepth: number,
 ): SummaryNode[][] {
   const batch: SummaryNode[][] = [];
   const pending = new Set<SummaryNode>();
+  const places = placesOf(store, frontier);
+  const isFree = (group: readonly SummaryNode[]) =>
+    !store.hasParentOver(group[0]!.firstEntryId, endOf(group, places).lastEntryId);
   let rest = [...frontier];
   while (rest.length >= 2 && frontierTokens(rest) > targetTokens) {
-    const group = condensationGroup(rest, { maxDepth });
+    const group = condensationGroup(rest, { maxDepth, places, isFree });
     const head = group?.[0];
-    const tail = group?.[group.length - 1];
-    if (!group || !head || !tail || group.some((node) => pending.has(node))) break;
+    if (!group || !head || group.some((node) => pending.has(node))) break;
     batch.push(group);
+    const end = endOf(group, places);
     const parent: SummaryNode = {
       ...head,
-      depth: head.depth + 1,
-      lastEntryId: tail.lastEntryId,
+      depth: parentDepth(group),
+      lastEntryId: end.lastEntryId,
       text: "",
     };
     pending.add(parent);
+    places.set(parent, { first: places.get(head)!.first, last: places.get(end)!.last });
     rest = rest.flatMap((node) => (node === head ? [parent] : group.includes(node) ? [] : [node]));
   }
   return batch;
@@ -1028,18 +1087,38 @@ async function sideBySide<T, R>(items: readonly T[], run: (item: T) => Promise<R
   return results;
 }
 
-function stallReason(frontier: readonly SummaryNode[]): "depth-cap" | "no-same-depth-run" {
-  return condensationGroup(frontier, { maxDepth: Number.POSITIVE_INFINITY })
+function stallReason(
+  store: PassStore,
+  frontier: readonly SummaryNode[],
+): "depth-cap" | "no-same-depth-run" {
+  const places = placesOf(store, frontier);
+  return condensationGroup(frontier, { maxDepth: Number.POSITIVE_INFINITY, places })
     ? "depth-cap"
     : "no-same-depth-run";
 }
 
-function adjacentRuns(frontier: readonly SummaryNode[]): SummaryNode[][] {
-  const runs: SummaryNode[][] = [];
+/** Neighbours of one depth. A summary that lies inside an earlier one goes with
+ * its neighbours on both sides, whatever its depth: between two parents it would
+ * keep them apart for ever. */
+function runsOf(
+  frontier: readonly SummaryNode[],
+  places: Places,
+): Array<{ depth: number; nodes: SummaryNode[] }> {
+  const runs: Array<{ depth: number; nodes: SummaryNode[] }> = [];
+  let end = Number.NEGATIVE_INFINITY;
+  let inside: SummaryNode[] = [];
   for (const node of frontier) {
-    const current = runs[runs.length - 1];
-    if (current && current[0]?.depth === node.depth) current.push(node);
-    else runs.push([node]);
+    const last = places.get(node)?.last;
+    const run = runs.at(-1);
+    if (run && last !== undefined && last <= end) {
+      run.nodes.push(node);
+      inside.push(node);
+      continue;
+    }
+    if (run?.depth === node.depth) run.nodes.push(node);
+    else runs.push({ depth: node.depth, nodes: [...inside, node] });
+    end = Math.max(end, last ?? end);
+    inside = [];
   }
   return runs;
 }

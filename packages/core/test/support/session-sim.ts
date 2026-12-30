@@ -173,6 +173,7 @@ export class SimSession {
         cutMayReplace,
         frontier: (first, last) => this.store.frontier(first, last),
         rowsOf: (ids) => this.store.rowsOf(ids),
+        holders: (nodes) => this.store.holders(nodes),
         buildSynthetic,
         redact: (text) => text,
       },
