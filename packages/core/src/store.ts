@@ -5,6 +5,7 @@ import {
   existsSync,
   mkdirSync,
   openSync,
+  readFileSync,
   readdirSync,
   statSync,
 } from "node:fs";
@@ -496,6 +497,34 @@ function processAlive(pid: number): boolean {
   }
 }
 
+/** A run this old has no writer any more, whatever its pid says. A pass takes
+ * minutes, and one that is still going when its run is taken away notices. */
+const RUN_MAX_AGE_MS = 6 * 60 * 60 * 1000;
+
+/** True while the process that opened a run at `startedAt` is there. A pid alone
+ * does not say so: after a restart, in a container almost always, another process
+ * has it, and that one started later than the run. */
+function writerAlive(pid: number, startedAt: number): boolean {
+  if (Date.now() - startedAt > RUN_MAX_AGE_MS) return false;
+  if (pid === process.pid) return startedAt >= Math.floor(performance.timeOrigin);
+  if (!processAlive(pid)) return false;
+  const started = processStart(pid);
+  // Linux names the boot time in whole seconds.
+  return started === undefined || started <= startedAt + 2_000;
+}
+
+/** When a process started, where the system says so without another program. */
+function processStart(pid: number): number | undefined {
+  try {
+    const ticks = readFileSync(`/proc/${pid}/stat`, "utf8").split(") ").at(-1)?.split(" ")[19];
+    const boot = /^btime (\d+)$/m.exec(readFileSync("/proc/stat", "utf8"))?.[1];
+    const at = (Number(boot) + Number(ticks) / 100) * 1000;
+    return Number.isFinite(at) ? at : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 let idSeq = 0;
 function uniqueId(): string {
   return `${process.pid.toString(36)}-${Date.now().toString(36)}-${(++idSeq).toString(36)}`;
@@ -680,7 +709,7 @@ export class LcmStore {
       abandonRun: prep("DELETE FROM summaries WHERE run = ? AND status = 'pending'"),
       insertRun: prep("INSERT INTO runs (token, pid, session, started_at) VALUES (?, ?, ?, ?)"),
       deleteRun: prep("DELETE FROM runs WHERE token = ?"),
-      runOwner: prep("SELECT pid FROM runs WHERE token = ?"),
+      runOwner: prep("SELECT pid, started_at FROM runs WHERE token = ?"),
       openRuns: prep("SELECT token, session FROM runs"),
       deletePendingForRun: prep("DELETE FROM summaries WHERE status = 'pending' AND run = ?"),
       deleteUntrackedPending: prep(
@@ -952,6 +981,11 @@ export class LcmStore {
   commitRun(token: string): { committed: number; dropped: number } {
     if (!this.liveTokens.has(token)) return { committed: 0, dropped: 0 };
     const closed = this.transaction(() => {
+      if (this.stmts.runOwner.get(token) === undefined) {
+        // Another process took this run for a dead one. The messages can have
+        // moved since, so nothing of it may be kept.
+        return { committed: 0, dropped: Number(this.stmts.abandonRun.run(token).changes) };
+      }
       let dropped = this.dropUnresolvable(token);
       dropped += this.reapedInRun.get(token) ?? 0;
       const committed = Number(this.stmts.commitRun.run(token).changes);
@@ -985,17 +1019,13 @@ export class LcmStore {
   }
 
   /** True while the run that wrote a row is still going somewhere, as far as this
-   * store can tell. A run this handle holds is live; a run written by this
-   * process is live, because a pid cannot separate two handles in one process and
-   * refusing to delete is the safe answer; a run written by another process is
-   * live while its pid is. A row whose run has no record at all was written
-   * without one, which no open path does, so nothing owns it. */
+   * store can tell. A run this handle holds is live, and one of another handle is
+   * live while the process that opened it is. A row whose run has no record at all
+   * was written without one, which no open path does, so nothing owns it. */
   private isRunLive(token: string): boolean {
     if (this.liveTokens.has(token)) return true;
-    const row = this.stmts.runOwner.get(token) as { pid: number } | undefined;
-    if (!row) return false;
-    const pid = Number(row.pid);
-    return pid === process.pid || processAlive(pid);
+    const row = this.stmts.runOwner.get(token) as { pid: number; started_at: number } | undefined;
+    return row !== undefined && writerAlive(Number(row.pid), Number(row.started_at));
   }
 
   /** Delete what a run left behind whose writer is gone, and its record with it.
@@ -1081,6 +1111,9 @@ export class LcmStore {
   insertSummary(s: InsertSummaryInput): InsertSummaryResult {
     const status = s.run === undefined ? "committed" : "pending";
     return this.transaction(() => {
+      if (s.run !== undefined && this.stmts.runOwner.get(s.run) === undefined) {
+        throw new Error("lcm: this pass was taken for a dead one, so it stores nothing more");
+      }
       let id: number;
       try {
         id = Number(
@@ -1244,6 +1277,21 @@ export class LcmStore {
    * it no longer lie together the way it read them. Null while a pass is live:
    * it holds on to the rows it started with. */
   arrange(entryIds: readonly string[]): { moved: number; dropped: number } | null {
+    if (this.unsettled(entryIds) === null) return { moved: 0, dropped: 0 };
+    // Everything is read again under the write lock: another process can have
+    // moved the rows since, or opened a run that has read them.
+    return this.transaction(() => {
+      const found = this.unsettled(entryIds);
+      if (found === null) return { moved: 0, dropped: 0 };
+      if (this.hasLiveRun()) return null;
+      return this.moveRows(found);
+    });
+  }
+
+  /** The first of these entries that is not behind all others before it, with the
+   * ones after it, or null when all are in order. `start` is the last row that
+   * stays. */
+  private unsettled(entryIds: readonly string[]): { start: number; entryIds: string[] } | null {
     const rows = this.rowsOf(entryIds);
     const listed = entryIds.filter((entryId) => rows.has(entryId));
     let settled = listed.length;
@@ -1253,17 +1301,24 @@ export class LcmStore {
       if (row > lowest) settled = i;
       lowest = Math.min(lowest, row);
     }
-    if (settled === listed.length) return { moved: 0, dropped: 0 };
-    if (this.hasLiveRun()) return null;
+    if (settled === listed.length) return null;
+    return {
+      start: settled === 0 ? 0 : rows.get(listed[settled - 1]!)!,
+      entryIds: listed.slice(settled),
+    };
+  }
 
+  private moveRows({ start, entryIds }: { start: number; entryIds: readonly string[] }): {
+    moved: number;
+    dropped: number;
+  } {
     const before = (
       this.db.prepare("SELECT id, entry_id FROM messages ORDER BY id").all() as Array<{
         id: number;
         entry_id: string;
       }>
     ).map((r) => ({ id: Number(r.id), entryId: String(r.entry_id) }));
-    const start = settled === 0 ? 0 : rows.get(listed[settled - 1]!)!;
-    const unsettled = new Set(listed.slice(settled));
+    const unsettled = new Set(entryIds);
     const after = before.filter((r) => r.id <= start);
     const groups = new Map<string, typeof before>();
     let group = after;
@@ -1284,10 +1339,8 @@ export class LcmStore {
     const moves = after.flatMap((r, rank) =>
       r.id === before[rank]!.id ? [] : [{ from: r.id, to: before[rank]!.id }],
     );
-    this.transaction(() => {
-      for (const { id } of torn) this.stmts.deleteSummary.run(id);
-      this.renumber(moves);
-    });
+    for (const { id } of torn) this.stmts.deleteSummary.run(id);
+    this.renumber(moves);
     return { moved: moves.length, dropped: torn.length };
   }
 

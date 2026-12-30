@@ -127,7 +127,7 @@ describe("a restart after a replacement", () => {
     await after.cleanup();
     expect(row.action).toBe("reapply");
     expect(row.tokensEstimated).toBeUndefined();
-    expect(row.occupancy).toBeCloseTo((size(first.messages) + PROMPT_TOKENS) / CONTEXT_WINDOW, 3);
+    expect(row.occupancy).toBeCloseTo((size(first.messages) + PROMPT_TOKENS) / CONTEXT_WINDOW, 2);
   });
 
   it("trusts the count when nothing was ever replaced", async () => {

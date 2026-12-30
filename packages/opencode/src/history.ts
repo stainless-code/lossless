@@ -34,11 +34,18 @@ export function followHistory(
     if (store.messageByEntryId(entryId)?.text === text) rows.set(entryId, parts.slice(-1));
   }
   const wanted = [...rows.values()].flat();
-  const { inserted } = ingestEntries(
-    store,
-    wanted.filter((row) => !held.has(row.entryId)),
-  );
-  const arranged = store.arrange(wanted.map((row) => row.entryId));
+  const missing = wanted.filter((row) => !held.has(row.entryId));
+  const order = wanted.map((row) => row.entryId);
+  let inserted = 0;
+  // Together, because each write on its own waits for the disk: thousands of
+  // messages before a late install would stop the server for a minute.
+  const arranged =
+    missing.length === 0
+      ? store.arrange(order)
+      : store.transaction(() => {
+          inserted = ingestEntries(store, missing).inserted;
+          return store.arrange(order);
+        });
   if (inserted > 0 || arranged === null || arranged.moved > 0) {
     record({ kind: "history-arranged", inserted, ...(arranged ?? { waiting: true }) });
   }

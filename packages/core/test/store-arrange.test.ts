@@ -1,4 +1,7 @@
 import assert from "node:assert/strict";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
 import { test } from "vite-plus/test";
 
@@ -94,6 +97,45 @@ test("arrange: rows stay where they are while a pass is running", () => {
   store.arrange(["a", "b"]);
   assert.deepEqual(order(store), ["a", "b"]);
   store.close();
+});
+
+/** Two handles of one file, and what the other does between the look at the order
+ * and the write lock of `arrange`. */
+function withOther(meanwhile: (other: LcmStore) => void) {
+  const path = join(mkdtempSync(join(tmpdir(), "lcm-arrange-")), "store.db");
+  const store = new LcmStore(path);
+  const other = new LcmStore(path);
+  ingestEntries(
+    store,
+    ["c", "b", "a", "d"].map((entryId) => ({ entryId, role: "user", text: entryId, timestamp: 1 })),
+  );
+  const locked = store.transaction.bind(store);
+  store.transaction = (work) => {
+    store.transaction = locked;
+    meanwhile(other);
+    return locked(work);
+  };
+  return { store, other, result: store.arrange(["a", "b", "c", "d"]) };
+}
+
+test("arrange: a second process that arranged first leaves nothing to move", () => {
+  const { store, other, result } = withOther((o) => o.arrange(["a", "b", "c", "d"]));
+  assert.deepEqual(result, { moved: 0, dropped: 0 });
+  assert.deepEqual(order(store), ["a", "b", "c", "d"]);
+  store.close();
+  other.close();
+});
+
+test("arrange: a pass that opens at the last moment keeps the rows where it read them", () => {
+  let read: string[] = [];
+  const { store, other, result } = withOther((o) => {
+    o.openRun();
+    read = order(o);
+  });
+  assert.equal(result, null);
+  assert.deepEqual(order(other), read);
+  store.close();
+  other.close();
 });
 
 test("arrange: whatever the order was, every row lands in place and every kept summary reads as before", () => {

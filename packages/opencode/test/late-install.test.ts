@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { LcmStore } from "lossless-core";
 import { describe, expect, it } from "vite-plus/test";
 
+import { followHistory } from "../src/history.ts";
 import type { SessionMessageInfo } from "../src/host.ts";
 import { storedEntries } from "../src/map.ts";
 import { setupOpencodeLossless } from "../src/plugin.ts";
@@ -304,5 +305,24 @@ describe("a plugin installed in a running session", () => {
     } finally {
       await cleanup();
     }
+  });
+
+  it("stores what it missed in one write, not one per message", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "opencode-lossless-late-write-"));
+    const store = new LcmStore(join(dir, "store.sqlite"));
+    const other = new LcmStore(join(dir, "store.sqlite"), { queryOnly: true });
+    const history = [0, 1, 2].flatMap(turnMessages);
+    const seen: number[] = [];
+    const arrange = store.arrange.bind(store);
+    store.arrange = (ids) => {
+      seen.push(store.stats().messages, other.stats().messages);
+      return arrange(ids);
+    };
+    followHistory(store, storedEntries(SESSION, history), () => undefined);
+    const rows = rowIds(history).length;
+    expect(seen).toEqual([rows, 0]);
+    expect(other.stats().messages).toBe(rows);
+    other.close();
+    store.close();
   });
 });
