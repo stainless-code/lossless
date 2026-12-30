@@ -12,7 +12,8 @@ import {
   type PatternScanOutcome,
 } from "./pattern-scan.ts";
 import { errorText } from "./redact.ts";
-import type { GrepHit, LcmStore, StoredMessage, SummaryNode } from "./store.ts";
+import type { GrepHit, LcmStore, RecallFilter, StoredMessage, SummaryNode } from "./store.ts";
+import { searchText, type TextSearch, wordsOf } from "./text-search.ts";
 import { mechanicalToolNameOf } from "./util/summarizer-config.ts";
 
 /**
@@ -146,6 +147,9 @@ export function grepView(
      * names. A page cannot express where a clock ran out. */
     after?: string;
     now?: () => number;
+    /** Where to look for a query: in the index, in the text, or in both. */
+    look?: QueryParams["look"];
+    textDeadlineAt?: number;
     /** Tool the continuation marker names. Defaults to `lcm_expand_query`. */
     expandTool?: string;
     role?: GrepFilter["role"];
@@ -210,78 +214,194 @@ export function grepView(
   if (params.query === undefined) {
     return { ok: false, text: "Pass a query (FTS5) or a pattern (regular expression)." };
   }
-  if (params.toolName !== undefined) {
-    return toolScopedView(store, redact, {
-      query: params.query,
-      toolName: params.toolName,
-      limit,
-      offset,
-      includeRemoved,
-      expandTool,
-      withinMessageIds,
-      ...(params.role === undefined ? {} : { role: params.role }),
-      ...(params.dateStart === undefined ? {} : { dateStart: params.dateStart }),
-      ...(params.dateEnd === undefined ? {} : { dateEnd: params.dateEnd }),
-    });
-  }
-  const scoped = params.query;
-  let pattern = scoped;
-  let hits: ReturnType<LcmStore["grep"]> | undefined;
+  return queryView(store, redact, {
+    query: params.query,
+    ...(params.toolName === undefined ? {} : { toolName: params.toolName }),
+    filter: { ...grepOpts, includeRemoved },
+    limit,
+    offset,
+    expandTool,
+    now: params.now ?? Date.now,
+    ...(params.look === undefined ? {} : { look: params.look }),
+    ...(params.textDeadlineAt === undefined ? {} : { textDeadlineAt: params.textDeadlineAt }),
+  });
+}
+
+export interface QueryParams {
+  query: string;
+  /** Only the rows of this tool: its calls and the results after them. */
+  toolName?: string;
+  filter: RecallFilter;
+  limit: number;
+  offset: number;
+  redact: (text: string) => string;
+  now: () => number;
+  /** Only one of the two places. Both by default. */
+  look?: "index" | "text";
+  /** When to stop reading the text. One second from now by default. */
+  textDeadlineAt?: number;
+}
+
+export interface QueryResult {
+  /** This page: what the index has, then what only the text has. */
+  indexed: GrepHit[];
+  inText: GrepHit[];
+  /** Matches in the index, on all pages. */
+  total: number;
+  text?: TextSearch;
+  /** The query as FTS5 took it. */
+  pattern: string;
+  filter: RecallFilter;
+  /** The text was not read, since only the index knows NOT, NEAR and brackets. */
+  onlyWords: boolean;
+}
+
+/** One list from two places: every match of the index in its order, then the
+ * messages that only the text has, the newest first. An offset counts through both.
+ * Reading the text takes longer, so that waits until the index cannot fill a page.
+ * Undefined for a query that FTS5 rejects also as a phrase. */
+export function runQuery(store: LcmStore, params: QueryParams): QueryResult | undefined {
+  const { query, toolName, limit, offset, look, now, redact } = params;
+  const filter: RecallFilter =
+    toolName === undefined
+      ? params.filter
+      : {
+          ...params.filter,
+          withinMessageIds: toolScopeMessageIds(store, toolName, {
+            includeRemoved: params.filter.includeRemoved === true,
+            ...(params.filter.withinMessageIds === undefined
+              ? {}
+              : { withinMessageIds: params.filter.withinMessageIds }),
+          }),
+        };
   // FTS5 rejects some syntax (unbalanced quotes, stray operators) with an
   // error, so the same query is retried as a quoted phrase.
-  const search = (query: string, removed: boolean, off: number) => {
-    try {
-      return store.grep(query, { limit, offset: off, includeRemoved: removed, ...grepOpts });
-    } catch {
-      return undefined;
-    }
-  };
-  hits = search(pattern, includeRemoved, offset);
-  if (hits === undefined) {
-    pattern = ftsPhrase(params.query);
-    hits = search(pattern, includeRemoved, offset);
+  const pattern = [query, ftsPhrase(query)].find((text) => store.grepCount(text) !== undefined);
+  if (pattern === undefined) return undefined;
+  const total = store.grepCount(pattern, filter) ?? 0;
+  const indexed = look === "text" ? [] : store.grep(pattern, { ...filter, limit, offset });
+  const result = { indexed, inText: [], total, pattern, filter, onlyWords: false };
+  const isFull = look !== "text" && offset + limit <= total;
+  if (look === "index" || isFull) return result;
+  const words = wordsOf(pattern);
+  if (words === undefined) return { ...result, onlyWords: true };
+  const text = searchText(store, words, {
+    ...filter,
+    limit: limit - indexed.length,
+    offset: look === "text" ? offset : Math.max(0, offset - total),
+    ...(total === 0 ? {} : { without: store.grepIds(pattern, filter) }),
+    redact,
+    now,
+    deadlineAt: params.textDeadlineAt ?? now() + PATTERN_DEADLINE_MS,
+  });
+  return { ...result, inText: text.hits, text };
+}
+
+function queryView(
+  store: LcmStore,
+  redact: (text: string) => string,
+  params: Omit<QueryParams, "redact"> & { expandTool: string },
+): ViewResult {
+  const { offset, expandTool } = params;
+  const query = JSON.stringify(params.query);
+  const result = runQuery(store, { ...params, redact });
+  if (result === undefined) {
+    return { ok: false, text: `Invalid search query ${query}; try simpler keywords.` };
   }
-  if (hits === undefined) {
-    return {
-      ok: false,
-      text: `Invalid search query ${JSON.stringify(params.query)}; try simpler keywords.`,
-    };
-  }
-  if (hits.length === 0) {
-    // A search that finds nothing because every match left the active path is
-    // worth telling apart from one that finds nothing at all; the probe stops
-    // at one hit, so no count is claimed.
-    const hidden = includeRemoved ? [] : (search(pattern, true, offset) ?? []);
-    if (hidden.length > 0) {
-      return {
-        ok: true,
-        text: `Match(es) for ${JSON.stringify(params.query)} exist on a branch that left the active path; pass include_removed to read them.`,
-        details: { hits: 0, removed: hidden.length },
-      };
-    }
+  const { indexed, inText, total, text } = result;
+  const hits = indexed.length + inText.length;
+  const removed = total === 0 ? removedMatches(store, redact, params, inText.length === 0) : 0;
+  const undone = `Match(es) for ${query} exist on a branch that left the active path; pass include_removed to read them.`;
+  if (hits === 0) {
+    const cut = text?.late === true;
+    const more = total > 0 && offset > 0 ? "more " : "";
+    const miss = cut
+      ? `No ${more}matches for ${query} in the index, and the time ended after the newest ${text.rows} message(s) of the text, so this is not a complete answer${goOn(store, text, result.filter)}.`
+      : `No ${more}matches for ${query} in session history.`;
+    const wordsOnly = " NOT, NEAR and brackets find only whole words.";
     return {
       ok: true,
-      text: `No matches for ${JSON.stringify(params.query)} in session history.`,
-      details: { hits: 0 },
+      text: removed > 0 ? undone : result.onlyWords && total === 0 ? `${miss}${wordsOnly}` : miss,
+      details: { hits: 0, ...(removed > 0 ? { removed } : {}), ...(cut ? { late: true } : {}) },
     };
   }
-  const total = store.grepCount(pattern, { includeRemoved, ...grepOpts });
-  const shown = fitting(hits.map((hit) => () => queryLine(hit, redact, expandTool)));
-  const lines: string[] = [
-    offset === 0 && shown.length === (total ?? hits.length)
-      ? `Found ${shown.length} match(es):`
-      : `Match(es) ${offset + 1}..${offset + shown.length} of ${total ?? "at least " + (offset + hits.length)}:`,
-    ...shown,
-  ];
+  // Both parts share the room of one answer.
+  const shown = fitting(
+    [...indexed, ...inText].map((hit) => () => queryLine(hit, redact, expandTool)),
+  );
+  const fromIndex = shown.slice(0, indexed.length);
+  const fromText = shown.slice(indexed.length);
+  const isCut = shown.length < hits;
   const seen = offset + shown.length;
-  if (total !== undefined && seen < total) {
-    lines.push(`… ${total - seen} more; pass offset ${seen} for the next page.`);
+  const lines: string[] = [];
+  if (fromIndex.length > 0) {
+    lines.push(
+      offset === 0 && fromIndex.length === total
+        ? `Found ${total} match(es):`
+        : `Match(es) ${offset + 1}..${offset + fromIndex.length} of ${total}:`,
+      ...fromIndex,
+    );
   }
+  if (fromText.length > 0) {
+    lines.push(
+      total === 0
+        ? `The index has no match. Found ${fromText.length} in the text itself, also inside longer words:`
+        : `Found ${fromText.length} more in the text itself, also inside longer words:`,
+      ...fromText,
+    );
+  }
+  if (seen < total) {
+    lines.push(`… ${total - seen} more; pass offset ${seen} for the next page.`);
+  } else if (isCut || text?.more) {
+    lines.push(`… more matches exist; pass offset ${seen} for the next page.`);
+  } else if (text === undefined && !result.onlyWords && params.look === undefined) {
+    lines.push(
+      `… the index has no more; pass offset ${seen} to look in the text itself, also inside longer words.`,
+    );
+  }
+  if (text?.late && !isCut) {
+    lines.push(
+      `… the time ended after the newest ${text.rows} message(s) of the text, so older ones can hold more${goOn(store, text, result.filter)}.`,
+    );
+  }
+  if (removed > 0) lines.push(undone);
   return {
     ok: true,
     text: lines.join("\n"),
-    details: { hits: shown.length, offset, ...(total === undefined ? {} : { total }) },
+    details: {
+      hits: shown.length,
+      offset,
+      total,
+      ...(fromText.length > 0 ? { inText: fromText.length } : {}),
+      ...(text?.late ? { late: true } : {}),
+    },
   };
+}
+
+/** How to reach the messages that a search had no time for. */
+function goOn(store: LcmStore, { lastRowId }: TextSearch, filter: RecallFilter): string {
+  const date = lastRowId === undefined ? undefined : store.dateOfUnread(lastRowId, filter);
+  return date === undefined ? "" : `; pass date_end ${date} to go on with those`;
+}
+
+/** Whether only messages match that left the active path, which is worth telling
+ * apart from no match at all. No count is claimed, so one page is enough. The text
+ * is read only when nothing else was found. */
+function removedMatches(
+  store: LcmStore,
+  redact: (text: string) => string,
+  params: Omit<QueryParams, "redact">,
+  alsoText: boolean,
+): number {
+  if (params.filter.includeRemoved === true || store.removedMessageCount() === 0) return 0;
+  const filter = { ...params.filter, includeRemoved: true };
+  const found = runQuery(store, {
+    ...params,
+    redact,
+    filter,
+    ...(alsoText ? {} : { look: "index" as const }),
+  });
+  return (found?.indexed.length ?? 0) + (found?.inText.length ?? 0);
 }
 
 /** The lines that one answer has room for, and at least one. A caller goes on behind
@@ -308,123 +428,6 @@ function queryLine(h: GrepHit, redact: (text: string) => string, expandTool: str
       ? `${flat.slice(0, MAX_LINE_CHARS)} [lcm:more ${dropped} chars; read them with ${expandTool}({entry_id:"${h.entryId}"})]`
       : flat;
   return `[${h.entryId}] (${h.role})${pointer}${removed} ${shown}`;
-}
-
-/** Every hit inside the scope, so a caller can count them and page through them.
- * Throws on invalid FTS5 syntax, like `store.grep`. */
-export function scopedGrepAll(
-  store: LcmStore,
-  pattern: string,
-  opts: {
-    includeRemoved: boolean;
-    role?: GrepFilter["role"];
-    dateStart?: number;
-    dateEnd?: number;
-    scoped: ReadonlySet<number>;
-  },
-): ReturnType<LcmStore["grep"]> {
-  const { scoped, ...filter } = opts;
-  if (scoped.size === 0) return [];
-  return store.grep(pattern, { ...filter, withinMessageIds: scoped, limit: scoped.size });
-}
-
-/** A tool-scoped query search: the FTS query runs inside the rows the tool
- * owns (its call rows plus the toolResult rows after them), so a word found
- * only in a Pi result still matches. Paging and totals come from that row
- * set, and the removed-branch probe reads the same set with removed rows. */
-function toolScopedView(
-  store: LcmStore,
-  redact: (text: string) => string,
-  params: {
-    query: string;
-    toolName: string;
-    limit: number;
-    offset: number;
-    includeRemoved: boolean;
-    expandTool: string;
-    withinMessageIds?: ReadonlySet<number>;
-    role?: GrepFilter["role"];
-    dateStart?: number;
-    dateEnd?: number;
-  },
-): ViewResult {
-  const { query, toolName, limit, offset, includeRemoved, expandTool } = params;
-  const roleOpts = {
-    ...(params.role === undefined ? {} : { role: params.role }),
-    ...(params.dateStart === undefined ? {} : { dateStart: params.dateStart }),
-    ...(params.dateEnd === undefined ? {} : { dateEnd: params.dateEnd }),
-  };
-  const visibleIds = toolScopeMessageIds(store, toolName, {
-    includeRemoved,
-    withinMessageIds: params.withinMessageIds,
-  });
-  let pattern = query;
-  const runAll = (text: string, ids: ReadonlySet<number>, removed: boolean) =>
-    scopedGrepAll(store, text, { includeRemoved: removed, ...roleOpts, scoped: ids });
-  let all: ReturnType<LcmStore["grep"]> | undefined;
-  try {
-    all = runAll(pattern, visibleIds, includeRemoved);
-  } catch {
-    all = undefined;
-  }
-  if (all === undefined) {
-    pattern = ftsPhrase(query);
-    try {
-      all = runAll(pattern, visibleIds, includeRemoved);
-    } catch {
-      all = undefined;
-    }
-  }
-  if (all === undefined) {
-    return {
-      ok: false,
-      text: `Invalid search query ${JSON.stringify(query)}; try simpler keywords.`,
-    };
-  }
-  const total = all.length;
-  const hits = all.slice(offset, offset + limit);
-  if (hits.length === 0) {
-    if (!includeRemoved) {
-      const allIds = toolScopeMessageIds(store, toolName, {
-        includeRemoved: true,
-        withinMessageIds: params.withinMessageIds,
-      });
-      let hidden: ReturnType<LcmStore["grep"]> = [];
-      try {
-        hidden = runAll(pattern, allIds, true);
-      } catch {
-        hidden = [];
-      }
-      if (hidden.slice(offset, offset + limit).length > 0) {
-        return {
-          ok: true,
-          text: `Match(es) for ${JSON.stringify(query)} exist on a branch that left the active path; pass include_removed to read them.`,
-          details: { hits: 0, removed: hidden.slice(offset, offset + limit).length },
-        };
-      }
-    }
-    return {
-      ok: true,
-      text: `No matches for ${JSON.stringify(query)} in session history.`,
-      details: { hits: 0 },
-    };
-  }
-  const shown = fitting(hits.map((hit) => () => queryLine(hit, redact, expandTool)));
-  const lines: string[] = [
-    offset === 0 && shown.length === total
-      ? `Found ${shown.length} match(es):`
-      : `Match(es) ${offset + 1}..${offset + shown.length} of ${total}:`,
-    ...shown,
-  ];
-  const seen = offset + shown.length;
-  if (seen < total) {
-    lines.push(`… ${total - seen} more; pass offset ${seen} for the next page.`);
-  }
-  return {
-    ok: true,
-    text: lines.join("\n"),
-    details: { hits: shown.length, offset, total },
-  };
 }
 
 function patternView(

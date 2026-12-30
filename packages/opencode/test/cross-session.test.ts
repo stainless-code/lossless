@@ -8,6 +8,7 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   CROSS_SESSION_DEADLINE_MS,
   CROSS_SESSION_HITS_LIMIT,
+  CROSS_SESSION_PER_STORE_HITS,
   CROSS_SESSION_STORE_LIMIT,
   searchPastSessions,
 } from "../src/cross-session.ts";
@@ -60,6 +61,44 @@ function contextOf(sessionID: string): ToolExecuteContext {
 }
 
 describe("cross-session recall", () => {
+  it("gives what the indexes have, then what only the text has", () => {
+    const dir = tempDir();
+    seed(dir, "ses_a", ["the tokenRefreshGuard failed", "请把令牌保存在钥匙串里"]);
+    seed(dir, "ses_b", ["a token"]);
+    const { sidecars } = deps(dir);
+    const past = { list: () => sidecars.list() };
+    const search = (query: string, now?: () => number) =>
+      searchPastSessions({ past, redact: identity }, undefined, query, now ? { now } : {});
+    expect(search("token")).toMatchObject({ hits: 2, scanned: 2 });
+    expect(search("token").text).toMatch(
+      /\[lcm:session ses_b\].*\nIn the text itself, also inside longer words:\n\[lcm:session ses_a\]/,
+    );
+    expect(search("failed").text).not.toContain("In the text itself");
+    for (const query of ["钥匙串", "refreshguard"]) {
+      const found = search(query);
+      expect(found).toMatchObject({ hits: 1, scanned: 2 });
+      expect(found.text).toContain("In the text itself");
+      expect(found.text).toContain("[lcm:session ses_a] [ses_a:prompt:");
+    }
+    // Two looks at the index and one at the text, then the time is over.
+    let clock = 0;
+    const cut = search("absent", () => (clock += 400));
+    expect(cut).toMatchObject({ hits: 0, scanned: 2, stoppedBy: "text" });
+    expect(cut.text).toContain("deadline");
+    expect(search("absent")).not.toHaveProperty("stoppedBy");
+    // The same when it ends inside the last session.
+    clock = 0;
+    const last = { list: () => sidecars.list().filter((ref) => ref.id === "ses_a") };
+    const within = { past: last, redact: identity, now: () => (clock += 400) };
+    expect(searchPastSessions(within, undefined, "absent").stoppedBy).toBe("text");
+    // One session gets its share once, not once for each place.
+    seed(dir, "ses_many", [
+      ...Array.from({ length: 6 }, () => "one zebra"),
+      ...Array.from({ length: 9 }, () => "two zebras"),
+    ]);
+    expect(search("zebra")).toMatchObject({ hits: CROSS_SESSION_PER_STORE_HITS, sessions: 1 });
+  });
+
   it("labels a hit from another sidecar and never reads the calling session", () => {
     const dir = tempDir();
     seed(dir, CURRENT, ["the passphrase is MARIGOLD-4421"]);

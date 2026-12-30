@@ -69,7 +69,7 @@ test("grep pattern: a needle past the 100,000-character index is found", async (
   const indexed = await tool.execute("t", { query: "PAST_THE_PREFIX" });
   assert.equal(
     textOf(indexed).split("\n")[0],
-    'No matches for "PAST_THE_PREFIX" in session history.',
+    "The index has no match. Found 1 in the text itself, also inside longer words:",
   );
   const scanned = await tool.execute("t", { pattern: needle });
   assert.equal(

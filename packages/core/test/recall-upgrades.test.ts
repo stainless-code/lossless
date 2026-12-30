@@ -821,7 +821,7 @@ test("grepView: a page that has no room for all hits goes on behind the last one
         assert.equal(view.details.hits, shown.length);
         assert.match(
           view.text,
-          new RegExp(`(?:${offset + 1}\\.\\.${offset + shown.length} |^Found )`),
+          new RegExp(`(?:${offset + 1}\\.\\.${offset + shown.length} |^Found |^No more matches)`),
         );
         seen.push(...shown);
         const next = /pass offset (\d+)/.exec(view.text)?.[1];

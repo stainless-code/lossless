@@ -12,9 +12,9 @@ import { basename, join } from "node:path";
 import { Type, type Static } from "typebox";
 import { Compile } from "typebox/compile";
 
-import { ftsPhrase, scopedGrepAll, toolScopeMessageIds } from "./recall-view.ts";
+import { runQuery } from "./recall-view.ts";
 import { hashSessionPath } from "./retention.ts";
-import { LcmStore, StaleStoreError, type GrepHit } from "./store.ts";
+import { LcmStore, StaleStoreError, type GrepHit, type RecallFilter } from "./store.ts";
 
 /** How much of a session file is read to get its header. The cap never reads a
  * transcript and still bounds the read. */
@@ -222,6 +222,8 @@ export function openSessionStore(
 }
 
 export interface SessionHit extends GrepHit {
+  /** The index of its session does not have it. */
+  inText?: true;
   session: string;
   sessionId: string;
   cwd: string;
@@ -234,6 +236,8 @@ export interface SessionSearchResult {
   skipped: Record<SessionSkip, number>;
   /** True when the deadline or the hit cap ended the scan early. */
   truncated: boolean;
+  /** The time was over before the text of every session was read. */
+  textCut: boolean;
   elapsedMs: number;
 }
 
@@ -247,6 +251,9 @@ export function searchSessions(
     /** Sessions that are not in `refs`, because listing them took too long. */
     unread?: number;
     now?: () => number;
+    /** The mask of the caller. Without one only the index is searched, since a match
+     * in the text itself could tell a part of a secret. */
+    redact?: (text: string) => string;
     role?: "user" | "assistant" | "toolResult" | "custom";
     dateStart?: number;
     dateEnd?: number;
@@ -259,52 +266,73 @@ export function searchSessions(
   const limit = Math.max(1, opts?.limit ?? SESSION_HITS_LIMIT);
   const perSession = Math.max(1, opts?.perSession ?? 10);
   const hits: SessionHit[] = [];
+  const toolName = opts?.toolName;
+  const filters: RecallFilter = {
+    ...(opts?.role === undefined ? {} : { role: opts.role }),
+    ...(opts?.dateStart === undefined ? {} : { dateStart: opts.dateStart }),
+    ...(opts?.dateEnd === undefined ? {} : { dateEnd: opts.dateEnd }),
+  };
+  let scanned = 0;
+  let truncated = (opts?.unread ?? 0) > 0;
   const skipped: Record<SessionSkip, number> = {
     missing: 0,
     unreadable: 0,
     "older-generation": 0,
   };
-  let scanned = 0;
-  let truncated = (opts?.unread ?? 0) > 0;
-  for (const ref of refs) {
-    if (hits.length >= limit) {
-      truncated = true;
-      break;
-    }
-    if (now() > deadline) {
-      truncated = true;
-      break;
-    }
-    const opened = openSessionStore(ref);
-    if (opened.kind === "skipped") {
-      skipped[opened.reason]++;
-      continue;
-    }
-    const store = opened.store;
-    try {
-      const found = searchStore(store, query, Math.min(perSession, limit - hits.length), {
-        ...(opts?.role === undefined ? {} : { role: opts.role }),
-        ...(opts?.dateStart === undefined ? {} : { dateStart: opts.dateStart }),
-        ...(opts?.dateEnd === undefined ? {} : { dateEnd: opts.dateEnd }),
-        ...(opts?.toolName === undefined ? {} : { toolName: opts.toolName }),
-      });
-      scanned++;
-      for (const hit of found) {
-        hits.push({
-          ...hit,
-          session: ref.hash,
-          sessionId: ref.sessionId,
-          cwd: ref.cwd,
-          when: ref.when,
-        });
+  const perHash = new Map<string, number>();
+  const search = { query, filter: filters, offset: 0, now, ...(toolName ? { toolName } : {}) };
+  /** Search each session in one of the two places. False when the time was over. */
+  const scan = (look: "index" | "text", redact: (text: string) => string): boolean => {
+    for (const ref of refs) {
+      const taken = perHash.get(ref.hash) ?? 0;
+      const room = Math.min(perSession - taken, limit - hits.length);
+      if (hits.length >= limit) {
+        truncated = true;
+        return true;
       }
-    } catch {
-      skipped.unreadable++;
-    } finally {
-      store.close();
+      if (now() > deadline) return false;
+      if (room <= 0) continue;
+      const opened = openSessionStore(ref);
+      if (opened.kind === "skipped") {
+        if (look === "index") skipped[opened.reason]++;
+        continue;
+      }
+      const { store } = opened;
+      try {
+        const found = runQuery(store, {
+          ...search,
+          limit: room,
+          look,
+          redact,
+          textDeadlineAt: deadline,
+        });
+        if (look === "index") scanned++;
+        for (const hit of found ? [...found.indexed, ...found.inText] : []) {
+          hits.push({
+            ...hit,
+            ...(look === "text" ? { inText: true } : {}),
+            session: ref.hash,
+            sessionId: ref.sessionId,
+            cwd: ref.cwd,
+            when: ref.when,
+          });
+          perHash.set(ref.hash, (perHash.get(ref.hash) ?? 0) + 1);
+        }
+        if (found?.text?.late) return false;
+      } catch {
+        if (look === "index") skipped.unreadable++;
+      } finally {
+        store.close();
+      }
     }
-  }
-  return { hits, scanned, skipped, truncated, elapsedMs: now() - started };
+    return true;
+  };
+  const { redact } = opts ?? {};
+  if (!scan("index", (text) => text)) truncated = true;
+  // The text is much to read, so what the index has comes first, of every session.
+  const textCut =
+    redact !== undefined && !truncated && hits.length < limit && !scan("text", redact);
+  return { hits, scanned, skipped, truncated, textCut, elapsedMs: now() - started };
 }
 
 export const SEARCH_SCOPE_HELP =
@@ -325,16 +353,19 @@ export function formatSessionHits(
     const skipped = skippedNote(result.skipped);
     // A scan that ran out of clock is not the same answer as a scan that read
     // everything and found nothing: "no matches" would claim stores were read.
-    const stopped = result.truncated
-      ? "; the scan was truncated before it finished, so this is not a complete answer"
-      : "";
+    const stopped =
+      result.truncated || result.textCut
+        ? "; the scan was truncated before it finished, so this is not a complete answer"
+        : "";
     return `No matches in ${result.scanned} past session(s)${skipped}${stopped}.`;
   }
   const sessions = new Set(result.hits.map((h) => h.session)).size;
   const lines = [
     `Found ${result.hits.length} match(es) across ${sessions} past session(s) in ${result.elapsedMs} ms (scanned ${result.scanned}${skippedNote(result.skipped)}).`,
   ];
-  for (const hit of result.hits) {
+  const firstInText = result.hits.findIndex((hit) => hit.inText);
+  for (const [index, hit] of result.hits.entries()) {
+    if (index === firstInText) lines.push("In the text itself, also inside longer words:");
     const pointer = hit.coveringSummaryId === undefined ? "" : ` #${hit.coveringSummaryId}`;
     const removed = hit.removed === true ? " [removed]" : "";
     const flat = redact(hit.text).replace(/\s+/g, " ").trim();
@@ -347,6 +378,9 @@ export function formatSessionHits(
     lines.push(
       `… scan truncated (deadline or ${SESSION_HITS_LIMIT}-hit cap). Narrow the query or search a specific session.`,
     );
+  }
+  if (result.textCut) {
+    lines.push("… the time ended before the text of every session was read, so there can be more.");
   }
   return lines.join("\n");
 }
@@ -375,47 +409,4 @@ export function sessionsForScope(opts: {
     ...(opts.limit === undefined ? {} : { limit: opts.limit }),
     ...(opts.deadlineAt === undefined ? {} : { deadlineAt: opts.deadlineAt }),
   });
-}
-
-function searchStore(
-  store: LcmStore,
-  query: string,
-  limit: number,
-  filters?: {
-    role?: "user" | "assistant" | "toolResult" | "custom";
-    dateStart?: number;
-    dateEnd?: number;
-    toolName?: string;
-  },
-): GrepHit[] {
-  const grepFilters = {
-    ...(filters?.role === undefined ? {} : { role: filters.role }),
-    ...(filters?.dateStart === undefined ? {} : { dateStart: filters.dateStart }),
-    ...(filters?.dateEnd === undefined ? {} : { dateEnd: filters.dateEnd }),
-  };
-  if (filters?.toolName === undefined) {
-    try {
-      return store.grep(query, { limit, ...grepFilters });
-    } catch {
-      try {
-        return store.grep(ftsPhrase(query), { limit, ...grepFilters });
-      } catch {
-        return [];
-      }
-    }
-  }
-  const scopedIds = toolScopeMessageIds(store, filters.toolName, {});
-  const searchIn = (ids: ReadonlySet<number>, text: string) => {
-    try {
-      return scopedGrepAll(store, text, {
-        includeRemoved: false,
-        ...grepFilters,
-        scoped: ids,
-      }).slice(0, limit);
-    } catch {
-      return undefined;
-    }
-  };
-  const hits = searchIn(scopedIds, query) ?? searchIn(scopedIds, ftsPhrase(query));
-  return hits ?? [];
 }
