@@ -1,10 +1,210 @@
 ---
 title: Commands in OpenCode
 seo:
-  title: "All /lossless commands"
+  title: All /lossless commands
 description: Every /lossless command with its flags, what it writes, and what it costs, because each answer goes to the model. For OpenCode.
+search:
+  boost: 2
+  keywords: ["/lossless-status", "/lossless-report", "/lossless-pass", "/lossless-heal", "/lossless-gc", "/lossless-dump", "/lossless-diagnose", "slash command", "opencode command"]
+related:
+  - /guides/look-inside
+  - /reference/opencode-settings
+  - /reference/pi-commands
+  - /reference/tools
 ---
 
-{/* stub */}
+OpenCode gives a plugin no way to show you a text. So the answer goes to the model as a message, and the model tells it to you. **Each command costs one request**, and its answer stays in the session.
 
-This page isn't written yet.
+| Command | What it does | Writes |
+| --- | --- | --- |
+| [`/lossless-status`](#lossless-status) | What is kept for the open sessions | |
+| [`/lossless-report`](#lossless-report) | What happened, from the log | |
+| [`/lossless-diagnose`](#lossless-diagnose) | Checks the store, and makes a block for a bug report | A file with `--save` |
+| [`/lossless-dump`](#lossless-dump) | The summaries and samples from the store | A file with `--save` |
+| [`/lossless-pass`](#lossless-pass) | Writes the summaries now | The store |
+| [`/lossless-heal`](#lossless-heal) | Shows summaries that were cut off | The store with `--apply` |
+| [`/lossless-backup`](#lossless-backup) | Copies the store | A file beside the store |
+| [`/lossless-export`](#lossless-export) | Writes the session out as text | A file |
+| [`/lossless-import`](#lossless-import) | Reads such a file in | The store |
+| [`/lossless-gc`](#lossless-gc) | Shows old stores | Deletes with `--apply` |
+| [`/lossless-migrate`](#lossless-migrate) | Shows stores of an older version | Upgrades with `--apply` |
+
+`/lossless-pass` and `/lossless-heal --apply` ask a model for summaries as well. What changes or deletes something only shows it first, until you add `--apply`.
+
+## /lossless-status
+
+{/* example: output/opencode/status.txt */}
+
+```txt
+LCM sidecar status:
+ses_teashop: 28 messages, 12 summaries (~/.local/share/opencode/lossless/ses_teashop.sqlite)
+```
+
+{/* end */}
+
+If something is wrong with your settings, for example a summary model that OpenCode doesn't know, that is in here too.
+
+## /lossless-report
+
+{/* example: output/opencode/report.txt */}
+
+```txt
+…
+projections: 21 (quiet 15, swap 1, reapply 4, kick 1); kick: summary-missing 1
+checkpoints: 1 written, 0 skipped, 0 failed; last #1,#2,#3,#4 (4176 chars)
+…
+summary nodes: 12 stored (11 leaf, 1 condensed), 0 replaced, 0 skipped-existing; level-3 fallback 0 of 12 stored-node writes (0.0%)
+…
+recall: lcm_grep 1 (hit 1)
+…
+last decision: reapply at 0.488 occupancy (62506 tokens)
+```
+
+{/* end */}
+
+`…` stands for lines that are left out here. [See what it does](/guides/look-inside) goes through them.
+
+## /lossless-diagnose
+
+{/* example: output/opencode/diagnose.txt */}
+
+```txt
+…
+  integrity: 11 checks, 1 finding(s)
+    coverage (info): 23 x 23 of 36 message(s) have no leaf yet
+…
+  summarizer: auto
+…
+  assembly: enabled, swap: 70%, recut: 85%, keepRecent: 20000
+  effective for this model: swap 70% · recut 85%
+…
+```
+
+{/* end */}
+
+| Flag | What it does |
+| --- | --- |
+| `--save <file>` | Writes it into a file that only you can read |
+| `--repair` | Puts small faults of the store right, such as an index that doesn't fit |
+
+It has no text of your session. Numbers of your sessions and names of your models are in it, so read it before you paste it.
+
+## /lossless-dump
+
+{/* example: output/opencode/dump.txt */}
+
+```txt
+LCM sidecar dump: ses_teashop
+store: ses_teashop.sqlite, generation 2, 32 messages, 12 summaries, 736 KB
+history:
+4 top-level summaries cover messages ses_teashop:prompt:msg_cd3d4eb485fd .. ses_teashop:text:msg_cb4aec889ac8:0:
+#11 leaf depth 0, 11 tokens, source 38, ses_teashop:compaction:327fbcafc916 .. ses_teashop:text:msg_3310c60fd7f1:0
+#10 leaf depth 0, 421 tokens, source 8794, ses_teashop:tool:msg_b09b50f3c46c:call-8 .. ses_teashop:tool:msg_b09b50f3c46c:call-8
+#9 leaf depth 0, 416 tokens, source 8794, ses_teashop:tool:msg_d8fb3b5f55a1:call-7 .. ses_teashop:tool:msg_d8fb3b5f55a1:call-7
+#12 condensed depth 1, 77 tokens, source 35231, ses_teashop:prompt:msg_cd3d4eb485fd .. ses_teashop:prompt:msg_19c79ca7b1d4
+…
+Summary #2 (leaf, depth 0, 418 tokens)
+Quality: clipped
+Span: ses_teashop:tool:msg_444ea3255198:call-1 .. ses_teashop:tool:msg_444ea3255198:call-1
+Costs: source 8793 tokens across 1 messages; subtree 418 tokens
+Parents: #12
+
+An order is paid in one call, in src/checkout/pay.ts.
+…
+```
+
+{/* end */}
+
+| Flag | What it does |
+| --- | --- |
+| `--save <file>` | Writes it into a file that only you can read |
+| `--include-removed` | Also shows messages that are marked as removed |
+| Any words | Shows messages with these words as samples |
+
+It prints at most 16 KB, and keys are masked. The text of your session is in there.
+
+## /lossless-pass
+
+{/* example: output/opencode/pass.txt */}
+
+```txt
+LCM pass: 0 messages ingested; 7 leaf + 1 condensed summaries stored; summary 418 chars.
+```
+
+{/* end */}
+
+Lossless does this by itself from 70% on. Use it before a break, for example, or before you compact by hand. It isn't there with [`assembly: false`](/settings/search-only).
+
+## /lossless-heal
+
+{/* example: output/opencode/heal-nothing.txt */}
+
+```txt
+LCM heal dry-run: no truncated summaries or stale ancestors; nothing to repair.
+```
+
+{/* end */}
+
+| Flag | What it does |
+| --- | --- |
+| `--apply` | Writes them again |
+| `--max-nodes <n>` | Stops after so many summaries. Without it, after 32 |
+
+[A summary was cut off](/guides/repair-summaries) explains the answer.
+
+## /lossless-backup
+
+{/* example: output/opencode/backup.txt */}
+
+```txt
+LCM backup written: ~/.local/share/opencode/lossless/ses_teashop.sqlite.backup-2026-12-30T14-05-00-000Z
+```
+
+{/* end */}
+
+## /lossless-export
+
+{/* example: output/opencode/export.txt */}
+
+```txt
+LCM export: 10 messages + 0 summaries -> ~/tea-shop/tea-shop.jsonl (mode 0600).
+```
+
+{/* end */}
+
+Without a name, the file is written beside the store. `mode 0600` means that only you can read it.
+
+## /lossless-import
+
+`/lossless-import tea-shop.jsonl` reads in what `/lossless-export` wrote. Messages that are there already are skipped. [Take a session along](/guides/another-computer) says when to do it.
+
+## /lossless-gc
+
+{/* example: output/opencode/gc-nothing.txt */}
+
+```txt
+LCM gc: nothing eligible. 0 other sidecar(s), none older than 30 day(s).
+```
+
+{/* end */}
+
+| Flag | What it does |
+| --- | --- |
+| `--apply` | Writes everything that was said into a file, and deletes the stores after that |
+| `--older-than <days>` | Another age than 30 days |
+| `--session <id>` | Only this session |
+| `--force` | Together with `--session`: also if it was used in the last 60 minutes |
+
+The session that you type it in is never deleted. [Clean up old sessions](/guides/clean-up) has the whole way.
+
+## /lossless-migrate
+
+{/* example: output/opencode/migrate.txt */}
+
+```txt
+LCM migrate: nothing to do (1 sidecar(s) at generation 2).
+```
+
+{/* end */}
+
+`--apply` upgrades the older ones, so that they can be searched. It only looks into the folder that is set now.

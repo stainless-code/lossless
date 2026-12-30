@@ -1,8 +1,86 @@
 ---
 title: All limits
 description: Every number that ends a search, a read or a pass, what happens when it is reached, and whether you can change it.
+search:
+  keywords: ["limit", "maximum", "timeout", "budget", "cap", "100,000 characters", "max tokens", "20 sessions", "numbers"]
+related:
+  - /reference/pi-settings
+  - /reference/opencode-settings
+  - /start/cost
+  - /concepts/what-is-kept
 ---
 
-{/* stub */}
+When one of these is reached, the answer says so. A part never looks like the whole.
 
-This page isn't written yet.
+## Searching and reading
+
+| What | Limit | Then |
+| --- | --- | --- |
+| Matches on one page | 20, up to 50 with `limit` | The next page with `offset`, in Pi |
+| Characters of a match that are shown | 400 | The rest can be read by its number |
+| Characters of a message that words are searched in | 100,000 | The rest is kept, but not found by words |
+| Characters of a message that a `pattern` is searched in | 200,000 | It says that the message was longer |
+| Matches of a `pattern` in one message | 100 | It goes on with the next message |
+| Time for a `pattern` | 1 second | It says where to go on. A slow pattern can take longer |
+| Characters read at once | 20,000 | The answer says from where to go on |
+| Tokens that the second reader may read | 10,000, from 500 to 40,000 with `max_tokens` | It answers with what it has |
+| Requests of the second reader in Pi | 6 | It answers with what it has |
+| Time for the second reader in OpenCode | 2 minutes, `readerTimeoutMs` | It is stopped |
+
+## Earlier sessions
+
+| What | Limit | Then |
+| --- | --- | --- |
+| Sessions in one search | The 20 newest | Older ones aren't looked at |
+| Matches | 40 | It stops |
+| Time | 1.5 seconds | It stops |
+| Session files that Pi looks through for that | 200 | With more, the newest can be missing |
+
+## Writing summaries
+
+| What | Limit | Change it |
+| --- | --- | --- |
+| Tokens of messages in one summary | 3,000 | `leafChunkTokens`, in Pi |
+| Length of all summaries together | 1,500 tokens | `summaryTokens` |
+| Summaries that become one | 8 | |
+| Levels of summaries | 8 | |
+| Summaries at the same time | 4 | |
+| Summaries of messages in one pass in the background | 24 | `maxAsyncChunks`, in Pi |
+| Tokens for one request | 60,000 | `summarizerTokensPerCall` |
+| Tokens for one pass | 250,000 | `summarizerTokensPerPass` |
+| Failures in a row until a pass asks no model any more | 3 | |
+| Length of a text that was cut by a rule | 512 tokens | |
+
+A request that would be too large isn't sent. When a limit for tokens is reached, the rest of the pass is cut by a rule.
+
+## Repairing summaries
+
+| What | Limit | Change it |
+| --- | --- | --- |
+| Summaries in one run | 32 | `--max-nodes` |
+| Tokens for one run | 120,000 | `summarizerTokensPerHeal` |
+| Tokens that one request reads | 12,000 | `healSourceTokens`, up to 24,000 |
+| Requests for a long text | 8 parts, and one to put them together | |
+
+## Replacing the old part
+
+| What | Limit | Change it |
+| --- | --- | --- |
+| First line | 70% of the context, never above 90% | `swapAtRatio`, `smartZone` |
+| Second line | 85% of the context, never above 95% | `recutAtRatio`, `smartZone` |
+| Tokens at the end that stay | 20,000 | `keepRecentTokens` |
+| Tries for the same old part | 3, and then one after 10 minutes | |
+
+## Files
+
+| What | Limit |
+| --- | --- |
+| Characters from which on Pi describes a file | 32,000, `largeFileChars` |
+| Characters of such a file in its description | 1,200 |
+| Size of a dump | 16 KB |
+| Size of a block for a bug report | 8 KB |
+| Size of the log until a new part begins | 5 MB |
+| Older parts of the log that are kept | 12 in Pi, 3 in OpenCode |
+| Age for a clean-up in OpenCode | 30 days, `--older-than` |
+| Time without use before a clean-up in OpenCode takes a session | 60 minutes |
+| Age for a clean-up of sessions without a file in Pi | 30 days |

@@ -1,10 +1,57 @@
 ---
 title: How Lossless works
 seo:
-  title: "How lossless compaction works"
+  title: How lossless compaction works
 description: One store with every message, and a shorter view for the model. What happens before each request, and when a model is called.
+search:
+  boost: 2
+  keywords: ["architecture", "compaction", "context window", "LCM", "projection", "mechanism", "overview", "background"]
+related:
+  - /concepts/summaries
+  - /concepts/what-is-kept
+  - /concepts/counting
+  - /settings/when-to-replace
 ---
 
-{/* stub */}
+There are two things that are usually one: **what was said**, and **what the model gets**. Lossless keeps the first whole, and makes the second as short as it has to be.
 
-This page isn't written yet.
+## The store
+
+After each answer, Lossless writes what is new into a file on your computer: your messages, the answers, and what tools gave back. It never takes anything out of it to make room.
+
+No model is asked for that, and nothing that the model gets has changed.
+
+## Before each request
+
+Your agent puts a request together and shows it to Lossless. That looks how full the context is, and does one of three things:
+
+1. **Below 70%: nothing.** The model gets everything, as without Lossless.
+2. **From 70% on: it has summaries written**, in the background, while you go on. When they are ready, the next request has them in place of the old part. About 20,000 tokens at the end stay as they are.
+3. **After that: the same again.** The request begins with the same summaries each time, until the context is 85% full. Then the old part is cut anew.
+
+This is a session played in the real Pi: the request before the old part was replaced, and the one after.
+
+<BeforeAfter />
+
+The context was 73% full, and then 28%. 24 messages were replaced by three summaries. Those are drawn wider than they are, because you couldn't see them otherwise.
+
+## The way back
+
+Each summary has a number, and says from which message to which it reaches. Before the first one stands a sentence that tells the model that the originals can be looked up, and how. Then it has [tools](/reference/tools) for that:
+
+- `lcm_grep` finds a message by its words, or a summary's messages.
+- `lcm_expand_query` sends a second reader, who comes back with an answer.
+
+What it finds comes in at the end of the request, like the answer of any other tool. The beginning stays the same.
+
+## When a model is called
+
+Keeping, searching and counting need none. A model is called for summaries, and for the second reader. [What it costs](/start/cost) has the whole list.
+
+## When your agent compacts by itself
+
+That still works, with a command or when the context is full. Your agent then gets the summaries of Lossless. If that fails, it writes its own, as it always did.
+
+## If something goes wrong
+
+Lossless is built so that your agent goes on. If the store can't be read, or summaries are missing, the request goes out as your agent made it. The worst case is your agent without Lossless.

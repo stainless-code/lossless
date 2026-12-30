@@ -1,8 +1,45 @@
 ---
 title: Packages and versions
 description: The three packages, what each contains, and the versions of Node, Bun, Pi and OpenCode that they were tested with.
+search:
+  keywords: ["npm", "lossless-core", "pi-lossless", "opencode-lossless", "node version", "bun version", "compatibility", "requirements", "typebox", "import"]
+related:
+  - /engine/first-loop
+  - /agents
+  - /reference/api
+  - /reference/updating
 ---
 
-{/* stub */}
+| Package | For | Version | Install |
+| --- | --- | --- | --- |
+| [`pi-lossless`](https://www.npmjs.com/package/pi-lossless) | Pi | 0.1.7 | `pi install npm:pi-lossless` |
+| [`opencode-lossless`](https://www.npmjs.com/package/opencode-lossless) | OpenCode v2 | 0.1.5 | `opencode plugin add opencode-lossless` |
+| [`lossless-core`](https://www.npmjs.com/package/lossless-core) | Your own agent | 0.1.6 | `npm install lossless-core` |
 
-This page isn't written yet.
+For Pi and OpenCode, you don't install the engine. It is part of their packages.
+
+## What they need
+
+| | Needs | Tested with |
+| --- | --- | --- |
+| Node | 22.19 or later | 26 |
+| Bun | 1.4 or later | 1.5.0 |
+| Pi | | 1.12.0 |
+| OpenCode | Version 2 | 2.7.0 |
+
+Lossless uses the SQLite that Node and Bun bring along, and that is why older versions don't work. Nothing has to be compiled.
+
+## What you import
+
+```ts
+import { ingestEntries, LcmStore, runCompaction } from "lossless-core";
+import type { ModelHost, Reader } from "lossless-core";
+```
+
+`lossless-core` has one entry for everything, with its types. It is an ES module, so `require` works only where Node can load those. Its one dependency is `typebox`, for the parameters of the tools.
+
+It doesn't run in a browser.
+
+## A guide for your agent
+
+Each package has a folder `skills` with a short guide for coding agents: how it is installed, what the commands are called, and what is often done wrong. It belongs to the version that you have installed.

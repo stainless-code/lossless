@@ -1,10 +1,77 @@
 ---
 title: Settings in Pi
 seo:
-  title: "lcm.json"
+  title: "lcm.json: every key"
 description: Every key of lcm.json with its default, its range and what it does, the settings panel, and what happens with a wrong value.
+search:
+  boost: 2
+  keywords: ["lcm.json", "configuration", "config", "options", "defaults", "summarizer", "smartZone", "zones", "panel", "/lcm settings"]
+related:
+  - /settings/when-to-replace
+  - /settings/summary-model
+  - /reference/pi-commands
+  - /reference/limits
 ---
 
-{/* stub */}
+The settings are in `~/.pi/agent/lcm.json`. The file doesn't have to be there, and you only write what should be different:
 
-This page isn't written yet.
+{/* example: output/settings/pi/earlier/lcm.json */}
+
+```json title="lcm.json"
+{
+  "swapAtRatio": 0.5,
+  "recutAtRatio": 0.7
+}
+```
+
+{/* end */}
+
+## When the old part is replaced
+
+| Key | What it does | Default | Allowed |
+| --- | --- | --- | --- |
+| `swapAtRatio` | The share of the context at which the old part is replaced | `0.7` | Above 0, up to 1 |
+| `recutAtRatio` | The share at which it is cut again | `0.85` | Above 0, up to 1 |
+| `smartZone` | One number of tokens for both. The second line is 18% above it | | 0 or more |
+| `swapAtTokens` | The first line in tokens | | 0 or more |
+| `recutAtTokens` | The second line in tokens | | 0 or more |
+| `zones` | The five keys above, for each model: `{ "anthropic/claude-opus-5-6": { "smartZone": 200000 } }` | | |
+| `keepRecentTokens` | How much at the end stays as it is | `20000` | 0 or more |
+| `assemblyEnabled` | With `false`, nothing is replaced and [only the search is left](/settings/search-only) | `true` | |
+
+`swapAtTokens` and `recutAtTokens` count before `smartZone`, and that counts before the shares. [When the old part is replaced](/settings/when-to-replace) has examples.
+
+## Summaries
+
+| Key | What it does | Default | Allowed |
+| --- | --- | --- | --- |
+| `summarizer` | [Which model writes them](/settings/summary-model). `auto` is the one of your session | `"auto"` | A name, or a list |
+| `summaryTokens` | How long the summaries together should be | `1500` | 1 or more |
+| `leafChunkTokens` | How many tokens of messages go into one summary | `3000` | 1 or more |
+| `maxAsyncChunks` | How many summaries of messages one pass writes in the background | `24` | 1 or more |
+| `mechanicalTools` | [Tools whose output no model gets](/guides/large-files) | `[]` | Names of tools |
+| `summarizerTokensPerCall` | The most that one request may use | `60000` | 1 or more |
+| `summarizerTokensPerPass` | The most that one pass may use | `250000` | 1 or more |
+| `summarizerTokensPerHeal` | The most that one [`/lcm heal --apply`](/guides/repair-summaries) may use | `120000` | A whole number, 1 or more |
+| `healSourceTokens` | How much one request of a repair reads. Without it, 8 times `summaryTokens`, between 3,000 and 24,000 | | A whole number, 1 to 24000 |
+
+## Files and keys
+
+| Key | What it does | Default | Allowed |
+| --- | --- | --- | --- |
+| `externalizeFiles` | Gives summaries a description of a long file, and not all of it | `true` | |
+| `largeFileChars` | From how many characters on a file is long | `32000` | 1000 or more |
+| `redactSecrets` | [Masks known kinds of keys](/guides/secrets) on the way to a model | `true` | |
+
+## The panel
+
+`/lcm settings` shows the most important ones. The arrow keys choose and change, and each change is written into the file at once. The first time, Lossless keeps your old file as `lcm.json.bak`.
+
+These are only in the file: `zones`, `mechanicalTools`, `healSourceTokens`, and the three limits that begin with `summarizerTokens`.
+
+## If something is wrong in it
+
+- **A key that doesn't exist, or a value that isn't allowed**, is left out and named when Pi starts. All others count.
+- **A file that isn't JSON** doesn't count at all. That includes comments, and a comma behind the last entry.
+- In both cases, a copy is kept as `lcm.json.corrupt`.
+- **A model that Pi doesn't know** is named once for each session, and the next one on your list is asked.

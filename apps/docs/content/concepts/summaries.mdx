@@ -1,8 +1,86 @@
 ---
 title: From messages to summaries
+sidebar:
+  label: Summaries
 description: How messages become a summary, eight summaries become one, and how each keeps an address that leads back to the exact words.
+search:
+  keywords: ["DAG", "leaf", "condensed", "depth", "span", "tree", "hierarchical summary", "provenance", "lcm:summary", "quality"]
+related:
+  - /concepts/how-it-works
+  - /guides/repair-summaries
+  - /settings/summary-model
+  - /guides/look-inside
 ---
 
-{/* stub */}
+A summary of a whole day is either long or useless. So Lossless writes small ones first, and makes larger ones of them when there are too many.
 
-This page isn't written yet.
+## Two kinds
+
+- **A summary of messages** covers a few messages in a row, about 3,000 tokens of them. In the outputs, it is called `leaf`.
+- **A summary of summaries** covers up to eight of those. It is called `condensed`. Eight of these can become one again.
+
+In the session of these pages, 24 old messages became 17 summaries. That was too much, so 16 of them became two. The model gets three: those two, and the last small one.
+
+{/* example: output/pi/memory.txt */}
+
+```txt
+[LCM session memory: earlier conversation is compacted into the summaries below. Originals are recoverable verbatim: lcm_expand_query(query, prompt) reads them from the store, lcm_grep(query) finds them.
+
+[lcm:summary #18 depth 1 span cd3d4eb4..19c79ca7]
+Goal: the new payment service.
+An order is paid in one call, in src/checkout/pay.ts.
+The new payment service needs two calls: reserve, then take.
+The tests go to staging.
+The tests use the staging database, through src/db/pool.ts.
+src/db/health.ts checks the connection before each test.
+
+[lcm:summary #19 depth 1 span b09b50f3..d8fb3b5f]
+A rule for refunds.
+Refunds are made in src/refunds/refund.ts.
+Decision: no order is refunded twice. Support is asked first.
+A test is off by one.
+The checkout test was wrong by one cent.
+Fixed: src/money/round.ts cut off half a cent.
+
+[lcm:summary #17 depth 0 span 3310c60f..3310c60f]
+It rounds now.
+```
+
+{/* end */}
+
+## The line at the top
+
+`[lcm:summary #18 depth 1 span cd3d4eb4..19c79ca7]` is an address:
+
+- **`#18`** is the number that the tools take.
+- **`depth 1`** says that it was made of summaries. With `depth 0`, it was made of messages.
+- **`span`** names the first and the last message that it stands for.
+
+So the model sees where a statement comes from. It can ask for summary 18, get the small ones that it was made of, and from there the messages.
+
+## Nothing is written over
+
+The small summaries stay when a larger one is made, and so do the messages. A larger summary leaves more out, but the way down is still there. That is why it doesn't matter much if a summary is bad: it is a signpost, and not the place itself.
+
+## When the model doesn't do it well
+
+A summary is asked for at most twice, and then made without a model:
+
+1. With everything that is needed to go on.
+2. If that is too long or cut off, as a short list of decisions, files, commands and open questions.
+3. If that doesn't work either, the text is cut by a rule and marked with `[lcm:truncated]`.
+
+Lossless remembers how each one came about, and [repairs the ones that were cut](/guides/repair-summaries) when you ask for it.
+
+| Quality | What it means |
+| --- | --- |
+| `clean` | A model has read all of it |
+| `clipped` | A model has read it, but some of the text was too long and was cut before |
+| `mechanical` | Cut by a rule, without a model |
+| `derived` | Made of summaries of which at least one isn't `clean` |
+
+## Four at once
+
+Up to four summaries are written at the same time. If your provider refuses because that is too many, Lossless goes on with one after the other.
+
+If your agent is closed in the middle, the finished ones aren't used half. The next run throws away what doesn't belong to a finished pass, and begins again.

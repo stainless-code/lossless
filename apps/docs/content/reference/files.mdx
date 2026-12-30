@@ -1,8 +1,80 @@
 ---
 title: Files on disk
-description: "Every file that Lossless writes, in Pi and in OpenCode: where it is, what is in it, who can read it, and what deletes it."
+description: Every file that Lossless writes, in Pi and in OpenCode, where it is, what is in it, who can read it, and what deletes it.
+search:
+  keywords: ["lcm.json", "metrics.jsonl", "sqlite", "db-wal", "db-shm", "folder", "store", "log", "permissions", "0600"]
+related:
+  - /settings/where-it-is-kept
+  - /guides/clean-up
+  - /guides/secrets
+  - /reference/limits
 ---
 
-{/* stub */}
+All of them belong to you, and other users of the computer can't read them. On Windows, the rights of your user folder count.
 
-This page isn't written yet.
+<Frameworks />
+
+## Where they are
+
+<View title="Pi">
+
+In `~/.pi/agent/`:
+
+| File | What it is |
+| --- | --- |
+| `lcm.json` | Your settings |
+| `lcm.json.bak` | As they were before the panel wrote them |
+| `lcm.json.corrupt` | As they were when something was wrong in them |
+| `lcm/327fbcafc916e187.db` | A session |
+| `lcm/327fbcafc916e187.db-wal` | Belongs to it, while it is open |
+| `lcm/327fbcafc916e187.db-shm` | Belongs to it, while it is open |
+| `lcm/327fbcafc916e187.db.backup-…` | A copy, from /lcm backup |
+| `lcm/scratch-….db` | A session without a file in Pi |
+| `lcm/metrics.jsonl` | The log |
+| `lcm/lcm-export-gc-….jsonl` | What was said in deleted sessions |
+
+The name of a session comes from the path of Pi's own file for it. If you move or rename that file, Lossless begins a new one, and reads the session in again.
+
+</View>
+
+<View title="OpenCode">
+
+In `~/.local/share/opencode/lossless/`:
+
+| File | What it is |
+| --- | --- |
+| `ses_….sqlite` | A session |
+| `ses_….sqlite-wal` | Belongs to it, while it is open |
+| `ses_….sqlite-shm` | Belongs to it, while it is open |
+| `ses_….sqlite.backup-…` | A copy, from /lossless-backup |
+| `metrics.jsonl` | The log |
+| `metrics.jsonl.…` | Older parts of the log |
+| `lossless-export-….jsonl` | From /lossless-export without a name |
+| `lossless-export-gc-….jsonl` | What was said in deleted sessions |
+
+On Windows, the folder is `%LOCALAPPDATA%\opencode\lossless`. The name of a session is the one that OpenCode gives it. Your settings are in `opencode.json`, not here.
+
+</View>
+
+## What is in them
+
+| File | What was said | Keys as they were | What deletes it |
+| --- | --- | --- | --- |
+| A session | Yes | Yes | You, or a [clean-up](/guides/clean-up) |
+| A backup | Yes | Yes | Only you |
+| An export | Yes | Yes | Only you |
+| The log | No, only numbers, names of models and tools, and texts of errors | Masked, if it knows them | It begins a new part after 5 MB, and drops the oldest |
+
+## The log
+
+`metrics.jsonl` has one line for each thing that happened: a request, a summary, a search. `/lcm report` and `/lossless-report` are made from it. You can delete it at any time, and only the numbers for the reports are gone.
+
+## Opening one yourself
+
+A session is a normal SQLite file. Only read it, and best a copy:
+
+```sh
+sqlite3 copy.db "SELECT role, substr(text, 1, 80) FROM messages LIMIT 10"
+```
+
+The tables can change with a new version. For a program of your own, use [`lossless-core`](/engine/first-loop) or an [export](/guides/another-computer).

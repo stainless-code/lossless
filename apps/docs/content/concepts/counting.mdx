@@ -1,8 +1,64 @@
 ---
-title: "How full is the context?"
+title: How full is the context?
+sidebar:
+  label: Counting
 description: Lossless counts characters and compares them with what the provider reports. Why two numbers can differ, and which one decides.
+search:
+  keywords: ["tokens", "token counting", "estimate", "occupancy", "characters per token", "percentage", "context window size", "wrong percentage"]
+related:
+  - /settings/when-to-replace
+  - /guides/look-inside
+  - /concepts/how-it-works
+  - /agents
 ---
 
-{/* stub */}
+"70% full" needs two numbers: how much is in the context, and how much fits. Both are less certain than they look.
 
-This page isn't written yet.
+## How much is in it
+
+Only the provider knows exactly, and it says so after its answer. So your agent knows the size of the last request, and not of the next one.
+
+- **If there is a number from the provider, that decides.** Your agent hands it to Lossless.
+- **If there is none, Lossless counts**: four characters are one token. That is about right for English, and less so for code or other languages.
+
+After the old part was replaced, the last number can be about another request than the next one. Lossless notices when a number can't be right, and counts by itself then.
+
+<Frameworks />
+
+<View title="Pi">
+
+In Pi, Lossless compares its count with what the provider says, and learns how many characters a token really has. After three requests that agree, it uses that for the recent part that stays, and for the size of summaries. Each model has its own number.
+
+It doesn't change `smartZone`, `swapAtTokens` or `recutAtTokens`. What you set in tokens stays as you set it.
+
+</View>
+
+<View title="OpenCode">
+
+In OpenCode, four characters are always one token when there is no number from the provider. For summaries, OpenCode tells no numbers, so in `/lossless-report` they are estimates.
+
+</View>
+
+## How much fits
+
+<View title="Pi">
+
+Pi has a list with the size of each model. Some providers allow less than the list says. When one refuses a request because it is too long and names its limit, Lossless uses that from then on. A larger number than Pi's isn't taken over.
+
+</View>
+
+<View title="OpenCode">
+
+OpenCode has a list with the size of each model. If yours isn't in it, Lossless takes 128,000 tokens, or [what you set](/settings/when-to-replace#when-the-size-is-unknown).
+
+</View>
+
+## Why the numbers in two places differ
+
+Your agent shows one percentage, and Lossless another. Usually it is one of these:
+
+- One is about the last request, and the other about the next.
+- One is an estimate, and the other the number of the provider.
+- One counts everything that was said, and the other only what is sent.
+
+None of these matters much at 70%. There is room up to the end, and that is why the line isn't at 95%.

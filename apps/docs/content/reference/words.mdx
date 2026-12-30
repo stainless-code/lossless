@@ -1,8 +1,51 @@
 ---
 title: Words
 description: The words of Lossless in one sentence each, from anchor and leaf to swap and zone, with the page that uses them.
+search:
+  boost: 2
+  keywords: ["glossary", "terms", "definitions", "vocabulary", "DAG", "compaction", "LCM", "leaf", "condensed", "sidecar", "heal", "swap", "recut", "zone"]
+related:
+  - /concepts/how-it-works
+  - /concepts/summaries
+  - /reference/tools
+  - /guides/look-inside
 ---
 
-{/* stub */}
+The pages use few of these. You meet the others in commands, in settings, and in what they print.
 
-This page isn't written yet.
+| Word | What it means |
+| --- | --- |
+| **Anchor** | The message around which [`lcm_expand`](/reference/tools#lcm_expand) begins to list |
+| **Assembly** | Putting the summaries in place of the old part. [Turned off](/settings/search-only), only the search is left |
+| **Branch** | What came after a message that you went back to. In Pi, it is [left out of searches](/guides/find-something#if-it-was-in-a-branch-that-you-left) |
+| **Clamped** | Your numbers [didn't fit the context](/settings/when-to-replace#what-your-numbers-come-to), so Lossless moved them |
+| **Compaction** | Making the context shorter with a summary. Every agent does that, and [Lossless does it differently](/concepts/how-it-works) |
+| **Condensed** | A [summary of summaries](/concepts/summaries#two-kinds) |
+| **Context, context window** | What a model can read at once |
+| **Coverage** | How many messages have a summary already |
+| **Cut** | Where the old part ends. `cut 24` means that 24 messages are replaced |
+| **DAG** | The tree of summaries, down to the messages |
+| **Depth** | How many levels of summaries are below this one |
+| **Entry** | A message in the store, or a part of one. Its number is the `entry_id` |
+| **Frontier** | The summaries that together stand for the whole old part, without the ones below them |
+| **gc** | [Cleaning up](/guides/clean-up) old stores, from "garbage collection" |
+| **Generation** | The form of a store. [An older one is upgraded](/reference/updating#stores-from-010) |
+| **Heal** | [Writing a summary again](/guides/repair-summaries) that was cut off |
+| **Host** | The agent that Lossless runs in, such as Pi |
+| **LCM** | Lossless context management, [the title of the paper](/concepts/principles#the-paper-and-what-is-done-differently) with the idea |
+| **Leaf** | A [summary of messages](/concepts/summaries#two-kinds) |
+| **Mechanical** | Cut by a rule, [without a model](/guides/large-files#what-the-summary-has-instead) |
+| **Occupancy** | [How full the context is](/concepts/counting) |
+| **Pass** | One run that writes summaries |
+| **Pinned** | Replaced, and the same in each request until it is cut again |
+| **Projection** | What the model gets in place of the old part |
+| **Recut** | [Cutting the old part again](/settings/when-to-replace#why-there-are-two-lines), at the second line |
+| **Redact** | [Masking keys](/guides/secrets) on the way to a model |
+| **Sidecar** | The file of a session. The pages call it the store |
+| **Span** | From which message to which a summary reaches |
+| **Store** | [The file in which a session is kept](/reference/files) |
+| **Summarizer** | The [model that writes the summaries](/settings/summary-model) |
+| **Swap** | Replacing the old part with summaries, at the first line |
+| **Tainted** | A summary that was cut, or was made of one that was |
+| **Token** | A piece of a word. A model counts in these, and about four characters are one |
+| **Zone** | [The settings for one model](/settings/when-to-replace#for-each-model) |

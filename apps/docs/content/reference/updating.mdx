@@ -1,8 +1,74 @@
 ---
 title: Update to a new version
+sidebar:
+  label: Update
 description: What to do for each version of Lossless that changes something for you, such as a new folder or an older store.
+search:
+  keywords: ["upgrade", "update", "migrate", "/lcm migrate", "lossless-migrate", "older-generation", "legacy", ".lossless", "breaking changes"]
+related:
+  - /changelog
+  - /reference/imports
+  - /reference/files
+  - /guides/another-computer
 ---
 
-{/* stub */}
+Usually there is nothing to do. This page has the exceptions.
 
-This page isn't written yet.
+<Frameworks />
+
+<View title="Pi">
+
+```sh
+pi update npm:pi-lossless
+```
+
+Then start Pi again. A session that is running keeps the old version.
+
+</View>
+
+<View title="OpenCode">
+
+```sh
+opencode plugin update opencode-lossless
+```
+
+If OpenCode runs in the background, type `opencode reload`.
+
+</View>
+
+## OpenCode, from before 0.1.3
+
+Up to 0.1.2, the files were in a folder `.lossless` in each project. Since 0.1.3 they are in [one folder for all projects](/settings/where-it-is-kept). Lossless doesn't move the old ones, and says so when it starts.
+
+- **To keep the old folder**, set `"sidecarDir": "./.lossless"`.
+- **To take the sessions along**, stop OpenCode, and copy the files that end in `.sqlite`, `.sqlite-wal` and `.sqlite-shm` into the new folder.
+
+## Stores from 0.1.0
+
+Since 0.1.1, Lossless remembers for each summary how good it is. For that, older stores get another form. Each session does this by itself when you open it.
+
+Until then, a search in earlier sessions skips it. This upgrades all at once:
+
+<View title="Pi">
+
+```text
+/lcm migrate --apply
+```
+
+</View>
+
+<View title="OpenCode">
+
+```text
+/lossless-migrate --apply
+```
+
+</View>
+
+## Your own agent
+
+Versions before 1.0 can change functions of `lossless-core`. Write the exact version into your `package.json`, and read the [changelog](/changelog) before you raise it.
+
+## Going back
+
+An older version can't be relied on to read a store that a newer one has upgraded. Make a [backup](/guides/another-computer#make-a-backup) first if you want to be able to go back.

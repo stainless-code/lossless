@@ -1,10 +1,57 @@
 ---
 title: What is kept, and what isn't
 seo:
-  title: "Is Lossless really lossless?"
+  title: Is Lossless really lossless?
+sidebar:
+  label: What is kept
 description: Every word is kept, but not every picture, and a summary leaves things out. An honest list for Pi and for OpenCode.
+search:
+  boost: 2
+  keywords: ["lossless", "images", "thinking", "attachments", "limits", "what is lost", "completeness", "before install"]
+related:
+  - /concepts/how-it-works
+  - /guides/find-something
+  - /reference/limits
+  - /reference/files
 ---
 
-{/* stub */}
+"Lossless" is about the store, and about words. What the model gets is always less than what was said, because that is the point of a summary. So the honest question is what you can get back.
 
-This page isn't written yet.
+## In the store
+
+| | Pi | OpenCode v2 |
+| --- | --- | --- |
+| What you wrote | Whole | Whole |
+| What the model answered | Whole | Whole |
+| What a tool was asked, and what it gave back | Whole | Whole, as OpenCode gives it to the model |
+| Thinking of the model | Kept beside the text, not searched | Not kept |
+| Pictures | Kept beside the text, not searched | Only a note that there was one |
+| Attached files | As your agent puts them into the message | Only the name |
+| What was said before the install | All of it, when you open the session | What is still in OpenCode's context |
+| Messages of a branch that you left | Kept, and left out of searches | Kept, and still found |
+| A key or a password | Kept as it was | Kept as it was |
+
+"Whole" means every character. If a tool cuts its own output before your agent sees it, the rest was never there.
+
+## In a summary
+
+A summary leaves things out. A small model leaves out more. What matters to you may be exactly that, and the summary doesn't say that something is missing.
+
+So don't rely on it when a detail matters. Say "look it up", and the model reads the original.
+
+## In a search
+
+- It finds **words**, not meanings. "Database port" doesn't find "Postgres runs on 5432".
+- Of each message, the first 100,000 characters can be searched by words. In Pi, a search by pattern reaches 200,000. Everything is stored either way.
+- The model has to think of searching. If it doesn't, [tell it to](/guides/find-something#if-it-answers-without-looking).
+
+## What takes something away
+
+Only you do:
+
+- [Cleaning up](/guides/clean-up) deletes the files of old sessions, and writes their text into another file first.
+- If you delete the files of Lossless by hand, Pi reads the session in again when you open it. In OpenCode, they are gone.
+
+## How it was tested
+
+A test hides facts in a made-up session and looks for each one after many passes. In sessions of 100, 400 and 1,000 messages, all 20 were found again. The test knows what to search for, and a real model has to work that out. [Test your agent's memory](/engine/test) has the numbers, and you can run it yourself.
