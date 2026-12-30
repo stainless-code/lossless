@@ -126,7 +126,9 @@ test("backup: it is complete while another connection reads, and private from th
   store.backup(again);
   assert.ok(statSync(again).size > 0);
   assert.deepEqual(
-    readdirSync(join(dir, "copies")).filter((name) => name.startsWith("again")),
+    readdirSync(join(dir, "copies"))
+      .filter((name) => name.startsWith("again"))
+      .sort(),
     ["again", "again.part"],
   );
   copy.close();
