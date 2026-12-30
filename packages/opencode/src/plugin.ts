@@ -1,4 +1,4 @@
-import { readdirSync } from "node:fs";
+import { existsSync, readdirSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -149,22 +149,32 @@ export async function setupOpencodeLossless(
     redact,
     timeoutMs: options.readerTimeoutMs,
   });
-  // An undo takes effect with the next prompt, so one look for each prompt is
-  // enough. It comes before anything can search, in this session or another.
+  // The host names what it drops when an undo takes effect. The look before the
+  // first request of each prompt finds older undos, and what an event said too
+  // early. Looks at one session wait for each other, so the later history wins.
   const lookedForUndo = new Set<string>();
+  const undoLooks = new Map<string, Promise<void>>();
+  const lookForUndo = (sessionID: string, from?: string): Promise<void> => {
+    const look = (undoLooks.get(sessionID) ?? Promise.resolve()).then(async () => {
+      try {
+        // After a restart nothing has opened it yet. A session without one gets none.
+        if (!existsSync(sidecars.pathFor(sessionID))) return;
+        const store = sidecarOf(sessionID);
+        const change = markUndone(store, sessionID, await ctx.session.context({ sessionID }), from);
+        if (change.removed + change.restored > 0) {
+          record({ ts: Date.now(), session: sessionID, kind: "branch-removed", ...change });
+        }
+      } catch (error) {
+        failMirror(sessionID, error);
+      }
+    });
+    undoLooks.set(sessionID, look);
+    return look;
+  };
   const followUndo = async (sessionID: string): Promise<void> => {
     if (reader.isReader(sessionID) || lookedForUndo.has(sessionID)) return;
     lookedForUndo.add(sessionID);
-    const store = sidecars.peek(sessionID);
-    if (!store) return;
-    try {
-      const change = markUndone(store, sessionID, await ctx.session.context({ sessionID }));
-      if (change.removed + change.restored > 0) {
-        record({ ts: Date.now(), session: sessionID, kind: "branch-removed", ...change });
-      }
-    } catch (error) {
-      failMirror(sessionID, error);
-    }
+    await lookForUndo(sessionID);
   };
   const checkpoint = options.assembly
     ? createCheckpointWriter({ ctx, options, sidecars, windowOf })
@@ -434,16 +444,24 @@ export async function setupOpencodeLossless(
         readonly data?: unknown;
       };
       if (typeof event?.type !== "string") return;
-      if (event.type !== "session.text.ended" && event.type !== "session.compaction.ended") {
+      if (
+        event.type !== "session.text.ended" &&
+        event.type !== "session.compaction.ended" &&
+        event.type !== "session.revert.committed"
+      ) {
         return;
       }
       const data =
         typeof event.data === "object" && event.data !== null
-          ? (event.data as { readonly sessionID?: unknown })
+          ? (event.data as { readonly sessionID?: unknown; readonly to?: unknown })
           : undefined;
       sessionId = typeof data?.sessionID === "string" ? data.sessionID : undefined;
       if (sessionId === undefined) return;
       if (reader.isReader(sessionId) && !reader.isActive(sessionId)) return;
+      if (event.type === "session.revert.committed") {
+        if (typeof data?.to === "string") void lookForUndo(sessionId, data.to);
+        return;
+      }
       mirrorBusEvent(sidecarOf(sessionId), {
         id: typeof event.id === "string" ? event.id : undefined,
         type: event.type,
