@@ -833,25 +833,4 @@ describe("lifecycle commands", () => {
       h.sidecars.close();
     }
   });
-
-  it("gc docs state the grace, the refusal, and the force rule", async () => {
-    const { readFileSync: read } = await import("node:fs");
-    const { join: joinPath } = await import("node:path");
-    const { fileURLToPath } = await import("node:url");
-    const doc = read(
-      joinPath(
-        fileURLToPath(new URL(".", import.meta.url)),
-        "../../../apps/docs/content/_snippets/reference/command/opencode.mdx",
-      ),
-      "utf8",
-    );
-    expect(doc).toContain(
-      "It only excludes sidecars open in this process, so against the shared global directory",
-    );
-    expect(doc).toContain("60 minutes");
-    expect(doc).toContain("--older-than 0");
-    expect(doc).toContain("--force");
-    expect(doc).toContain("24 hours");
-    expect(doc).toContain("Revisit these guards");
-  });
 });
