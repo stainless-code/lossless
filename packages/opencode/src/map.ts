@@ -31,6 +31,8 @@ export interface StoredEntries {
   /** `tokens.input + tokens.cache.read` of the last assistant message, or
    * undefined when that message carries no readable usage record. */
   readonly tokens?: number;
+  /** The assistant message `tokens` was read from. */
+  readonly answerID?: string;
   /** The history holds a compaction checkpoint, which changes what the outgoing
    * request contains without adding a message this map can align. */
   readonly hostCheckpoint: boolean;
@@ -75,6 +77,7 @@ export function storedEntries(
   let pendingHostOnly: string | undefined;
   let hostCheckpoint = false;
   let tokens: number | undefined;
+  let answerID: string | undefined;
   const first = messages[0];
   const checkpoint = first === undefined ? undefined : checkpointOf(first);
   for (const message of messages) {
@@ -89,7 +92,10 @@ export function storedEntries(
     }
     // Only the newest assistant message speaks for the current context. An
     // older record describes a smaller history and would compact late.
-    if (message.type === "assistant") tokens = assistantInputTokens(message);
+    if (message.type === "assistant") {
+      tokens = assistantInputTokens(message);
+      answerID = message.id;
+    }
     const parts = messageParts(sessionID, message);
     const last = parts[parts.length - 1];
     // A message the mirror stored nothing for (an empty prompt, a synthetic
@@ -118,6 +124,7 @@ export function storedEntries(
     hostOnlyBefore,
     hostCheckpoint,
     ...(tokens === undefined ? {} : { tokens }),
+    ...(answerID === undefined ? {} : { answerID }),
     ...(checkpoint === undefined ? {} : { checkpoint }),
   };
 }
