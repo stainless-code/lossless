@@ -34,8 +34,18 @@ export interface Recording {
   summaries: readonly Summary[];
   /** The last request before the old part was replaced, the first one after, and the answer. */
   moments: { full: Moment; replaced: Moment; answered: Moment };
+  /** The requests that wrote the summaries. */
+  calls: { count: number; tokens: number };
   /** What was asked at the end, what the model searched for, and what came back. */
-  ask: { question: string; search: string; found: string; row: string; answer: string };
+  asks: readonly {
+    question: string;
+    search: string;
+    found: string;
+    /** The row with the words, which no summary has. */
+    row: string;
+    words: string;
+    answer: string;
+  }[];
   /** A day later, in another session of the same project. */
   nextDay: { question: string; pointer: string; found: string; answer: string };
   /** A file that is too long for a summary, and the description that stands in for it. */

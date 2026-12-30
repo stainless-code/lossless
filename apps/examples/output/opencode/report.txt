@@ -9,5 +9,5 @@ summarizer: 17 call(s), 17 estimated; 0 error(s), 0 capped
 abandoned: 0 pass(es), 0 row(s) dropped
 recall: lcm_grep 1 (hit 1)
 reader: 0 (0 answered, 0 failed, 0 timeout); avg 40 ms
-last decision: reapply at 0.232 occupancy (29692 tokens)
+last decision: reapply at 0.232 occupancy (29686 tokens)
 // #endregion

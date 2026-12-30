@@ -50,10 +50,6 @@ export async function startOpenCode({ home, project }: Home, program: string) {
     PATH: process.env.PATH,
     HOME: home,
     TMPDIR: folder("tmp"),
-    XDG_CONFIG_HOME: folder(".config"),
-    XDG_DATA_HOME: folder(".local/share"),
-    XDG_CACHE_HOME: folder(".cache"),
-    XDG_STATE_HOME: folder(".local/state"),
   };
   const url = `http://127.0.0.1:${await freePort()}`;
   const server = spawn(program, ["serve", "--port", new URL(url).port], {

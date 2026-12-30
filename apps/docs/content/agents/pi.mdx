@@ -3,8 +3,161 @@ title: Lossless in Pi
 seo:
   title: "Pi compaction: keep and search the whole session"
 description: Install Lossless in Pi with one command, see that it works, and ask your agent for something that has already left its context.
+search:
+  boost: 3
+  keywords: ["pi install", "pi-lossless", "pi extension", "compaction", "/compact", "context window", "lost context", "memory", "long session"]
+related:
+  - /guides/find-something
+  - /guides/look-inside
+  - /settings/when-to-replace
+  - /settings/summary-model
 ---
 
-{/* stub */}
+`pi-lossless` is an extension for Pi. It keeps every message of your session in a file on your computer. When the session gets too long, the old part becomes a few short summaries, and your agent can still look up the exact words.
 
-This page isn't written yet.
+Everything on this page ran in Pi 1.12.0 with `pi-lossless` 0.1.7.
+
+## Install it
+
+```sh
+pi install npm:pi-lossless
+```
+
+Then start Pi again. There is nothing to set.
+
+It works in sessions that you already have, too. Open an old one, and Lossless reads all of it.
+
+## See that it works
+
+Write something to your agent and wait for the answer. A line above your input now counts along: `lcm: 6 msgs · 0 summaries · 188 KB`. For more, type `/lcm status`:
+
+{/* example: output/pi/first-status.txt */}
+
+```txt
+LCM: 6 messages, 0 summaries, 188 KB
+projection: none
+context: 15% of 128.0k
+thresholds: swap 70% / recut 85%
+window: 128.0k (Pi's belief, uncorrected)
+```
+
+{/* end */}
+
+| Line | What it says |
+| --- | --- |
+| `LCM` | How much is kept so far. Before the first answer, it says that there is no store yet. |
+| `projection: none` | Nothing has been replaced. That is right until the context is 70% full. |
+| `context` | How full the context of your model is. |
+| `thresholds` | At 70%, the old part is replaced. At 85%, it is cut again, further on. |
+| `window` | The size of the context, as Pi knows it. When a provider names a smaller one, it stands here, and it counts. |
+
+LCM is the short form of lossless context management. You meet it in the names of commands and tools.
+
+## Ask for something it forgot
+
+Write it as you would to a colleague, and say that it was earlier:
+
+```text
+Look it up in our session: which port did we give staging, and why?
+```
+
+Your agent then searches with a tool called `lcm_grep`. For the words `staging port`, it gets this back:
+
+{/* example: output/pi/search.txt */}
+
+```txt
+Found 1 match(es):
+[96fa7d0d] (user) #5 Staging runs on port 48213, the old shop still has 5432.
+```
+
+{/* end */}
+
+That is your own message, word for word, and not a summary of it. `#5` is the summary that stands for it.
+
+If the agent answers without looking, name the tool: "Use `lcm_grep`." And give it words that were in the message. All of them have to be in the same one, so two or three find more than a whole sentence. [The agent forgot something](/guides/find-something) has more of this.
+
+## What happens at 70 percent
+
+Up to there, Pi works as it always does, and Lossless only writes along.
+
+Then it writes summaries in the background, while you go on. When they are ready, the next request has them in place of the old part. About 20,000 tokens at the end stay as they are. In the session of this page, that was:
+
+{/* example: output/pi/size.txt */}
+
+```txt
+before: 93,348 tokens, 73% of the context
+after:  36,054 tokens, 28% of the context
+```
+
+{/* end */}
+
+This is what the model gets in place of the first 24 messages:
+
+{/* example: output/pi/memory.txt */}
+
+```txt
+[LCM session memory: earlier conversation is compacted into the summaries below. Originals are recoverable verbatim: lcm_expand_query(query, prompt) reads them from the store, lcm_grep(query) finds them.
+
+[lcm:summary #18 depth 1 span cb4aec88..444ea325]
+Goal: the new payment service.
+An order is paid in one call, in src/checkout/pay.ts.
+The new payment service needs two calls: reserve, then take.
+The tests go to staging.
+The tests use the staging database, through src/db/pool.ts.
+src/db/health.ts checks the connection before each test.
+
+[lcm:summary #19 depth 1 span d8fb3b5f..19c79ca7]
+A rule for refunds.
+Refunds are made in src/refunds/refund.ts.
+Decision: no order is refunded twice. Support is asked first.
+A test is off by one.
+The checkout test was wrong by one cent.
+Fixed: src/money/round.ts cut off half a cent.
+
+[lcm:summary #17 depth 0 span b09b50f3..b09b50f3]
+It rounds now.
+```
+
+{/* end */}
+
+The first lines tell the model that it can look things up. Each summary has a number, and the first and the last message that it stands for. `depth 1` means that it was made of smaller summaries.
+
+The conversation on your screen stays whole, and your session file isn't changed. `/lcm status` shows that it happened:
+
+{/* example: output/pi/status.txt */}
+
+```txt
+LCM: 40 messages, 19 summaries, 592 KB
+projection: pinned at cut 24 (applied at 79%)
+context: 28% of 128.0k
+thresholds: swap 70% / recut 85%
+window: 128.0k (Pi's belief, uncorrected)
+```
+
+{/* end */}
+
+`pinned at cut 24` means that 24 messages are replaced. This part stays the same from one request to the next, until the context reaches 85%.
+
+### And Pi's own compaction?
+
+It still works, with `/compact` and by itself when the context is nearly full. Pi then takes the summaries of Lossless instead of writing its own. If Lossless has none and can't write any, Pi does it the way it always did.
+
+## Go back with /tree
+
+When you go back to an earlier point with `/tree`, the messages that you leave are kept, but the search leaves them out. If you want something from there, say so: "Search the branch that I left, too."
+
+## What you can change
+
+You can leave all of this alone. If you don't want to, type `/lcm settings`. A panel opens, and every change is saved to `~/.pi/agent/lcm.json` at once.
+
+- [When the old part is replaced](/settings/when-to-replace): earlier, later, or different for each model.
+- [Which model writes the summaries](/settings/summary-model): a cheaper one, and a second one for when it fails.
+- [Only search, replace nothing](/settings/search-only): Pi goes on as before, and you get the search.
+
+## Take it out again
+
+```sh
+pi remove npm:pi-lossless
+```
+
+Your sessions stay as they are, and Pi writes its own summaries again. The files of Lossless stay, too, in case you come back. To remove them, delete the folder `~/.pi/agent/lcm`.

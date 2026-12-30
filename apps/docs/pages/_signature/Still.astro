@@ -1,0 +1,163 @@
+---
+/**
+ * The object of the home page with one scene on it: a desk of steel, with the whole session
+ * on a strip of paper on the left, and on the right what the model gets of it.
+ * `Stage.astro` brings it to life. On its own it is a picture.
+ */
+import { answerPath, bodyPath } from "../../components/brand/drawings.ts";
+import { recording, scenes } from "../_home/scenes.ts";
+import type { Line, Scene } from "../_home/scenes.ts";
+import {
+  allOf,
+  bandsOf,
+  GAP_WIDTH,
+  placesOf,
+  ROOM,
+  threadOf,
+} from "./placeholder/layout.ts";
+import type { Place } from "./placeholder/layout.ts";
+
+interface Props {
+  scene: Scene;
+  /** Where a replay starts, before its script is there. */
+  start?: Scene;
+  /** A picture next to a text that says the same. */
+  decorative?: boolean;
+}
+
+const { scene, start = scene, decorative = false } = Astro.props;
+
+const places = placesOf(scene);
+const before = placesOf(start);
+const at = ([top, height, isShown]: Place, [top0, height0, isShown0]: Place) =>
+  `--y:${top}rem;--h:${height}rem;--o:${isShown};--y0:${top0}rem;--h0:${height0}rem;--o0:${isShown0}`;
+const full = (tokens: number) => Math.round((tokens / recording.window) * 100);
+const roles: Record<Line["role"], string> = {
+  agent: "Agent",
+  note: "File",
+  read: "Read",
+  summary: "Summary",
+  user: "You",
+};
+const { found } = scene;
+---
+
+<div
+  aria-hidden={decorative ? "true" : undefined}
+  class="desk"
+  data-desk
+  data-scene={scene.id}
+  inert={decorative}
+>
+  {
+    Array.from({ length: 10 }, (_, index) => (
+      <i class="edge" style={`--slice: ${10 - index}`} />
+    ))
+  }
+  <div class="face">
+    <i class="screw"></i><i class="screw"></i><i class="screw"></i><i
+      class="screw"></i>
+    <p aria-hidden="true" class="name">
+      <svg viewBox="4 4 40 40">
+        <path d={bodyPath("lossless")}></path>
+        <path d={answerPath("lossless")}></path>
+      </svg>
+      Lossless
+    </p>
+    <p class="label is-left" data-side>{scene.sides[0]}</p>
+    <p class="label is-right" data-side>{scene.sides[1]}</p>
+
+    <div class="paper">
+      <ol>
+        {
+          allOf("left").map(({ key, role, text }) => (
+            <li
+              data-key={key}
+              data-lit={found?.line === key ? "" : undefined}
+              data-role={role}
+              style={at(places.left[key]!, before.left[key]!)}
+            >
+              <b>{roles[role]}</b>
+              <span>{text}</span>
+            </li>
+          ))
+        }
+      </ol>
+    </div>
+
+    <svg
+      aria-hidden="true"
+      class="bands"
+      preserveAspectRatio="none"
+      viewBox={`0 0 ${GAP_WIDTH} ${ROOM}`}
+    >
+      {
+        scenes.map((each) => (
+          <g data-bands={each.id}>
+            {bandsOf(each).map(({ is, key, path }) => (
+              <path d={path} data-band={key} data-is={is} />
+            ))}
+          </g>
+        ))
+      }
+      <path
+        class="thread"
+        d={found ? threadOf(scene, found.line, found.summary) : ""}
+        data-thread
+        pathLength="1"
+        vector-effect="non-scaling-stroke"></path>
+    </svg>
+
+    <div class="screen">
+      <ol>
+        {
+          allOf("right").map(({ covers, id, isPart, key, role, text }) => (
+            <li
+              data-part={isPart ? "" : undefined}
+              data-key={key}
+              data-lit={found?.summary === key ? "" : undefined}
+              data-role={role}
+              style={at(places.right[key]!, before.right[key]!)}
+            >
+              {role === "summary" ? (
+                <button
+                  data-covers={covers!.join(" ")}
+                  tabindex={places.right[key]![2] ? undefined : -1}
+                  type="button"
+                >
+                  <b>#{id}</b>
+                  <span>{text}</span>
+                </button>
+              ) : (
+                <>
+                  <b>{roles[role]}</b>
+                  <span>{text}</span>
+                </>
+              )}
+            </li>
+          ))
+        }
+      </ol>
+      <div class="asked" data-asked>
+        <p class="question"><b>You</b> <span data-question>{found?.question}</span></p>
+        <p class="search">
+          <code data-search>{found?.search}</code>
+        </p>
+        <blockquote data-words>{found?.text}</blockquote>
+      </div>
+    </div>
+
+    <div
+      aria-hidden="true"
+      class="meter"
+      data-meter
+      style={`--full:${full(scene.tokens)};--full0:${full(start.tokens)}`}
+    >
+      <i></i>
+    </div>
+  </div>
+</div>
+
+<style is:global>
+  @import "./placeholder/desk.css";
+</style>

@@ -4,7 +4,7 @@ store: ses_teashop.sqlite, generation 2, 35 messages, 17 summaries, 808 KB
 history:
 2 top-level summaries cover messages ses_teashop:prompt:msg_327fbcafc916 .. ses_teashop:text:msg_cd3d4eb485fd:0:
 #17 condensed depth 1, 54 tokens, source 35235, ses_teashop:tool:msg_cb4aec889ac8:call-7 .. ses_teashop:text:msg_3310c60fd7f1:0
-#12 condensed depth 1, 79 tokens, source 35233, ses_teashop:prompt:msg_327fbcafc916 .. ses_teashop:prompt:msg_b09b50f3c46c
+#12 condensed depth 1, 77 tokens, source 35231, ses_teashop:prompt:msg_327fbcafc916 .. ses_teashop:prompt:msg_b09b50f3c46c
 summaries: 10 shown of 17
 Summary #1 (leaf, depth 0, 8 tokens)
 Quality: clean

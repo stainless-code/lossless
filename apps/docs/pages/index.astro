@@ -1,0 +1,644 @@
+---
+import { Code } from "astro:components";
+import data from "blume:data";
+import { contentHref } from "blume/components/content/base-href.ts";
+import { withBase } from "blume/components/islands/base-path.ts";
+
+import loop from "../../examples/engine/small-loop.ts?raw";
+import loopOutput from "../../examples/output/engine/small-loop.txt?raw";
+import { product } from "../product.ts";
+import PageLayout from "../components/blume/PageLayout.astro";
+import { asks, choices, facts, twice } from "./_home/content.ts";
+import Install from "./_home/Install.astro";
+import { recording } from "./_home/scenes.ts";
+import { share } from "./_signature/index.ts";
+import Stage from "./_signature/Stage.astro";
+
+const { config } = data;
+// The server sends /lossless to /lossless/. Every other address has no slash at the end.
+const homeUrl = `${config.site}${import.meta.env.BASE_URL.replace(/\/?$/, "/")}`;
+const headline = ["Can my agent still read", "what it forgot?"];
+/** For search results: what kind of tool it is. A shared link asks the question. */
+const title = "Lossless: your agent can still read what it forgot";
+const docs = contentHref("/start/introduction");
+const to = (href: string) => (href.startsWith("/") ? contentHref(href) : href);
+
+/** The part of a tested file that is shown. */
+const shown = (source: string) =>
+  /\/\/ #region code\n([\s\S]*?)\n\/\/ #endregion/u.exec(source)![1]!;
+const [became = ""] = shown(loopOutput).split("\n");
+const codeThemes = {
+  light: "github-light-high-contrast",
+  dark: "github-dark-default",
+} as const;
+---
+
+<PageLayout
+  analytics={config.analytics}
+  appleIcon={config.appleIcon}
+  banner={config.banner}
+  canonical={homeUrl}
+  favicon={config.favicon}
+  fontCssVars={data.fontCssVars}
+  logo={config.logo}
+  navigation={data.navigation}
+  ogImage={share.home.src}
+  ogImageAlt={share.home.alt}
+  ogImageSize={{ width: share.home.width, height: share.home.height }}
+  ogTitle={`Lossless: ${headline.join(" ").replace(/^C/, "c")}`}
+  page={{ description: config.description, route: "/", title }}
+  searchEnabled={config.search.enabled}
+  site={{ description: config.description, title: config.title }}
+  siteUrl={config.site}
+  themeMode={config.theme.mode}
+  x={config.x}
+>
+  <Stage>
+    <h1 class="headline">{headline[0]} <span>{headline[1]}</span></h1>
+    <p class="lead">
+      When a session gets too long, Lossless turns the old part into short
+      summaries. Your agent can still look up every word.
+    </p>
+    <div class="go">
+      <Install name="first" />
+      <a class="sc-key" href={docs}>Read the docs</a>
+    </div>
+  </Stage>
+  <span aria-hidden="true" class="wordmark">{product.name}</span>
+
+  <div class="sheet">
+    <section>
+      <h2>The same moment, twice</h2>
+      <p class="intro">
+        The session goes on until both had to make room. This is what the model gets
+        in place of the old part, and what happens when you ask for the port.
+      </p>
+      <div class="two">
+        {
+          twice(recording).map(({ back, isFound, old, question, text, title: way }) => (
+            <div class="sc-plate">
+              <h3>{way}</h3>
+              <pre class="output" tabindex="0">{old}</pre>
+              <p class="question">{question}</p>
+              <p class:list={["back", isFound && "is-found"]}>{back}</p>
+              <p>{text}</p>
+            </div>
+          ))
+        }
+      </div>
+      <p class="under">
+        Pi {recording.versions.pi} and Lossless {recording.versions.lossless}, run
+        for this page. The session and its summaries are made up, and leave out the
+        port on both sides.
+      </p>
+    </section>
+
+    <section>
+      <h2>Four choices, all made for you</h2>
+      <ul class="plates">
+        {
+          choices.map(({ title: choice, text, start, href, link }) => (
+            <li class="sc-plate">
+              <h3>{choice}</h3>
+              <p>{text}</p>
+              <p class="start"><span>To begin with</span> {start}</p>
+              <a href={contentHref(href)}>{link}</a>
+            </li>
+          ))
+        }
+      </ul>
+    </section>
+
+    <section>
+      <h2>What else you can ask</h2>
+      <ul class="asks sc-plate">
+        {
+          asks.map(({ question, code, text, href }) => (
+            <li>
+              <h3>{question}</h3>
+              <p>
+                <a href={contentHref(href)}>
+                  <code>{code}</code>
+                </a>{" "}
+                {text}
+              </p>
+            </li>
+          ))
+        }
+      </ul>
+      <p class="under">
+        These are the names in Pi. OpenCode has the same with its own, and each page
+        has both.
+      </p>
+    </section>
+
+    <section>
+      <h2>What it costs, and what it leaves out</h2>
+      <dl class="sc-plate">
+        {
+          facts(recording).map(({ title: fact, text, href, link }) => (
+            <div>
+              <dt>{fact}</dt>
+              <dd>
+                {text} <a href={to(href)}>{link}</a>
+              </dd>
+            </div>
+          ))
+        }
+      </dl>
+    </section>
+
+    <section>
+      <h2>Building your own agent?</h2>
+      <div class="engine sc-plate">
+        <div>
+          <h3>The engine alone</h3>
+          <p>
+            <code>lossless-core</code> knows no agent. You give it your messages and a
+            function that calls your model. It keeps them, writes the summaries, and
+            says what to send.
+          </p>
+          <p>
+            In this example, {became}, and the search still finds the port.
+          </p>
+          <a href={contentHref("/engine/first-loop")}>Your first loop</a>
+        </div>
+        <Code code={shown(loop)} defaultColor={false} lang="ts" themes={codeThemes} />
+      </div>
+    </section>
+  </div>
+
+  <section class="end">
+    <div>
+      <div>
+        <h2>{headline[0]} <span>{headline[1]}</span></h2>
+        <div class="go">
+          <Install name="last" />
+          <a class="sc-key" href={docs}>Read the docs</a>
+        </div>
+      </div>
+      <a class="steel" href={contentHref("/brand")}>
+        <img
+          alt="The Lossless logo in black steel. Go to the brand page"
+          height="400"
+          loading="lazy"
+          src={withBase("/brand/steel/black.webp")}
+          width="400"
+        />
+      </a>
+    </div>
+  </section>
+  <p class="sr-only" data-copy-status role="status"></p>
+</PageLayout>
+
+<style>
+  .headline {
+    margin: 0;
+    font-size: clamp(min(2.875rem, 13.5vw), min(5vw, 8.8svh), 5.75rem);
+    font-weight: 800;
+    letter-spacing: -0.045em;
+    line-height: 0.9;
+    text-wrap: balance;
+  }
+
+  .headline span,
+  .end h2 span {
+    display: block;
+    color: var(--sc-ghost);
+  }
+
+  .lead {
+    max-width: 33rem;
+    margin: 1.125rem 0 1.25rem;
+    color: var(--sc-label-strong);
+    font-size: 1.125rem;
+    line-height: 1.42;
+    text-wrap: pretty;
+  }
+
+  @media (max-width: 68rem) {
+    .headline {
+      font-size: clamp(1.75rem, 9.3vw, 4.5rem);
+      line-height: 0.95;
+    }
+
+    .lead {
+      margin: 0;
+      font-size: 1.0625rem;
+    }
+  }
+
+  .go {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.75rem;
+  }
+
+  .go a {
+    display: inline-flex;
+    align-items: center;
+    padding: 0.8125rem 1.125rem;
+    font-weight: 650;
+  }
+
+  h2 {
+    display: flex;
+    align-items: center;
+    gap: 1.125rem;
+    margin: 0 0 1.875rem;
+    font-size: clamp(1.875rem, 3.6vw, 2.625rem);
+    font-weight: 800;
+    letter-spacing: -0.04em;
+    line-height: 1.1;
+  }
+
+  .sheet h2::after {
+    content: "";
+    flex: 1;
+    height: 1px;
+    background: var(--sc-rule);
+  }
+
+
+  .wordmark {
+    display: block;
+    height: 1.02em;
+    margin-top: 0.1em;
+    overflow: hidden;
+    color: var(--sc-wordmark);
+    font-size: 23.2vw;
+    font-weight: 900;
+    letter-spacing: -0.065em;
+    line-height: 0.74;
+    text-align: center;
+    white-space: nowrap;
+    user-select: none;
+  }
+
+  .sheet {
+    width: min(100% - 2 * var(--gutter), 72.5rem);
+    margin-inline: auto;
+    padding-block: 3.5rem 6.25rem;
+  }
+
+  .sheet section {
+    padding-top: 5.75rem;
+  }
+
+  .sheet :is(ul, ol) {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .sheet p {
+    margin: 0;
+    color: var(--sc-label-strong);
+    line-height: 1.5;
+    text-wrap: pretty;
+  }
+
+  h3 {
+    margin: 0;
+    font-size: 1.5rem;
+    font-weight: 700;
+    letter-spacing: -0.035em;
+    line-height: 1.2;
+  }
+
+  .plates,
+  .two {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 1rem;
+  }
+
+  .sc-plate {
+    padding: 1.5rem 1.625rem;
+  }
+
+  .plates li {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+  }
+
+
+  .two {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .two > div {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    padding: 1.5rem 1.625rem;
+  }
+
+  .engine :global(pre) {
+    flex: 1;
+    min-width: 0;
+    margin: 0;
+    padding: 1rem 1.125rem;
+    overflow-x: auto;
+    border-radius: 0.75rem;
+    background: var(--sc-paper) !important;
+    box-shadow: inset 0 0 0 1px var(--sc-rule);
+    font: 500 0.8125rem / 1.6 var(--blume-font-mono);
+  }
+
+  .engine :global(pre code) {
+    font: inherit;
+  }
+
+  .engine :global(pre span) {
+    color: var(--shiki-light);
+  }
+
+  :global(:root[data-theme="dark"]) .engine :global(pre span) {
+    color: var(--shiki-dark);
+  }
+
+  .plates a {
+    padding-top: 0.25rem;
+    color: var(--sc-ink);
+    font-weight: 600;
+  }
+
+  .asks li {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr);
+    align-items: baseline;
+    gap: 0.375rem 2.5rem;
+    padding-block: 1.25rem;
+  }
+
+  .asks li + li {
+    border-top: 1px solid var(--sc-rule);
+  }
+
+  .asks h3 {
+    font-size: 1.375rem;
+    letter-spacing: -0.03em;
+  }
+
+  .asks code {
+    color: var(--sc-ink);
+    font: 700 0.9em var(--blume-font-mono);
+  }
+
+  .intro {
+    max-width: 44rem;
+    margin: -0.75rem 0 1.5rem !important;
+    font-size: 1.125rem;
+  }
+
+  .under {
+    margin-top: 0.875rem !important;
+    font-size: 0.875rem;
+  }
+
+  /* As it was sent, so on a dark screen in both themes. */
+  .output {
+    height: 21.5rem;
+    margin: 1rem -0.625rem 0;
+    padding: 1rem 1.125rem;
+    overflow: auto;
+    border-radius: 0.75rem 0.75rem 0 0;
+    border-bottom: 1px solid rgb(255 255 255 / 0.14);
+    background: var(--sc-screen);
+    color: #c9c9c4;
+    font: 500 0.78125rem / 1.55 var(--blume-font-mono);
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
+  }
+
+  .output:focus-visible {
+    outline: 2px solid var(--blume-accent);
+    outline-offset: 2px;
+  }
+
+  .two .question {
+    margin: 0 -0.625rem;
+    padding: 0.75rem 1.125rem 0.375rem;
+    background: var(--sc-screen);
+    color: #ededea;
+    font-weight: 650;
+  }
+
+  .two .back {
+    display: flex;
+    align-items: start;
+    min-height: 4.5rem;
+    margin: 0 -0.625rem 1.125rem;
+    padding: 0 1.125rem 0.875rem;
+    border-radius: 0 0 0.75rem 0.75rem;
+    background: var(--sc-screen);
+    color: #a3a39e;
+  }
+
+  .two .is-found {
+    color: var(--sc-on-screen);
+    font: 600 0.875rem / 1.55 var(--blume-font-mono);
+  }
+
+  .plates .start {
+    margin-top: auto;
+    padding-top: 0.75rem;
+    color: var(--sc-ink);
+    font-weight: 650;
+  }
+
+  .start span {
+    display: block;
+    color: var(--sc-label);
+    font-size: 0.8125rem;
+    font-weight: 500;
+  }
+
+  .engine {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr);
+    gap: 2rem;
+  }
+
+  .engine > div {
+    display: flex;
+    flex-direction: column;
+    align-items: start;
+    gap: 0.75rem;
+  }
+
+  .engine p code {
+    color: var(--sc-ink);
+    font: 600 0.9em var(--blume-font-mono);
+  }
+
+  .engine a {
+    margin-top: auto;
+    color: var(--sc-ink);
+    font-weight: 600;
+  }
+
+  .sheet :is(.asks, dl) {
+    padding: 0.375rem 1.625rem;
+  }
+
+
+  .sheet a {
+    text-decoration: underline;
+    text-decoration-color: var(--sc-ghost);
+    text-decoration-thickness: 1px;
+    text-underline-offset: 0.25em;
+  }
+
+  .sheet a:hover {
+    text-decoration-color: currentColor;
+  }
+
+  dl {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 0 3rem;
+    margin: 0;
+  }
+
+  dl div {
+    padding-block: 1.375rem;
+  }
+
+  /* One line across for each row of two, and none above the first. */
+  dl div:nth-child(n + 3) {
+    border-top: 1px solid var(--sc-rule);
+  }
+
+  @media (min-width: 47.01rem) {
+    dl div:nth-child(2n + 1) {
+      margin-inline-end: -3rem;
+      padding-inline-end: 3rem;
+    }
+  }
+
+
+
+  dt {
+    font-size: 1.25rem;
+    font-weight: 700;
+    letter-spacing: -0.03em;
+  }
+
+  dd {
+    margin: 0.25rem 0 0;
+    color: var(--sc-label-strong);
+    line-height: 1.5;
+    text-wrap: pretty;
+  }
+
+  dd a {
+    color: var(--sc-ink);
+  }
+
+  .end {
+    border-top: 1px solid var(--sc-rule);
+    background: #111111;
+    color: #ededea;
+  }
+
+  .end > div {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 20.625rem;
+    align-items: center;
+    gap: 2.5rem;
+    width: min(100% - 2 * var(--gutter), 72.5rem);
+    margin-inline: auto;
+    padding-block: 4.5rem;
+  }
+
+  .end h2 {
+    display: block;
+    margin-bottom: 1.625rem;
+    font-size: clamp(2.125rem, 5vw, 4rem);
+    text-wrap: balance;
+  }
+
+  .end h2 span {
+    text-wrap: balance;
+    color: #858580;
+  }
+
+  .end img {
+    width: 100%;
+    height: auto;
+    filter: drop-shadow(0 22px 26px #000000);
+  }
+
+
+  @media (max-width: 72rem) {
+    .plates {
+      grid-template-columns: 1fr 1fr;
+    }
+  }
+
+  @media (max-width: 60rem) {
+    .end > div {
+      grid-template-columns: minmax(0, 1fr) 12.5rem;
+    }
+  }
+
+  @media (max-width: 47rem) {
+    .two,
+    .plates,
+    .engine,
+    dl,
+    .asks li {
+      grid-template-columns: 1fr;
+    }
+
+    dl div + div {
+      border-top: 1px solid var(--sc-rule);
+    }
+
+    .sheet :is(.asks, dl) {
+      padding-inline: 1.125rem;
+    }
+
+    .sheet {
+      padding-block: 2.5rem 4rem;
+    }
+
+    .sheet section {
+      padding-top: 4.375rem;
+    }
+
+    .end > div {
+      grid-template-columns: 1fr;
+      padding-block: 3rem;
+    }
+
+    .steel {
+      order: -1;
+      width: 11rem;
+      margin-inline-start: -0.625rem;
+    }
+  }
+</style>
+
+<script>
+  document.addEventListener("astro:page-load", () => {
+    const status = document.querySelector("[data-copy-status]");
+    for (const button of document.querySelectorAll<HTMLElement>("[data-copy]")) {
+      const state = button.querySelector("[data-copy-state]")!;
+      const say = (text: string): void => {
+        state.textContent = text;
+        if (status) status.textContent = text;
+        setTimeout(() => (state.textContent = "Copy"), 1500);
+      };
+      button.addEventListener("click", () => {
+        navigator.clipboard.writeText(button.dataset.copy!).then(
+          () => say("Copied"),
+          () => say("Couldn’t copy"),
+        );
+      });
+    }
+  });
+</script>

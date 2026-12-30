@@ -7,7 +7,7 @@ import { createServer } from "node:http";
 import type { ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 
-import { largeFile, later, nextDay, question, turns } from "./conversation.ts";
+import { largeFile, later, nextDay, question, questions, turns } from "./conversation.ts";
 
 export interface Message {
   role: "system" | "user" | "assistant" | "tool";
@@ -67,10 +67,11 @@ function nextOf(messages: Message[]): Reply {
     const path = turn.reads[results.length]?.path;
     return path ? { tool: "read", input: { path } } : { text: turn.answer };
   }
-  if (asked.includes(question.user)) {
+  const lookedUp = questions.find(({ user }) => asked.includes(user));
+  if (lookedUp) {
     return results.length === 0
-      ? { tool: "lcm_grep", input: { query: question.search } }
-      : { text: question.answer };
+      ? { tool: "lcm_grep", input: { query: lookedUp.search } }
+      : { text: lookedUp.answer };
   }
   if (asked.includes(nextDay.user)) {
     if (results.length === 0) {

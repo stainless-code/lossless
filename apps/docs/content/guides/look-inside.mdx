@@ -1,10 +1,332 @@
 ---
 title: See what it does
 seo:
-  title: "What does the model see? Status, report and dump"
-description: See what the model gets at this moment, how full the context is, what the summaries say and what they cost. In both agents.
+  title: What does the model see? Status, report and dump
+description: See what the model gets at this moment, how full the context is, what the summaries say and what they cost. In Pi and in OpenCode.
+search:
+  boost: 2
+  keywords: ["/lcm status", "/lcm doctor", "/lcm report", "/lcm dump", "lossless-status", "lossless-report", "lossless-dump", "lossless-diagnose", "context usage", "token usage", "debug"]
+related:
+  - /agents/pi
+  - /agents/opencode
+  - /guides/repair-summaries
+  - /start/cost
 ---
 
-{/* stub */}
+Lossless works in the background, and you don't have to look. If you want to, four commands show you everything: how full the context is, what the model gets, what it cost, and whether something is wrong.
 
-This page isn't written yet.
+They only read. No summary is written or changed by them.
+
+The outputs on this page come from one session, played in both programs: somebody moves the checkout of a tea shop to another payment service. A stand-in on the same computer took the place of a paid model.
+
+<Frameworks />
+
+<View title="Pi">
+
+In Pi with `pi-lossless` 0.1.7, they are parts of one command, `/lcm`. The answer appears in Pi and doesn't go to the model.
+
+</View>
+
+<View title="OpenCode">
+
+In OpenCode v2 with `opencode-lossless` 0.1.5, their names start with `/lossless-`. OpenCode gives a plugin no way to show you a text, so the answer goes to the model as a message. **Each command costs a request.**
+
+</View>
+
+## How full is the context?
+
+<View title="Pi">
+
+Type `/lcm status`:
+
+{/* example: output/pi/status.txt */}
+
+```txt
+LCM: 40 messages, 19 summaries, 592 KB
+projection: pinned at cut 24 (applied at 79%)
+context: 28% of 128.0k
+thresholds: swap 70% / recut 85%
+window: 128.0k (Pi's belief, uncorrected)
+```
+
+{/* end */}
+
+- **`LCM`**: 40 messages are kept, and 19 summaries have been written for them, in a file of 592 KB.
+- **`projection`**: the first 24 messages are replaced. That happened when the context was 79% full. While it says `none`, nothing has been replaced yet.
+- **`context`**: it is 28% full now.
+- **`thresholds`**: the old part is replaced at 70%, and cut again at 85%. `(clamped)` behind it means that your numbers didn't fit the context, so Lossless moved them.
+- **`window`**: how much fits into the context.
+
+</View>
+
+<View title="OpenCode">
+
+Type `/lossless-status`:
+
+{/* example: output/opencode/status.txt */}
+
+```txt
+LCM sidecar status:
+ses_teashop: 31 messages, 17 summaries (~/.local/share/opencode/lossless/ses_teashop.sqlite)
+```
+
+{/* end */}
+
+One line for each session that is open: how many messages are kept, how many summaries there are, and the file. How full the context is stands in the last line of `/lossless-report`, [further down](#what-did-it-cost).
+
+</View>
+
+## What does the model get?
+
+Of the old part, it gets the summaries at the top. The dump shows them, and what they were made of.
+
+<View title="Pi">
+
+Type `/lcm dump`:
+
+{/* example: output/pi/dump.txt */}
+
+```txt
+LCM sidecar dump: 327fbcafc916e187.db
+store: 327fbcafc916e187.db, generation 2, 40 messages, 19 summaries, 592 KB
+history:
+3 top-level summaries cover messages cb4aec88 .. 3310c60f:
+#17 leaf depth 0, 4 tokens, source 10, b09b50f3 .. b09b50f3
+#19 condensed depth 1, 59 tokens, source 31689, d8fb3b5f .. 19c79ca7
+#18 condensed depth 1, 72 tokens, source 31682, cb4aec88 .. 444ea325
+summaries: 10 shown of 19
+Summary #1 (leaf, depth 0, 8 tokens)
+Quality: clean
+Span: cb4aec88 .. 86b7cece
+Costs: source 23 tokens across 2 messages; subtree 8 tokens
+Parents: #18
+
+Goal: the new payment service.
+Summary #2 (leaf, depth 0, 467 tokens)
+Quality: clipped
+Span: 50d52105 .. 50d52105
+Costs: source 7900 tokens across 1 messages; subtree 467 tokens
+Parents: #18
+
+An order is paid in one call, in src/checkout/pay.ts.
+…
+```
+
+{/* end */}
+
+</View>
+
+<View title="OpenCode">
+
+Type `/lossless-dump`:
+
+{/* example: output/opencode/dump.txt */}
+
+```txt
+LCM sidecar dump: ses_teashop
+store: ses_teashop.sqlite, generation 2, 35 messages, 17 summaries, 808 KB
+history:
+2 top-level summaries cover messages ses_teashop:prompt:msg_327fbcafc916 .. ses_teashop:text:msg_cd3d4eb485fd:0:
+#17 condensed depth 1, 54 tokens, source 35235, ses_teashop:tool:msg_cb4aec889ac8:call-7 .. ses_teashop:text:msg_3310c60fd7f1:0
+#12 condensed depth 1, 77 tokens, source 35231, ses_teashop:prompt:msg_327fbcafc916 .. ses_teashop:prompt:msg_b09b50f3c46c
+summaries: 10 shown of 17
+Summary #1 (leaf, depth 0, 8 tokens)
+Quality: clean
+Span: ses_teashop:prompt:msg_327fbcafc916 .. ses_teashop:prompt:msg_327fbcafc916
+Costs: source 12 tokens across 1 messages; subtree 8 tokens
+Parents: #12
+
+Goal: the new payment service.
+Summary #2 (leaf, depth 0, 418 tokens)
+Quality: clipped
+Span: ses_teashop:tool:msg_d8fb3b5f55a1:call-1 .. ses_teashop:tool:msg_d8fb3b5f55a1:call-1
+Costs: source 8793 tokens across 1 messages; subtree 418 tokens
+Parents: #12
+
+…
+```
+
+{/* end */}
+
+</View>
+
+### How to read the dump
+
+- **`top-level summaries`**: these reach the model, with the newest first in this list. The others are inside of them.
+- **`condensed depth 1`**: made of smaller summaries. `leaf depth 0` was made of messages.
+- **`tokens`** and **`source`**: the size of the summary, and of the messages that it stands for.
+- **`Quality`**: `clean` means that the summary model read all of the source. With `clipped`, a message was too long, and it read only a part. `mechanical` was cut by a rule because the model failed, and [can be written again](/guides/repair-summaries).
+- **`Parents`**: the summary that this one went into.
+
+After that come the texts of ten summaries, the beginning of three messages, and the last entries of the log. Keys and passwords of the kinds that Lossless knows are masked.
+
+### Look for something in it
+
+<View title="Pi">
+
+To look for something, write the words behind the command: `/lcm dump staging port`. With `--save dump.txt`, it goes into a file that only you can read.
+
+</View>
+
+<View title="OpenCode">
+
+To look for something, write the words behind the command: `/lossless-dump staging port`. With `--save dump.txt`, it goes into a file that only you can read, and the model gets one line.
+
+</View>
+
+## What did it cost?
+
+Here are the numbers of one session. What they mean for your bill is on the page [What it costs](/start/cost).
+
+<View title="Pi">
+
+Type `/lcm report`. The answer is long. These are the parts about replacing, summaries and searching:
+
+{/* example: output/pi/report.txt */}
+
+```txt
+# LCM metrics report
+
+106 rows across 1 file, 2026-12-30 14:05 to 2026-12-30 14:05 UTC. One generation is about a day, so the window this file holds is the window a reader can trust.
+
+## Swap cadence (1 applications, 1 distinct boundary)
+
+| session | applications | boundaries | median min between boundaries |
+| ------- | ------------ | ---------- | ----------------------------- |
+| 327fbcafc916e187.db | 1 | 1 | n/a |
+
+## Summarizer spend (19 provider calls, $0.0000)
+
+| model | stage | calls | fresh input | cacheRead | output | cost |
+| ----- | ----- | ----- | ----------- | --------- | ------ | ---- |
+| stand-in/model | async | 19 | 32.5k | 0 | 4.0k | $0.0000 |
+| total | | 19 | 32.5k | 0 | 4.0k | $0.0000 |
+
+No session-turn cost is recorded in this file to compare against.
+
+## Recall tool use (1 calls across 1 session)
+
+| tool | calls | hit | miss | error |
+| ---- | ----- | --- | ---- | ----- |
+| lcm_grep | 1 | 1 | 0 | 0 |
+
+1 of 1 session that used a recall tool had already applied a swap, so a projection pointer existed before the call. Every session that applied a swap called one.
+
+…
+```
+
+{/* end */}
+
+- **`Swap cadence`**: how often the old part was replaced. Here, once.
+- **`Summarizer spend`**: what the summaries cost you. 19 requests read 32,500 tokens and wrote 4,000. The stand-in is free, so the prices are zero. With your model, its price is there.
+- **`Recall tool use`**: how often the agent looked something up, and whether it found it.
+
+</View>
+
+<View title="OpenCode">
+
+Type `/lossless-report`:
+
+{/* example: output/opencode/report.txt */}
+
+```txt
+LCM metrics: 72 row(s) for this session (72 in the log).
+projections: 22 (quiet 15, reapply 5, kick 2); kick: summary-missing 2
+checkpoints: 1 written, 0 skipped, 0 failed; last #1,#2,#3,#4 (4176 chars)
+passes: 3 (stored 3, nothing 0, failed 0); 15 leaf, 2 condensed
+summary nodes: 17 stored (15 leaf, 2 condensed), 0 replaced, 0 skipped-existing; level-3 fallback 0 of 17 stored-node writes (0.0%)
+summary latency: p50 40 ms, p95 40 ms over 17 timed node(s)
+summarizer: 17 call(s), 17 estimated; 0 error(s), 0 capped
+abandoned: 0 pass(es), 0 row(s) dropped
+recall: lcm_grep 1 (hit 1)
+reader: 0 (0 answered, 0 failed, 0 timeout); avg 40 ms
+last decision: reapply at 0.232 occupancy (29686 tokens)
+```
+
+{/* end */}
+
+- **`projections`**: what happened before each request. `quiet` left it alone, `swap` replaced the old part, `reapply` used the same summaries again, and `kick` started to write new ones.
+- **`checkpoints`**: how often OpenCode made room by itself and took the summaries of Lossless for it.
+- **`summary nodes`**: 17 summaries were written. `level-3 fallback` counts those that were cut by a rule, because the model failed.
+- **`summarizer`**: the requests to the model that wrote them.
+- **`recall`** and **`reader`**: how often the agent looked something up.
+- **`last decision`**: how full the context was at the last request, here 23.2%.
+
+</View>
+
+## Is something wrong?
+
+<View title="Pi">
+
+Type `/lcm doctor`:
+
+{/* example: output/pi/doctor.txt */}
+
+```txt
+LCM doctor: ~/.pi/agent/lcm/327fbcafc916e187.db
+messages: 40, summaries: 19, size: 592 KB
+integrity: 10 checks, 1 finding(s)
+  coverage (info): 16 x 16 of 40 message(s) have no leaf yet
+  depth 0 (leaf): 17 summaries, 3.8k tokens total, 223 avg
+  depth 1 (condensed): 2 summaries, 131 tokens total, 66 avg
+pinned projection: yes (cut 24, applied at 79%)
+model: stand-in/model, window: 128.0k
+summarizer: stand-in/model · config: auto
+active zone: none (global thresholds)
+assembly: enabled, swap: 70%, recut: 85%, keepRecent: 20000
+effective for this model: swap 70% · recut 85%
+config: ~/.pi/agent/lcm.json
+store footprint: 1 session DBs, 0.0 MB total, 0 backup file(s) (never auto-deleted)
+  327fbcafc916e187.db: 4 KB, modified just now (this session)
+```
+
+{/* end */}
+
+</View>
+
+<View title="OpenCode">
+
+Type `/lossless-diagnose`. The first part has the checks, and below it is the log:
+
+{/* example: output/opencode/diagnose.txt */}
+
+```txt
+sidecar: ~/.local/share/opencode/lossless (default:home)
+LCM diagnose bundle: opencode-lossless 0.1.5, opencode v2, node …, …, mode plugin
+session: store ses_teashop.sqlite, file (opencode v2 session), format opencode v2
+store:
+  messages: 39, summaries: 17, size: 908 KB
+  integrity: 10 checks, 1 finding(s)
+    coverage (info): 22 x 22 of 39 message(s) have no leaf yet
+    depth 0 (leaf): 15 summaries, 3.4k tokens total, 227 avg
+    depth 1 (condensed): 2 summaries, 131 tokens total, 66 avg
+  pinned projection: none
+  model: stand-in/model, window: 128.0k
+  summarizer: auto
+  active zone: none (global thresholds)
+  assembly: enabled, swap: 70%, recut: 85%, keepRecent: 20000
+  effective for this model: swap 70% · recut 85%
+config (opencode.json plugin options):
+  {"assembly":true,"swapAtRatio":0.7,"recutAtRatio":0.85,"keepRecentTokens":20000,"summarizerTokensPerCall":60000,"summarizerTokensPerPass":250000,"summarizerTokensPerHeal":120000}
+metrics: 76 row(s) for this session, 25 shown, 51 not shown
+…
+```
+
+{/* end */}
+
+</View>
+
+### How to read the checks
+
+- **`integrity`**: ten checks of the file. A finding with `(info)` is no fault. Here it says that 16 messages in Pi, or 22 in OpenCode, have no summary yet, because they are still in the context.
+- **`summarizer`**: the model that writes the summaries, and what you have set.
+- **`keepRecent`**: how many tokens at the end always stay as they are.
+- **`effective for this model`**: the two lines that count, after your settings for this model.
+
+A finding with `(violation)` is a fault in the file. In Pi, `/lcm doctor --repair` mends what can be mended, without a model.
+
+## When you ask for help
+
+There is one block for a [bug report](https://github.com/stainless-code/lossless/issues): `/lcm diagnose` in Pi, and `/lossless-diagnose` in OpenCode.
+
+It has no messages, no summaries and no searches in it, and known kinds of keys are masked. The names of your models and settings stay. Read it before you post it.
