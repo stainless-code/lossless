@@ -21,7 +21,14 @@ export interface Band {
 export const ROOM = 24.75;
 export const GAP_WIDTH = 5;
 const TOP = 0.5;
-const HEIGHTS = { user: 1.08, agent: 1.08, read: 0.76, note: 7.5, summary: 2.9 } as const;
+const HEIGHTS = {
+  user: 1.08,
+  agent: 1.08,
+  read: 0.76,
+  log: 0.92,
+  note: 13.5,
+  summary: 2.9,
+} as const;
 
 const heightOf = ({ isPart, role, text }: Line): number => {
   if (role !== "summary") return HEIGHTS[role];

@@ -1,17 +1,12 @@
 // #region code
 LCM doctor: ~/.pi/agent/lcm/327fbcafc916e187.db
-messages: 40, summaries: 19, size: 592 KB
+…
 integrity: 11 checks, 1 finding(s)
   coverage (info): 16 x 16 of 40 message(s) have no leaf yet
-  depth 0 (leaf): 17 summaries, 3.8k tokens total, 223 avg
-  depth 1 (condensed): 2 summaries, 131 tokens total, 66 avg
-pinned projection: yes (cut 24, applied at 79%)
-model: stand-in/model, window: 128.0k
+…
 summarizer: stand-in/model · config: auto
-active zone: none (global thresholds)
+…
 assembly: enabled, swap: 70%, recut: 85%, keepRecent: 20000
 effective for this model: swap 70% · recut 85%
-config: ~/.pi/agent/lcm.json
-store footprint: 1 session DBs, 0.0 MB total, 0 backup file(s) (never auto-deleted)
-  327fbcafc916e187.db: 4 KB, modified just now (this session)
+…
 // #endregion

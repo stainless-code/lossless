@@ -10,7 +10,7 @@ export const recording: Recording = recorded as Recording;
 /** Something in one of the two lists: the whole session, or what the model gets of it. */
 export interface Line {
   key: string;
-  role: Row["role"] | "summary" | "note";
+  role: Row["role"] | "summary" | "note" | "log";
   text: string;
   /** The number of a summary. */
   id?: number;
@@ -93,6 +93,8 @@ const { parts } = summaryFor(big!);
 const logged: Line[] = [
   { key: "l1", role: "user", text: largeFile.question },
   { key: "l2", role: "read", text: largeFile.path },
+  ...largeFile.start.map((text, index): Line => ({ key: `l${index + 3}`, role: "log", text })),
+  { key: "end", role: "log", text: `… ${count(largeFile.lines)} lines` },
 ];
 
 export const scenes: readonly Scene[] = [
@@ -127,7 +129,7 @@ export const scenes: readonly Scene[] = [
     model: modelAt(moments.answered),
     tokens: moments.answered.tokens,
     value: first!.words,
-    says: "are the exact words, from the message itself.",
+    says: "word for word, from the message itself.",
     found: first,
   },
   {
@@ -150,7 +152,7 @@ export const scenes: readonly Scene[] = [
     model: [],
     tokens: 0,
     value: first!.words,
-    says: "are yesterday’s words, found from today’s session.",
+    says: "word for word, from yesterday’s session.",
     found: {
       ...first!,
       question: nextDay.question,
@@ -170,6 +172,6 @@ export const scenes: readonly Scene[] = [
     ],
     tokens: 0,
     value: count(largeFile.characters),
-    says: "characters are kept, and the summary reads a few lines.",
+    says: "characters are kept. The summary model reads only this.",
   },
 ];

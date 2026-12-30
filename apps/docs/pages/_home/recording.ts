@@ -49,7 +49,15 @@ export interface Recording {
   /** A day later, in another session of the same project. */
   nextDay: { question: string; pointer: string; found: string; answer: string };
   /** A file that is too long for a summary, and the description that stands in for it. */
-  largeFile: { question: string; path: string; characters: number; description: string };
+  largeFile: {
+    question: string;
+    path: string;
+    characters: number;
+    lines: number;
+    /** Its first lines. */
+    start: readonly string[];
+    description: string;
+  };
   /** The same moment twice: what the model has of the old part. */
   twice: { alone: string; lossless: string };
 }

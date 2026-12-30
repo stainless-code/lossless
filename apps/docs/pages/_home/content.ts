@@ -16,9 +16,9 @@ export const twice = ({ twice: { alone, lossless }, asks }: Recording) => {
       title: "Pi on its own",
       old: shorten(alone, 16),
       question: port!.question,
-      back: "The port isn’t in the summary, and nothing leads from there to the message.",
+      back: "The port isn’t in the summary. Pi still has the message in its session file, but the model isn’t told so.",
       isFound: false,
-      text: "One summary stands for everything before. What it leaves out, the model doesn’t get.",
+      text: "One summary stands for everything before. What it leaves out is on your disk, and the model doesn’t know where.",
     },
     {
       title: "Pi with Lossless",

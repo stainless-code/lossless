@@ -34,6 +34,7 @@ const at = ([top, height, isShown]: Place, [top0, height0, isShown0]: Place) =>
 const full = (tokens: number) => Math.round((tokens / recording.window) * 100);
 const roles: Record<Line["role"], string> = {
   agent: "Agent",
+  log: "",
   note: "File",
   read: "Read",
   summary: "Summary",
