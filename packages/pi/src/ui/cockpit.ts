@@ -249,7 +249,7 @@ export class LcmCockpit {
       this.busy = true;
       this.notice = "backing up…";
       this.noticeAt = Date.now();
-      Promise.resolve(this.deps.onBackup())
+      new Promise((done) => done(this.deps.onBackup()))
         .then(() => {
           this.notice = "backup written";
           this.noticeAt = Date.now();

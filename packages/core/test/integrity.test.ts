@@ -290,58 +290,25 @@ test("integrity: repair leaves a reversed span alone, because the fix needs the 
   f.store.close();
 });
 
-test("integrity: an orphan sidecar reports the finding with its path", () => {
-  const dir = mkdtempSync(join(tmpdir(), "lcm-orphan-"));
-  const livePath = join(dir, "live.sqlite");
-  const live = new LcmStore(livePath);
-  const orphanPath = join(dir, "orphan.sqlite");
-  const orphan = new LcmStore(orphanPath);
-  orphan.close();
-  writeFileSync(`${orphanPath}-wal`, "stale write-ahead log");
-  writeFileSync(`${orphanPath}-shm`, "stale shared memory");
+test("integrity: files whose store is gone are reported, the store of another session is not", () => {
+  const dir = mkdtempSync(join(tmpdir(), "lcm-leftover-"));
+  const store = new LcmStore(join(dir, "this.db"));
+  // Another session that is open, and one that was closed.
+  const open = new LcmStore(join(dir, "open.db"));
+  new LcmStore(join(dir, "closed.db")).close();
+  const leftover = () =>
+    checkIntegrity(store).findings.find((finding) => finding.kind === "orphan-sidecar");
   try {
-    const snap = live.integritySnapshot();
-    assert.deepEqual(snap.orphanSidecars, [orphanPath, `${orphanPath}-shm`, `${orphanPath}-wal`]);
-    const report = checkIntegrity(live);
-    const finding = report.findings.find((x) => x.kind === "orphan-sidecar");
-    assert.ok(finding, JSON.stringify(report.findings));
-    assert.equal(finding.severity, "info", "a file with no session is work, not a violation");
-    assert.equal(finding.count, 3);
-    assert.ok(
-      finding.detail.includes("not open in this process"),
-      `the finding names unopened files, not gone sessions: ${finding.detail}`,
-    );
-    assert.ok(
-      !finding.detail.includes("no live session"),
-      `the finding must not claim the session is gone: ${finding.detail}`,
-    );
-    assert.ok(finding.sample.includes(orphanPath), finding.sample.join(", "));
-    assert.ok(
-      !finding.sample.some((p) => p === livePath || p === `${livePath}-wal`),
-      "the live session never reports",
-    );
+    assert.equal(leftover(), undefined);
+    writeFileSync(join(dir, "gone.db-wal"), "a log");
+    writeFileSync(join(dir, "gone.db-shm"), "its index");
+    writeFileSync(join(dir, "notes-wal"), "not ours");
+    assert.equal(leftover()?.severity, "info");
+    assert.equal(leftover()?.count, 2);
+    assert.deepEqual(leftover()?.sample, [join(dir, "gone.db-shm"), join(dir, "gone.db-wal")]);
   } finally {
-    live.close();
-    rmSync(dir, { recursive: true, force: true });
-  }
-});
-
-test("integrity: a live session sidecar never reports", () => {
-  const dir = mkdtempSync(join(tmpdir(), "lcm-orphan-"));
-  const firstPath = join(dir, "first.sqlite");
-  const secondPath = join(dir, "second.sqlite");
-  const first = new LcmStore(firstPath);
-  const second = new LcmStore(secondPath);
-  try {
-    const report = checkIntegrity(first, { liveSidecarPaths: [firstPath, secondPath] });
-    assert.deepEqual(
-      report.findings.filter((x) => x.kind === "orphan-sidecar"),
-      [],
-      JSON.stringify(report.findings),
-    );
-  } finally {
-    first.close();
-    second.close();
+    open.close();
+    store.close();
     rmSync(dir, { recursive: true, force: true });
   }
 });

@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 
 import { test } from "vite-plus/test";
 
@@ -84,4 +85,46 @@ test("open: a store that another process has locked for a moment is waited for",
   await once(holder.stdout, "data");
   new LcmStore(path).close();
   await gone;
+});
+
+test("backup: it is complete while another connection reads, and private from the start", () => {
+  const dir = mkdtempSync(join(tmpdir(), "lcm-backup-"));
+  const path = join(dir, "store.db");
+  const store = new LcmStore(path);
+  const add = (n: number) =>
+    store.insertMessage({
+      entryId: `e${n}`,
+      role: "user",
+      text: `walrus ${n}`,
+      tokens: 1,
+      timestamp: n,
+    });
+  add(1);
+  const reader = new DatabaseSync(path);
+  reader.exec("BEGIN");
+  reader.prepare("SELECT count(*) FROM messages").get();
+  add(2);
+  const copyPath = join(dir, "copies", "store.db.backup-1");
+  store.backup(copyPath);
+  assert.equal(statSync(copyPath).mode & 0o777, 0o600);
+  const copy = new LcmStore(copyPath);
+  assert.deepEqual(
+    copy.allMessages().map((m) => m.entryId),
+    ["e1", "e2"],
+  );
+  assert.equal(copy.grep("walrus").length, 2, "the search works in the copy");
+  assert.throws(() => store.backup(copyPath), /is a file at .* already.*name another one/);
+  // What a backup leaves that is killed: an empty file, or a part of the copy.
+  const again = join(dir, "copies", "again");
+  writeFileSync(again, "");
+  writeFileSync(`${again}.part`, "half a copy");
+  store.backup(again);
+  assert.ok(statSync(again).size > 0);
+  assert.deepEqual(
+    readdirSync(join(dir, "copies")).filter((name) => name.endsWith(".part")),
+    [],
+  );
+  copy.close();
+  reader.close();
+  store.close();
 });

@@ -1,16 +1,17 @@
 import {
   chmodSync,
   closeSync,
-  copyFileSync,
   existsSync,
   mkdirSync,
   openSync,
   readFileSync,
   realpathSync,
   readdirSync,
+  renameSync,
+  rmSync,
   statSync,
 } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { dirname, extname, join } from "node:path";
 import { DatabaseSync, type StatementSync } from "node:sqlite";
 
 import { estimateTokens } from "./estimate-tokens.ts";
@@ -124,53 +125,24 @@ export interface IntegritySnapshot {
   orphanSidecars: string[];
 }
 
-export interface IntegritySnapshotOptions {
-  /** Paths with an open store in this process; every other sidecar file in
-   * `sidecarDir` reports as unopened, even when its session still exists. */
-  liveSidecarPaths?: readonly string[];
-  sidecarDir?: string;
-  sidecarExtension?: string;
-}
-
-/** Files in `dir` with no open store in this process; missing dirs and non-files read as empty. */
-function findOrphanSidecars(
-  dir: string | undefined,
-  livePaths: readonly string[],
-  extension: string,
-): string[] {
-  if (dir === undefined) return [];
+/** The log and index files whose database is gone. A store without a session is
+ * none of these: no file says so, and the store of another session looks the same. */
+function leftoverFiles(dbPath: string): string[] {
+  if (dbPath === ":memory:") return [];
+  const dir = dirname(dbPath);
   let names: string[];
   try {
     names = readdirSync(dir);
   } catch {
     return [];
   }
-  const live = new Set(livePaths.map((p) => resolve(p)));
-  const out: string[] = [];
-  for (const name of names) {
-    const full = join(dir, name);
-    if (name.endsWith(extension)) {
-      if (live.has(resolve(full))) continue;
-      try {
-        if (!statSync(full).isFile()) continue;
-      } catch {
-        continue;
-      }
-      out.push(full);
-      continue;
-    }
-    if (name.endsWith(`${extension}-wal`) || name.endsWith(`${extension}-shm`)) {
-      const base = full.slice(0, -4);
-      if (live.has(resolve(base))) continue;
-      try {
-        if (!statSync(full).isFile()) continue;
-      } catch {
-        continue;
-      }
-      out.push(full);
-    }
-  }
-  return out.sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+  const present = new Set(names);
+  const store = `${extname(dbPath)}-`;
+  return names
+    .filter((name) => /-(?:wal|shm)$/.test(name) && name.slice(0, -3).endsWith(store))
+    .filter((name) => !present.has(name.slice(0, -4)))
+    .map((name) => join(dir, name))
+    .sort();
 }
 
 /** A fresh row, or the row that already owns the span; `existingTokens` comes
@@ -1776,7 +1748,7 @@ export class LcmStore {
     return out;
   }
 
-  integritySnapshot(opts?: IntegritySnapshotOptions): IntegritySnapshot {
+  integritySnapshot(): IntegritySnapshot {
     let ftsOk = true;
     // Structural damage is the one signal an external-content FTS5 table
     // reports: counts and rowid scans read the content table instead.
@@ -1835,11 +1807,7 @@ export class LcmStore {
       foreignKeyViolations: this.db.prepare("PRAGMA foreign_key_check").all().length,
       schemaVersion: readVersion(this.db),
       uncoveredMessages: num((this.stmts.uncoveredMessages.get(null) as { c: number }).c),
-      orphanSidecars: findOrphanSidecars(
-        opts?.sidecarDir ?? (this.dbPath === ":memory:" ? undefined : dirname(this.dbPath)),
-        opts?.liveSidecarPaths ?? (this.dbPath === ":memory:" ? [] : [this.dbPath]),
-        opts?.sidecarExtension ?? ".sqlite",
-      ),
+      orphanSidecars: leftoverFiles(this.dbPath),
     };
   }
 
@@ -1959,15 +1927,25 @@ export class LcmStore {
     return Number((this.stmts.countEntryPrefix.get(prefix, `${prefix}\uffff`) as { c: number }).c);
   }
 
+  /** A complete copy, as of now. The database file alone is not one: while another
+   * connection reads, the newest messages are only in the log beside it. */
   backup(backupPath: string): void {
-    try {
-      this.db.exec("PRAGMA wal_checkpoint(TRUNCATE);");
-    } catch {}
     mkdirSync(dirname(backupPath), { recursive: true, mode: 0o700 });
-    copyFileSync(this.dbPath, backupPath);
+    if ((statSync(backupPath, { throwIfNoEntry: false })?.size ?? 0) > 0) {
+      throw new Error(`there is a file at ${backupPath} already; name another one or delete it`);
+    }
+    // Under another name until it is whole, so that a backup that is killed never
+    // looks like one. SQLite takes an empty file, and this one is private.
+    const part = `${backupPath}.part`;
+    rmSync(part, { force: true });
+    closeSync(openSync(part, "wx", 0o600));
     try {
-      chmodSync(backupPath, 0o600);
-    } catch {}
+      this.db.prepare("VACUUM INTO ?").run(part);
+      renameSync(part, backupPath);
+    } catch (error) {
+      rmSync(part, { force: true });
+      throw error;
+    }
   }
 
   /** The calibration recorded for a model. `undefined` is a model nothing has

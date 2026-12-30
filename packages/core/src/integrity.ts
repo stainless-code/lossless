@@ -1,9 +1,4 @@
-import {
-  SCHEMA_VERSION,
-  type IntegritySnapshot,
-  type IntegritySnapshotOptions,
-  type LcmStore,
-} from "./store.ts";
+import { SCHEMA_VERSION, type IntegritySnapshot, type LcmStore } from "./store.ts";
 
 const SAMPLE = 10;
 
@@ -165,9 +160,7 @@ const CHECKS: { readonly [K in FindingKind]: Check<K> } = {
             .map((d) => `${d.first}..${d.last} (${d.kind}) x${d.count}`),
         },
 
-  // Orphan sidecars are work to clear, not a broken invariant; deletion stays manual.
-  // "Live" means a handle this process holds open: cross-session recall still
-  // reads an unopened sidecar on demand, so the finding names files, not gone sessions.
+  // Files to clear by hand, not a broken invariant.
   "orphan-sidecar": (snap) =>
     snap.orphanSidecars.length === 0
       ? undefined
@@ -175,7 +168,7 @@ const CHECKS: { readonly [K in FindingKind]: Check<K> } = {
           kind: "orphan-sidecar",
           severity: "info",
           count: snap.orphanSidecars.length,
-          detail: `${snap.orphanSidecars.length} sidecar(s) not open in this process. Deletion stays manual.`,
+          detail: "these files belong to a store that is gone; they can be deleted by hand",
           sample: snap.orphanSidecars.slice(0, SAMPLE),
         },
 
@@ -215,8 +208,8 @@ const CHECKS: { readonly [K in FindingKind]: Check<K> } = {
         },
 };
 
-export function checkIntegrity(store: LcmStore, opts?: IntegritySnapshotOptions): IntegrityReport {
-  const snap = store.integritySnapshot(opts);
+export function checkIntegrity(store: LcmStore): IntegrityReport {
+  const snap = store.integritySnapshot();
   const findings: Finding[] = [];
   for (const check of Object.values(CHECKS)) {
     const finding = check(snap);

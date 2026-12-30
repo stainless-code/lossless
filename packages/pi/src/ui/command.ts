@@ -82,6 +82,9 @@ export const LCM_SUBCOMMANDS = [
   "heal",
 ] as const;
 
+/** `cockpit` is another name for `settings`. */
+const KNOWN_SUBCOMMANDS: ReadonlySet<string> = new Set([...LCM_SUBCOMMANDS, "cockpit"]);
+
 type SaveFlag = { kind: "path"; path: string } | { kind: "absent" } | { kind: "missing-path" };
 
 const gcLines = (stores: ReadonlyArray<DbFootprint & { why: string }>): string =>
@@ -173,6 +176,13 @@ const healDryRunLlm: LlmComplete = Object.assign(
   { metrics: appendMetric },
 );
 
+/** The window that swaps are measured against: a smaller one that a provider named
+ * goes before what Pi believes. */
+function windowInUse(store: LcmStore, modelKey: string, believed: number): number {
+  const named = store.getModelState(modelKey)?.contextWindow ?? null;
+  return named === null || believed === 0 ? believed : Math.min(believed, named);
+}
+
 function healNotice(outcome: HealOutcome): string {
   const left = leftOutNote(outcome.counts);
   if (outcome.dryRun) {
@@ -196,7 +206,14 @@ export function registerLcmCommand(
     description: `LCM ${LCM_SUBCOMMANDS.join(" | ")}`,
     handler: async (args, ctx) => {
       const config = deps.getConfig();
-      const sub = (args ?? "").trim().split(/\s+/)[0] ?? "status";
+      const sub = (args ?? "").trim().split(/\s+/)[0] || "status";
+      if (!KNOWN_SUBCOMMANDS.has(sub)) {
+        ctx.ui.notify(
+          `LCM: there is no \`/lcm ${sub}\`. Use one of ${LCM_SUBCOMMANDS.join(", ")}.`,
+          "warning",
+        );
+        return;
+      }
       const db = deps.getDbPath(ctx.sessionManager.getSessionFile() ?? undefined);
 
       // Import restores history, so it is the one subcommand that opens the store:
@@ -335,11 +352,12 @@ export function registerLcmCommand(
       if (sub === "status") {
         const pin = deps.getCommitState();
         const usage = ctx.getContextUsage();
-        const window = usage?.contextWindow ?? 0;
+        const believed = usage?.contextWindow ?? 0;
         const tokens = usage?.tokens ?? 0;
         const mk = piModelKey(ctx);
-        const stored = deps.getStore()?.getModelState(mk);
+        const stored = store.getModelState(mk);
         const corrected = stored?.contextWindow ?? null;
+        const window = windowInUse(store, mk, believed);
         const resolved =
           window > 0
             ? effectiveThresholds(mergeZone(config, config.zones?.[mk]), window)
@@ -352,8 +370,8 @@ export function registerLcmCommand(
             `thresholds: ${resolved ? `swap ${(resolved.swap * 100).toFixed(0)}% / recut ${(resolved.recut * 100).toFixed(0)}%${resolved.clamped ? " (clamped)" : ""}` : "window unknown"}`,
             `window: ${
               corrected === null
-                ? `${window > 0 ? fmtTokens(window) : "unknown"} (Pi's belief, uncorrected)`
-                : `Pi believes ${window > 0 ? fmtTokens(window) : "unknown"}, corrected to ${fmtTokens(corrected)} (${stored?.windowSource ?? "stated"})`
+                ? `${believed > 0 ? fmtTokens(believed) : "unknown"} (Pi's belief, uncorrected)`
+                : `Pi believes ${believed > 0 ? fmtTokens(believed) : "unknown"}, corrected to ${fmtTokens(corrected)} (${stored?.windowSource ?? "stated"})`
             }`,
           ].join("\n"),
           "info",
@@ -364,7 +382,12 @@ export function registerLcmCommand(
       if (sub === "backup") {
         const stamp = new Date().toISOString().replace(/[:.]/g, "-");
         const target = `${db}.backup-${stamp}`;
-        store.backup(target);
+        try {
+          store.backup(target);
+        } catch (error) {
+          ctx.ui.notify(`LCM backup failed, nothing was written: ${errorText(error)}`, "warning");
+          return;
+        }
         ctx.ui.notify(`LCM backup written: ${target}`, "info");
         return;
       }
@@ -631,8 +654,13 @@ export function registerLcmCommand(
       }
 
       if (sub === "report") {
-        const report = buildReport(collectMetricsEvents());
-        ctx.ui.notify(report, "info");
+        const all = (args ?? "").trim().split(/\s+/).includes("--all");
+        const events = collectMetricsEvents();
+        const tag = basename(db);
+        ctx.ui.notify(
+          buildReport(all ? events : events.filter((event) => event.session === tag)),
+          "info",
+        );
         return;
       }
 
@@ -693,19 +721,13 @@ export function registerLcmCommand(
 
       if (sub === "doctor") {
         const usage = ctx.getContextUsage();
-        const window = usage?.contextWindow ?? 0;
         const mk = piModelKey(ctx);
+        const window = windowInUse(store, mk, usage?.contextWindow ?? 0);
         const z = config.zones?.[mk];
         const pin = deps.getCommitState();
         const flags = (args ?? "").trim().split(/\s+/).slice(1);
         const repairs = flags.includes("--repair") ? repairIntegrity(store) : [];
-        // Pi sidecars are `.db` files under the lcm dir, which the default
-        // `.sqlite` scan would miss; the live store itself is never an orphan.
-        const integrity = checkIntegrity(store, {
-          sidecarDir: lcmHomePath("lcm"),
-          sidecarExtension: ".db",
-          liveSidecarPaths: [db],
-        });
+        const integrity = checkIntegrity(store);
         const violations = integrity.findings.filter((f) => f.severity === "violation");
         const chain = describeSummarizerChain(resolveModels(piModelHost(ctx), config));
         const lines = [
@@ -770,15 +792,10 @@ export function registerLcmCommand(
         }
         const sessionFile = ctx.sessionManager.getSessionFile() ?? undefined;
         const usage = ctx.getContextUsage();
-        const window = usage?.contextWindow ?? 0;
         const mk = piModelKey(ctx);
+        const window = windowInUse(store, mk, usage?.contextWindow ?? 0);
         const z = config.zones?.[mk];
-        // Same `.db` sidecar scope as doctor, so diagnose reports what doctor sees.
-        const integrity = checkIntegrity(store, {
-          sidecarDir: lcmHomePath("lcm"),
-          sidecarExtension: ".db",
-          liveSidecarPaths: [db],
-        });
+        const integrity = checkIntegrity(store);
         const chain = describeSummarizerChain(resolveModels(piModelHost(ctx), config));
         const effective = { ...DEFAULT_CONFIG, ...config };
         const tag = basename(db);
@@ -839,11 +856,6 @@ export function registerLcmCommand(
         ctx.ui.notify(bundle, level);
         return;
       }
-
-      ctx.ui.notify(
-        `LCM: ${s.messages} messages, ${s.summaries} summaries, ${(s.dbBytes / 1024).toFixed(0)} KB in ${db}`,
-        "info",
-      );
     },
   });
 }
