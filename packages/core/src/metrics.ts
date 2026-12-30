@@ -486,6 +486,7 @@ export type HealCompleteRow = LcmRowBase & {
   skipped: number;
   changedCount: number;
   notAttempted: number;
+  leftOut: number;
   calls: number;
   tokens: number;
   sourceTokens: number;

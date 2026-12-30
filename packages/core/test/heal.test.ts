@@ -687,6 +687,7 @@ test("heal: dry run reports the candidate graph and makes zero calls", async () 
       skipped: 0,
       changed: 0,
       notAttempted: 0,
+      leftOut: 0,
     });
   } finally {
     store.close();

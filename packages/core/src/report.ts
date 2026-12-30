@@ -43,6 +43,7 @@ const NUMBER_FIELDS = [
   "toGeneration",
   "nodes",
   "candidates",
+  "leftOut",
   "taintedNodes",
   "maxNodes",
   "maxCalls",

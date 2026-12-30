@@ -260,6 +260,9 @@ export async function setupOpencodeLossless(
             ...(options.healSourceTokens === undefined
               ? {}
               : { sourceTokens: options.healSourceTokens }),
+            ...(options.mechanicalTools === undefined
+              ? {}
+              : { mechanicalTools: options.mechanicalTools }),
             ...(maxNodes === undefined ? {} : { maxNodes }),
           };
           try {

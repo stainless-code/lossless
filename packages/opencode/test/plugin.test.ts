@@ -48,11 +48,16 @@ function messageTexts(dbPath: string): string[] {
   }
 }
 
-function seedTruncatedSummary(dir: string, sessionID: string, text: string): void {
+function seedTruncatedSummary(
+  dir: string,
+  sessionID: string,
+  text: string,
+  role: "user" | "assistant" = "user",
+): void {
   const store = new LcmStore(join(dir, `${sessionID}.sqlite`));
   try {
     const entryId = `${sessionID}:prompt:msg_1`;
-    ingestEntries(store, [{ entryId, role: "user", text, timestamp: 1 }]);
+    ingestEntries(store, [{ entryId, role, text, timestamp: 1 }]);
     const message = store.messageByEntryId(entryId);
     if (message === undefined) throw new Error(`missing seeded message ${entryId}`);
     store.insertSummary({
@@ -432,6 +437,27 @@ describe("setupOpencodeLossless", () => {
       await cleanup();
     }
     expect(summaryText(dir, sessionID)).toBe("healed leaf");
+  });
+
+  it("asks no model for what mechanicalTools cut on purpose", async () => {
+    const dir = tempDir();
+    const sessionID = "ses_heal_left_out";
+    seedTruncatedSummary(dir, sessionID, `tool-call: read ${"z".repeat(700)}`, "assistant");
+    const host = fakeHost(
+      { sidecarDir: dir, mechanicalTools: ["read"] },
+      { history: [{ id: "m1", type: "assistant", model: { providerID: "test", id: "model" } }] },
+    );
+    const cleanup = await setupOpencodeLossless(host.ctx, host.options);
+    try {
+      const command = host.commands.find((candidate) => candidate.name === "lossless-heal");
+      await command?.execute({ sessionID, prompt: { text: "--apply" } } as never);
+      expect(JSON.stringify(host.prompts)).toContain(
+        "0 model call(s). Left out 1 summary that mechanicalTools made short on purpose.",
+      );
+    } finally {
+      await cleanup();
+    }
+    expect(summaryText(dir, sessionID)).toBe("[lcm:truncated]\nmechanical");
   });
 
   it("answers the status command through a session prompt", async () => {
