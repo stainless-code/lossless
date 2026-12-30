@@ -1,4 +1,4 @@
-import type { FileDescriptor } from "./files.ts";
+import { maskedFile, type FileDescriptor } from "./files.ts";
 import {
   compilePattern,
   type CompiledPattern,
@@ -618,7 +618,9 @@ export function describeView(
     ...((node.thoroughText ?? "") === ""
       ? []
       : [`Tiers: thorough ${node.thoroughTokens} tokens (shown), terse ${node.tokens} tokens`]),
-    ...(files.length > 0 ? [`Files: ${files.map(fileLine).join("; ")}`] : []),
+    ...(files.length > 0
+      ? [`Files: ${files.map((f) => fileLine(store, f, redact)).join("; ")}`]
+      : []),
     ...(children.length > 0 ? [`Children: ${ids(children.map((c) => c.id))}`] : []),
     ...(parents.length > 0 ? [`Parents: ${ids(parents)}`] : []),
     ...(children.length > 0
@@ -846,8 +848,9 @@ export function filesView(
     `Files linked in ${firstEntryId} .. ${lastEntryId}: ${files.length} file(s), ${uncovered.length} uncovered message(s).`,
   ];
   for (const f of files) {
-    const structure = redact(f.preview.split("\n")[0] ?? "");
-    lines.push(`${f.path} (${f.fileId}, ${f.bytes} chars, ${f.kind}; ${structure})`);
+    const { path, preview } = maskedFile(f, store.fileBody(f.fileId), redact);
+    const structure = preview.split("\n")[0] ?? "";
+    lines.push(`${path} (${f.fileId}, ${f.bytes} chars, ${f.kind}; ${structure})`);
   }
   if (uncovered.length > 0) {
     lines.push(
@@ -905,13 +908,14 @@ function messageHeader(entryId: string, role: string): string {
 /** One file a node covers: its path, the opaque id, what the body is, and the
  * exploration summary the descriptor leads with, so a reader can choose a file
  * to open without reading any of them. */
-function fileLine(f: FileDescriptor): string {
-  const structure = f.preview.split("\n")[0] ?? "";
+function fileLine(store: LcmStore, f: FileDescriptor, redact: (text: string) => string): string {
+  const { path, preview } = maskedFile(f, store.fileBody(f.fileId), redact);
+  const structure = preview.split("\n")[0] ?? "";
   const named =
     structure.length <= STRUCTURE_IN_DESCRIBE_CHARS
       ? structure
       : `${structure.slice(0, STRUCTURE_IN_DESCRIBE_CHARS)}…`;
-  return `${f.path} (${f.fileId}, ${f.bytes} chars, ${f.kind}; ${named})`;
+  return `${path} (${f.fileId}, ${f.bytes} chars, ${f.kind}; ${named})`;
 }
 
 const STRUCTURE_IN_DESCRIBE_CHARS = 120;

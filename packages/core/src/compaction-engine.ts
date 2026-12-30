@@ -1,6 +1,6 @@
 import { renderFrontier, type PlainSummary } from "./assembly.ts";
 import { CHARS_PER_TOKEN, estimateTokens } from "./estimate-tokens.ts";
-import { filePreviewText } from "./files.ts";
+import { filePreviewText, maskedFile } from "./files.ts";
 import { ingestEntries, type IngestibleEntry } from "./ingest.ts";
 import {
   appendMetric,
@@ -168,7 +168,10 @@ export async function runCompaction(
     const fileByMessage = new Map(fileRefs.map((r) => [r.messageId, r]));
     const source = remaining.map((m) => {
       const ref = fileByMessage.get(m.id);
-      return { role: m.role, text: ref ? redact(filePreviewText(ref)) : redact(m.text) };
+      return {
+        role: m.role,
+        text: ref ? filePreviewText(maskedFile(ref, m.text, redact)) : redact(m.text),
+      };
     });
     const sourceChars = source.reduce((n, m) => n + m.text.length, 0);
     const plain = source.map((m) => `[${m.role}]\n${m.text}`).join("\n\n");
@@ -313,7 +316,9 @@ export async function runCompaction(
         // The summarizer never reads a stored body unmasked. The mask runs on
         // the whole body rather than on the clipped copy, so a value that
         // straddles the clip point cannot leak as a fragment.
-        if (ref) return [{ role: m.role, text: redact(filePreviewText(ref)) }];
+        if (ref) {
+          return [{ role: m.role, text: filePreviewText(maskedFile(ref, m.text, redact)) }];
+        }
         const clipped = clipForSummary(redact(m.text), m.entryId, maxChunkChars);
         if (clipped.droppedChars > 0) {
           sourceClipped = true;

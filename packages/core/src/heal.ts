@@ -1,5 +1,5 @@
 import { CHARS_PER_TOKEN, estimateTokens } from "./estimate-tokens.ts";
-import { filePreviewText } from "./files.ts";
+import { filePreviewText, maskedFile } from "./files.ts";
 import { SUMMARIZER_CALL_TOKENS, SummarizerFailure } from "./llm.ts";
 import {
   appendMetric,
@@ -809,7 +809,9 @@ function sourceFor(
       const ref = refByMessage.get(message.id);
       items.push({
         role: message.role,
-        text: opts.redact(ref ? filePreviewText(ref) : message.text),
+        text: ref
+          ? filePreviewText(maskedFile(ref, message.text, opts.redact))
+          : opts.redact(message.text),
         entryId: message.entryId,
       });
     }
