@@ -7,7 +7,12 @@ import { test } from "vite-plus/test";
 
 import { fmtDuration } from "../src/format.ts";
 import { metricsPath } from "../src/metrics.ts";
-import { buildReport, collectMetricsEvents, depthStats, type MetricsEvent } from "../src/report.ts";
+import {
+  buildReport as buildAnyReport,
+  collectMetricsEvents,
+  depthStats,
+  type MetricsEvent,
+} from "../src/report.ts";
 
 const T0 = 1_700_000_000_000;
 const MIN = 60_000;
@@ -15,6 +20,19 @@ const MIN = 60_000;
 function ev(partial: Record<string, unknown>): MetricsEvent {
   return { ts: T0, event: "lcm", ...partial } as MetricsEvent;
 }
+
+/** Every report of these tests is checked for tables whose rows do not fit. */
+const buildReport: typeof buildAnyReport = (...args) => {
+  const report = buildAnyReport(...args);
+  for (const table of report.match(/(?:^\|.*\n?)+/gm) ?? []) {
+    const cells = table
+      .trimEnd()
+      .split("\n")
+      .map((line) => line.split(/(?<!\\)\|/).length - 2);
+    assert.deepEqual(new Set(cells), new Set([cells[0]]), `a value without a heading:\n${table}`);
+  }
+  return report;
+};
 
 test("report: a lone node brought back under budget reads as its own line", () => {
   const report = buildReport([
