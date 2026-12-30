@@ -133,7 +133,7 @@ export declare function historyManifest(store: LcmStore, limit: number, query?: 
 ```ts
 export declare function listSessions(opts: {
   sessionsRoot: string;
-  storesDir: string;
+  storesDir: StoreFolders;
   cwd?: string;
   limit?: number;
   /** How deep to walk. Pi nests one directory per project cwd, so 4 is slack. */
@@ -242,7 +242,7 @@ export declare function searchSessions(refs: readonly SessionRef[], query: strin
 export declare function sessionsForScope(opts: {
   scope: "sessions" | "all_sessions";
   sessionsRoot: string;
-  storesDir: string;
+  storesDir: StoreFolders;
   cwd: string;
   excludeHash?: string;
   limit?: number;
@@ -252,7 +252,7 @@ export declare function sessionsForScope(opts: {
 ### sessionStorePath
 
 ```ts
-export declare function sessionStorePath(storesDir: string, sessionFile: string): string;
+export declare function sessionStorePath(folders: StoreFolders, sessionFile: string): string;
 ```
 
 ### storeGeneration
@@ -262,6 +262,14 @@ when the file cannot be read at all.
 
 ```ts
 export declare function storeGeneration(storePath: string): number | undefined;
+```
+
+### storePathOf
+
+The first folder that holds this store, or the first folder when none does.
+
+```ts
+export declare function storePathOf(folders: StoreFolders, hash: string): string;
 ```
 
 ### toolMarker
@@ -738,6 +746,14 @@ skipped, not migrated.
 
 ```ts
 export type SessionSkip = "missing" | "unreadable" | "older-generation";
+```
+
+### StoreFolders
+
+One folder with stores, or several in the order they are looked at.
+
+```ts
+export type StoreFolders = string | readonly string[];
 ```
 
 ### ViewResult
