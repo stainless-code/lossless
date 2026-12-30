@@ -3,6 +3,7 @@
  * model host and the summarizer chain the plugin configured. */
 
 import {
+  errorText,
   makeLlm,
   makeRedactConfigAdapter,
   normalizeRole,
@@ -166,7 +167,7 @@ export async function runLosslessPass(
     }
     return outcome;
   } catch (error) {
-    record({ outcome: "failed", answers: tally.answers, error: messageOf(error) });
+    record({ outcome: "failed", answers: tally.answers, error: errorText(error) });
     const dropped = store.abandonRun(token);
     if (dropped > 0) {
       sink({
@@ -195,8 +196,4 @@ function isAllMechanical(outcome: CompactionOutcome): boolean {
   return (
     leaves === (outcome.mechanicalLeaves ?? 0) && condensed === (outcome.mechanicalCondensed ?? 0)
   );
-}
-
-function messageOf(error: unknown): string {
-  return (error instanceof Error ? error.message : String(error)).slice(0, 300);
 }

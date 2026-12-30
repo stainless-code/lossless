@@ -10,10 +10,11 @@ import type { Reader, ReaderCall, ReaderReply } from "../src/host.ts";
 import { ingestEntries } from "../src/ingest.ts";
 import { makeLlm, resetSummarizerState } from "../src/llm.ts";
 import { describeView, expandView, filesView, grepView } from "../src/recall-view.ts";
-import { redactSecrets } from "../src/redact.ts";
+import { errorText, redactSecrets } from "../src/redact.ts";
 import { runRetrieval } from "../src/retrieval.ts";
 import { LcmStore } from "../src/store.ts";
 import type { LlmComplete } from "../src/summarize.ts";
+import { redactAsIn016 } from "./fixtures/redact-0.1.6.ts";
 import { fakeHost } from "./support/fake-host.ts";
 
 /** Every value is made up, and put together here so that no scanner takes this
@@ -198,7 +199,8 @@ for (const [name, { line, secret }] of Object.entries(SECRETS)) {
       () => ({ outcome: "answered", text: `found ${line}`, usage: undefined }),
       () => ({ outcome: "failed", reason: `the provider says ${line}`, usage: undefined }),
       () => {
-        throw new Error(`no answer to ${line}`);
+        // Long enough that the limit of an error text falls into the key.
+        throw new Error(`${at(299 - Math.ceil(line.length / 2))} ${line}`);
       },
     ];
     for (const end of ends) {
@@ -294,6 +296,95 @@ test("redaction: the shapes keys come in", () => {
   ] as const) {
     assert.equal(redactSecrets(text), masked);
     assert.equal(redactSecrets(masked), masked, "a second mask changes nothing");
+  }
+});
+
+/** What can stand right in front of a key and right behind it, one per space. */
+const QUOTES = String.raw`" ' \" { } ( ) [ ] < > , ; é … \n \t`.concat(" `").split(" ");
+const AROUND = {
+  before: [
+    ..."token. refresh_token. authorization. /verification. password-reset. a.b.c.".split(" "),
+    ...'v1.2.3- x_ x- x= x: / // @ $ %3D key= key: KEY= {"key":" user:name@ https://h/?t='.split(
+      " ",
+    ),
+    ..."eyJ. eyJabcdefgh. abcdefgh.abcdefgh. sk-".split(" "),
+    ...QUOTES,
+    "",
+    " ",
+    "\t",
+    "\n",
+    "key = ",
+    "Bearer ",
+    "Basic ",
+    "a1".repeat(40),
+    "a.".repeat(20),
+    "-".repeat(20),
+  ],
+  after: [
+    ...". .. , ; : / // - -- _ _x -x .x /x @ @h = == ?a=b #a .abcdefghijkl".split(" "),
+    ...QUOTES,
+    "",
+    " ",
+    "\n",
+    " key=",
+    "\u0000",
+  ],
+};
+
+test("redaction: what 0.1.6 masked is still masked, whatever stands around it", () => {
+  const word = `${BODY}${BODY}`;
+  const kinds: Record<string, string> = {
+    ...Object.fromEntries(Object.values(SECRETS).map(({ line }) => [line, line])),
+    openrouter: `sk-or-v1-${word}`,
+    openai: `sk-proj-${BODY}_${BODY}-x`,
+    githubApp: `ghs_${word}`,
+    githubPat: `github_pat_${BODY}_${BODY}`,
+    googleAccess: `ya29.${BODY}-_.${BODY}`,
+    googleRefresh: `1//0${BODY}-_${BODY}`,
+    bearer: `bearer ${BODY}/+${BODY}==`,
+    jwt: `eyJhbGciOi.${`eyJ${BODY}`}.${BODY}-_x`,
+    pem: `-----BEGIN RSA PRIVATE KEY-----\n${word}\n${word}\n-----END RSA PRIVATE KEY-----`,
+    quoted: `secret: '${BODY}!?.,'`,
+    quotedJson: `"client_secret": "${BODY}"`,
+    bare: `password: ${BODY}@#$%`,
+    env: `export MY_TOKEN=${BODY}+/`,
+    envLetters: "CREDENTIALS=onlylettershere",
+  };
+  const pieces = (text: string) => {
+    const found = new Set<string>();
+    for (let i = 0; i + 8 <= text.length; i++) found.add(text.slice(i, i + 8));
+    return found;
+  };
+  let masked = 0;
+  const worse: string[] = [];
+  const compare = (text: string, secret: string) => {
+    const before = redactAsIn016(text);
+    if (before === text) return;
+    masked++;
+    const [old, now] = [pieces(before), pieces(redactSecrets(text))];
+    for (const piece of pieces(secret)) {
+      if (now.has(piece) && !old.has(piece)) return void worse.push(JSON.stringify(text));
+    }
+  };
+  for (const kind of Object.values(kinds)) {
+    for (const before of AROUND.before) {
+      for (const after of AROUND.after) compare(`${before}${kind}${after}`, kind);
+    }
+    // Two keys next to each other, and one inside a longer word.
+    for (const other of Object.values(kinds)) {
+      for (const between of ["", ".", " ", "/", "-", "_", ",", "\\n", "=", ":"]) {
+        compare(`${kind}${between}${other}`, `${kind}\n${other}`);
+      }
+    }
+  }
+  assert.ok(masked > 20_000, `0.1.6 masked ${masked} of these texts`);
+  assert.deepEqual(worse.slice(0, 20), [], `${worse.length} texts`);
+});
+
+test("redaction: an error text is masked before it is cut", () => {
+  for (let fill = 270; fill < 300; fill++) {
+    const text = errorText(new Error(`${"x ".repeat(fill / 2)}ghp_${BODY}`));
+    assert.equal(leak(text, BODY), undefined, text.slice(250));
   }
 });
 

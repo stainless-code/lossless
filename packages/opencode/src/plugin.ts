@@ -3,6 +3,7 @@ import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import {
+  errorText,
   HEAL_SOURCE_MAX_TOKENS,
   SUMMARIZER_CALL_TOKENS,
   SUMMARIZER_PASS_TOKENS,
@@ -113,6 +114,9 @@ export async function setupOpencodeLossless(
   );
   for (const problem of problems) console.warn(problem);
   const redact = makeRedactConfigAdapter(options);
+  // A command answers with a prompt, which the model reads.
+  const say = (sessionID: string, text: string): Promise<unknown> =>
+    ctx.session.prompt({ sessionID, text: redact(text) });
   const sidecars = new Sidecars(options.sidecarDir);
   const registrations: Registration[] = [];
   const windowOf = createWindowLookup(ctx, options.contextWindow);
@@ -196,13 +200,13 @@ export async function setupOpencodeLossless(
               });
             }),
           ],
-          prompt: (sessionID, text) => ctx.session.prompt({ sessionID, text }),
+          prompt: say,
         }),
       );
       editor.add(
         reportCommand({
           dir: sidecars.dir,
-          prompt: (sessionID, text) => ctx.session.prompt({ sessionID, text }),
+          prompt: say,
         }),
       );
     }),
@@ -229,7 +233,7 @@ export async function setupOpencodeLossless(
         },
         version: pluginLabel,
         host: () => "opencode v2",
-        prompt: (sessionID: string, text: string) => ctx.session.prompt({ sessionID, text }),
+        prompt: say,
         record,
         model: async (sessionID: string) => sessionModel(await ctx.session.context({ sessionID })),
         window: windowOf,
@@ -363,7 +367,7 @@ export async function setupOpencodeLossless(
                 },
               );
             },
-            prompt: (sessionID, text) => ctx.session.prompt({ sessionID, text }),
+            prompt: say,
           }),
         );
       }),
@@ -675,10 +679,6 @@ function sessionModel(messages: readonly SessionMessageInfo[]): ModelRef | undef
     };
   }
   return undefined;
-}
-
-function errorText(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
 }
 
 const definition = {

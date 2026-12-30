@@ -2,6 +2,7 @@ import { existsSync } from "node:fs";
 import { basename } from "node:path";
 
 import {
+  errorText,
   describeView,
   expandView,
   grepView,
@@ -75,7 +76,7 @@ export function dumpSidecar(options: SidecarDumpOptions): SidecarDumpResult {
     return {
       status: "skipped",
       reason: "unreadable",
-      detail: error instanceof Error ? error.message.slice(0, 200) : String(error),
+      detail: errorText(error, 200),
     };
   }
   try {
@@ -84,7 +85,7 @@ export function dumpSidecar(options: SidecarDumpOptions): SidecarDumpResult {
     return {
       status: "skipped",
       reason: "unreadable",
-      detail: error instanceof Error ? error.message.slice(0, 200) : String(error),
+      detail: errorText(error, 200),
     };
   } finally {
     try {

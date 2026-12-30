@@ -8,7 +8,7 @@ import {
   type SessionEntry,
   sessionEntryToContextMessages,
 } from "@earendil-works/pi-coding-agent";
-import { lcmFilePath, lcmHomePath, lcmStoreDirs } from "lossless-core";
+import { errorText, lcmFilePath, lcmHomePath, lcmStoreDirs } from "lossless-core";
 import { LcmStore, normalizeRole } from "lossless-core";
 import {
   ingestEntries,
@@ -796,7 +796,7 @@ export default function (pi: ExtensionAPI) {
         kind: "compaction-error",
         stage: "blocking",
         session: sessionTag,
-        error: error instanceof Error ? error.message.slice(0, 300) : String(error).slice(0, 300),
+        error: errorText(error),
         spanEnd: event.preparation.firstKeptEntryId,
       });
       return undefined;
@@ -944,7 +944,7 @@ export default function (pi: ExtensionAPI) {
           stage: "async",
           session: sessionTag,
           entryId: lastAged.entryId,
-          error: error instanceof Error ? error.message.slice(0, 300) : String(error).slice(0, 300),
+          error: errorText(error),
         });
       })
       .finally(() => {

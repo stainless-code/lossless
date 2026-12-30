@@ -18,6 +18,7 @@
  * a failed tool call in the parent instead of an explained miss. */
 
 import {
+  errorText,
   DEFAULT_RETRIEVAL_TOKENS,
   MAX_RETRIEVAL_TOKENS,
   MIN_RETRIEVAL_TOKENS,
@@ -179,11 +180,11 @@ export function createReader(deps: ReaderDeps): Reader {
           durationMs: Date.now() - started,
           answerChars: 0,
         });
-        return `Retrieval failed: ${messageOf(created.error)}`;
+        return `Retrieval failed: ${errorText(created.error)}`;
       }
       childID = created.value.id;
     } catch (error) {
-      return `Retrieval failed: ${messageOf(error)}`;
+      return `Retrieval failed: ${errorText(error)}`;
     }
 
     // Both maps are set before the child is prompted: the prompt hook and the
@@ -210,7 +211,7 @@ export function createReader(deps: ReaderDeps): Reader {
       }
       if (prompted.kind === "failed") {
         await interrupt(deps.session, childID);
-        return `Retrieval failed: ${messageOf(prompted.error)}`;
+        return `Retrieval failed: ${errorText(prompted.error)}`;
       }
       const waited = await withTimeout(deps.session.wait({ sessionID: childID }), remaining());
       if (waited.kind === "timeout") {
@@ -222,7 +223,7 @@ export function createReader(deps: ReaderDeps): Reader {
       }
       if (waited.kind === "failed") {
         await interrupt(deps.session, childID);
-        return `Retrieval failed: ${messageOf(waited.error)}`;
+        return `Retrieval failed: ${errorText(waited.error)}`;
       }
       const answer = await lastAssistantText(deps.session, childID);
       if (answer === undefined) return "The reader returned no text.";
@@ -237,7 +238,7 @@ export function createReader(deps: ReaderDeps): Reader {
       ].join("\n");
     } catch (error) {
       await interrupt(deps.session, childID);
-      return `Retrieval failed: ${messageOf(error)}`;
+      return `Retrieval failed: ${errorText(error)}`;
     } finally {
       appendMetricRow(deps.sidecars.dir, {
         ts: Date.now(),
@@ -463,9 +464,4 @@ export function citeIds(answer: string): string[] {
 function asRecord(value: unknown): Record<string, unknown> {
   if (typeof value !== "object" || value === null) return {};
   return value as Record<string, unknown>;
-}
-
-function messageOf(error: unknown): string {
-  const text = error instanceof Error ? error.message : String(error);
-  return text.slice(0, 300);
 }
