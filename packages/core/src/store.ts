@@ -733,6 +733,8 @@ export class LcmStore {
     const { whole } = this;
     const summaryColumns = `s.id, s.kind, ${whole("s.text")}, s.tokens, s.depth, s.first_entry_id, s.last_entry_id, s.created_at, ${whole("s.thorough_text")}, s.thorough_tokens, s.quality`;
     const prep = (sql: string): StatementSync => this.db.prepare(sql);
+    // Only plain `?`: before 22.20, `node:sqlite` takes `?1` for a name and finds no
+    // place for its value.
     this.stmts = {
       hasEntry: prep("SELECT 1 FROM messages WHERE entry_id = ? LIMIT 1"),
       getModelState: prep(
@@ -875,14 +877,14 @@ export class LcmStore {
                 (SELECT rowid FROM messages WHERE entry_id = s.first_entry_id) AS first_rowid,
                 (SELECT rowid FROM messages WHERE entry_id = s.last_entry_id)  AS last_rowid
            FROM summaries s
-          WHERE CASE WHEN ?1 THEN last_rowid ELSE first_rowid END
-                  >= (SELECT rowid FROM messages WHERE entry_id = ?2)
-            AND CASE WHEN ?5 THEN first_rowid ELSE last_rowid END
-                  <= (SELECT rowid FROM messages WHERE entry_id = ?3)
-            AND (s.status = 'committed' OR s.run = ?4)
+          WHERE CASE WHEN ? THEN last_rowid ELSE first_rowid END
+                  >= (SELECT rowid FROM messages WHERE entry_id = ?)
+            AND CASE WHEN ? THEN first_rowid ELSE last_rowid END
+                  <= (SELECT rowid FROM messages WHERE entry_id = ?)
+            AND (s.status = 'committed' OR s.run = ?)
             AND NOT EXISTS (SELECT 1 FROM provenance p JOIN summaries ps ON ps.id = p.summary_id
                              WHERE p.child_type = 'summary' AND p.child_id = s.id
-                               AND (ps.status = 'committed' OR ps.run = ?4))
+                               AND (ps.status = 'committed' OR ps.run = ?))
           ORDER BY first_rowid ASC, last_rowid DESC, depth DESC, id DESC`,
       ),
       allMessages: prep(
@@ -1525,9 +1527,10 @@ export class LcmStore {
     const rows = this.stmts.frontier.all(
       reachIn ? 1 : 0,
       firstEntryId,
+      reachOut ? 1 : 0,
       lastEntryId,
       run ?? null,
-      reachOut ? 1 : 0,
+      run ?? null,
     ) as Array<Record<string, unknown>>;
     const out: SummaryNode[] = [];
     let coveredTo = -1;
@@ -1828,10 +1831,10 @@ export class LcmStore {
     // As one value, since SQLite takes only 32,766 of them.
     const result = this.db
       .prepare(
-        `UPDATE messages SET removed_at = ?1 WHERE (removed_at IS NULL) = (?1 IS NOT NULL)
-            AND entry_id IN (SELECT value FROM json_each(?2))`,
+        `UPDATE messages SET removed_at = ? WHERE (removed_at IS NULL) = (? IS NOT NULL)
+            AND entry_id IN (SELECT value FROM json_each(?))`,
       )
-      .run(removedAt, JSON.stringify(entryIds));
+      .run(removedAt, removedAt, JSON.stringify(entryIds));
     return Number(result.changes);
   }
 

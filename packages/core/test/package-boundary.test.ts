@@ -23,6 +23,7 @@ interface Manifest {
   files?: string[];
   keywords?: string[];
   scripts?: Record<string, string>;
+  engines?: Record<string, string>;
   pi?: unknown;
 }
 
@@ -164,4 +165,16 @@ test("workspace: one test runner, and no Bun test config", () => {
     false,
     "a Bun test config would run the suite under a second runner with no setupFiles",
   );
+});
+
+test("workspace: CI runs the tests on the oldest Node that every package allows", () => {
+  const ci = readFileSync(join(REPO_ROOT, ".github/workflows/ci.yml"), "utf8");
+  const tested = /node-version: ([\d.]+)\n/.exec(ci)?.[1];
+  assert.ok(tested, "a job names its Node");
+  for (const dir of [".", "packages/core", "packages/pi", "packages/opencode"]) {
+    const { engines } = JSON.parse(
+      readFileSync(join(REPO_ROOT, dir, "package.json"), "utf8"),
+    ) as Manifest;
+    assert.equal(engines?.node, `>=${tested}`, dir);
+  }
 });
