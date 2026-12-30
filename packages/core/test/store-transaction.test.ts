@@ -114,17 +114,63 @@ test("backup: it is complete while another connection reads, and private from th
   );
   assert.equal(copy.grep("walrus").length, 2, "the search works in the copy");
   assert.throws(() => store.backup(copyPath), /is a file at .* already.*name another one/);
-  // What a backup leaves that is killed: an empty file, or a part of the copy.
+  assert.throws(() => store.backup(join(dir, "copies")), /is a folder at .*name a file/);
+  // An older version could leave an empty file when it was killed.
   const again = join(dir, "copies", "again");
   writeFileSync(again, "");
-  writeFileSync(`${again}.part`, "half a copy");
+  writeFileSync(`${again}.part`, "a file of somebody else");
   store.backup(again);
   assert.ok(statSync(again).size > 0);
   assert.deepEqual(
-    readdirSync(join(dir, "copies")).filter((name) => name.endsWith(".part")),
-    [],
+    readdirSync(join(dir, "copies")).filter((name) => name.startsWith("again")),
+    ["again", "again.part"],
   );
   copy.close();
   reader.close();
+  store.close();
+});
+
+/** Run `step` when this store's backup is about to write its copy. */
+function duringBackup(store: LcmStore, step: (part: string) => void): void {
+  const { db } = store as unknown as { db: DatabaseSync };
+  const prepare = db.prepare.bind(db);
+  db.prepare = (sql) => {
+    if (!sql.startsWith("VACUUM INTO")) return prepare(sql);
+    return { run: (part: string) => (step(part), prepare(sql).run(part)) } as never;
+  };
+}
+
+test("backup: two at the same moment to one path leave one whole copy", () => {
+  const dir = mkdtempSync(join(tmpdir(), "lcm-backup-"));
+  const [first, second] = ["a", "b"].map((name) => {
+    const store = new LcmStore(join(dir, `${name}.db`));
+    store.insertMessage({ entryId: name, role: "user", text: name, tokens: 1, timestamp: 1 });
+    return store;
+  }) as [LcmStore, LcmStore];
+  const out = join(dir, "copies", "out");
+  duringBackup(second, () => {
+    const parts = readdirSync(join(dir, "copies")).filter((name) => name.endsWith(".part"));
+    assert.equal(parts.length, 2, "each has a file of its own");
+  });
+  duringBackup(first, () => second.backup(out));
+  assert.throws(() => first.backup(out), /is a file at .* already/);
+  const copy = new LcmStore(out);
+  assert.deepEqual(
+    copy.allMessages().map((m) => m.entryId),
+    ["b"],
+  );
+  for (const store of [copy, first, second]) store.close();
+  assert.deepEqual(readdirSync(join(dir, "copies")), ["out"]);
+});
+
+test("backup: one that fails leaves nothing behind", () => {
+  const dir = mkdtempSync(join(tmpdir(), "lcm-backup-"));
+  const store = new LcmStore(join(dir, "store.db"));
+  duringBackup(store, (part) => {
+    writeFileSync(`${part}-journal`, "");
+    throw new Error("disk full");
+  });
+  assert.throws(() => store.backup(join(dir, "copies", "out")), /disk full/);
+  assert.deepEqual(readdirSync(join(dir, "copies")), []);
   store.close();
 });

@@ -638,7 +638,7 @@ test("command: doctor and diagnose name leftover files, not the stores of other 
       const said = notifications.at(-1)!;
       assert.match(
         said,
-        /orphan-sidecar \(info\).* 1 x these files belong to a store that is gone/,
+        /orphan-sidecar \(info\).* 1 x these files are left from a store that is gone/,
       );
       assert.ok(said.includes("feedfeedfeedfeed.db-wal"), said);
       const finding = said.slice(said.indexOf("orphan-sidecar"), said.indexOf("feedfeed"));

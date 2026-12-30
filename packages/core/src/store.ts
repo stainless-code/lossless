@@ -1,7 +1,9 @@
+import { randomBytes } from "node:crypto";
 import {
   chmodSync,
   closeSync,
   existsSync,
+  linkSync,
   mkdirSync,
   openSync,
   readFileSync,
@@ -125,8 +127,13 @@ export interface IntegritySnapshot {
   orphanSidecars: string[];
 }
 
-/** The log and index files whose database is gone. A store without a session is
- * none of these: no file says so, and the store of another session looks the same. */
+/** What a backup writes to until it is whole. */
+const BACKUP_PART = /\.[0-9a-f]{8}\.part(?:-journal)?$/;
+const BACKUP_IS_DEAD_MS = 3_600_000;
+
+/** The log and index files whose database is gone, and the parts of backups that
+ * nobody has written to for an hour. A store without a session is none of these:
+ * no file says so, and the store of another session looks the same. */
 function leftoverFiles(dbPath: string): string[] {
   if (dbPath === ":memory:") return [];
   const dir = dirname(dbPath);
@@ -138,9 +145,16 @@ function leftoverFiles(dbPath: string): string[] {
   }
   const present = new Set(names);
   const store = `${extname(dbPath)}-`;
+  const isLeft = (name: string): boolean => {
+    if (BACKUP_PART.test(name)) {
+      const part = statSync(join(dir, name), { throwIfNoEntry: false });
+      return part !== undefined && part.mtimeMs < Date.now() - BACKUP_IS_DEAD_MS;
+    }
+    const isLog = /-(?:wal|shm)$/.test(name) && name.slice(0, -3).endsWith(store);
+    return isLog && !present.has(name.slice(0, -4));
+  };
   return names
-    .filter((name) => /-(?:wal|shm)$/.test(name) && name.slice(0, -3).endsWith(store))
-    .filter((name) => !present.has(name.slice(0, -4)))
+    .filter(isLeft)
     .map((name) => join(dir, name))
     .sort();
 }
@@ -1931,20 +1945,30 @@ export class LcmStore {
    * connection reads, the newest messages are only in the log beside it. */
   backup(backupPath: string): void {
     mkdirSync(dirname(backupPath), { recursive: true, mode: 0o700 });
-    if ((statSync(backupPath, { throwIfNoEntry: false })?.size ?? 0) > 0) {
-      throw new Error(`there is a file at ${backupPath} already; name another one or delete it`);
-    }
-    // Under another name until it is whole, so that a backup that is killed never
-    // looks like one. SQLite takes an empty file, and this one is private.
-    const part = `${backupPath}.part`;
-    rmSync(part, { force: true });
+    const refuseTaken = (): void => {
+      const taken = statSync(backupPath, { throwIfNoEntry: false });
+      if (taken?.isDirectory()) throw new Error(`there is a folder at ${backupPath}; name a file`);
+      if ((taken?.size ?? 0) > 0) {
+        throw new Error(`there is a file at ${backupPath} already; name another one or delete it`);
+      }
+    };
+    refuseTaken();
+    // Under a name of its own until it is whole, so that a backup that is killed
+    // never looks like one, and two at once do not write into one file. SQLite
+    // takes an empty file, and this one is private.
+    const part = `${backupPath}.${randomBytes(4).toString("hex")}.part`;
     closeSync(openSync(part, "wx", 0o600));
     try {
       this.db.prepare("VACUUM INTO ?").run(part);
-      renameSync(part, backupPath);
-    } catch (error) {
-      rmSync(part, { force: true });
-      throw error;
+      try {
+        linkSync(part, backupPath);
+      } catch {
+        // The name is taken by now, or the file system knows no links.
+        refuseTaken();
+        renameSync(part, backupPath);
+      }
+    } finally {
+      for (const left of [part, `${part}-journal`]) rmSync(left, { force: true });
     }
   }
 
