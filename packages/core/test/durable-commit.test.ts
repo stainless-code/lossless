@@ -454,18 +454,18 @@ test("runs: a running pass tells when it last got on, a dead one tells nothing",
   const path = join(mkdtempSync(join(tmpdir(), "lcm-got-on-")), "s.db");
   const store = new LcmStore(path);
   const other = new LcmStore(path);
-  assert.equal(store.runGotOnAt(), undefined);
+  assert.deepEqual(store.runsGotOnAt(), []);
   const raw = new DatabaseSync(path);
   // The writer of this one is gone.
   raw
     .prepare("INSERT INTO runs (token, pid, session, started_at) VALUES ('dead', ?, 's', ?)")
     .run(2 ** 30, Date.now());
-  assert.equal(store.runGotOnAt(), undefined);
+  assert.deepEqual(store.runsGotOnAt(), []);
 
   const { token } = other.openRun({ session: "s" });
   const at = Date.now() + 1000;
   raw.prepare("UPDATE runs SET started_at = ? WHERE token = ?").run(at, token);
-  assert.equal(store.runGotOnAt(), at, "its beginning, before it has stored anything");
+  assert.deepEqual(store.runsGotOnAt(), [at], "its beginning, before it has stored anything");
   store.insertMessage({ entryId: "a", role: "user", text: "a", tokens: 1, timestamp: 1 });
   other.insertSummary({
     kind: "leaf",
@@ -478,8 +478,8 @@ test("runs: a running pass tells when it last got on, a dead one tells nothing",
     run: token,
   });
   raw.prepare("UPDATE summaries SET created_at = ?").run(at + 4000);
-  assert.equal(store.runGotOnAt(), at + 4000);
+  assert.deepEqual(store.runsGotOnAt(), [at + 4000]);
   other.commitRun(token);
-  assert.equal(store.runGotOnAt(), undefined);
+  assert.deepEqual(store.runsGotOnAt(), []);
   for (const handle of [raw, other, store]) handle.close();
 });

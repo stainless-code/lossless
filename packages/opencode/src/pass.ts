@@ -45,12 +45,10 @@ export interface PassOptions {
   /** Checked before the pass starts. `generate.text` takes no signal, so a call
    * already running cannot be cancelled. */
   readonly signal?: AbortSignal;
-  /** How long to wait for a running pass that stores nothing new. */
-  readonly stalledMs?: number;
 }
 
 /** A model that does not answer holds a pass up for many minutes, since the host waits
- * five for each call. A pass that stores nothing new for this long does not keep
+ * five or more for each call. A pass that stores nothing new for this long does not keep
  * others from starting. */
 const STALLED_MS = 30_000;
 const LOOK_EVERY_MS = 100;
@@ -58,10 +56,11 @@ const LOOK_EVERY_MS = 100;
 /** Whether a pass of this session is running and gets on. Two of them side by side ask
  * for the same summaries, and somebody pays twice. The store knows of every pass, also
  * of one that a reloaded plugin or another process has started. */
-export function isPassGettingOn(store: LcmStore, stalledMs = STALLED_MS): boolean {
-  const at = store.runGotOnAt();
-  // A time far in the future comes from a clock that was set back since.
-  return at !== undefined && Math.abs(Date.now() - at) < stalledMs;
+export function isPassGettingOn(store: LcmStore): boolean {
+  const now = Date.now();
+  // A time far in the future comes from a clock that was set back since. It says nothing
+  // about that run, and nothing about the others.
+  return store.runsGotOnAt().some((at) => Math.abs(now - at) < STALLED_MS);
 }
 
 /** What one pass saw the model answer. The engine's ladder turns a dead or
@@ -146,7 +145,7 @@ export async function runLosslessPass(
     record({ outcome: "nothing", answers: tally.answers, reason: "store-closed" });
     return { kind: "nothing", reason: "store-closed", ingested: 0 };
   };
-  if (isPassGettingOn(store, opts.stalledMs)) {
+  if (isPassGettingOn(store)) {
     // The next request starts one again if something is still missing then.
     if (stage === "async") {
       record({ outcome: "nothing", answers: 0, reason: "pass-running" });
@@ -154,7 +153,7 @@ export async function runLosslessPass(
     }
     // After it, the engine does only what is missing.
     const from = Date.now();
-    while (!store.isClosed && isPassGettingOn(store, opts.stalledMs)) {
+    while (!store.isClosed && isPassGettingOn(store)) {
       await new Promise((resolve) => setTimeout(resolve, LOOK_EVERY_MS));
     }
     if (store.isClosed) return endedByClose();

@@ -193,9 +193,9 @@ export function formatMetricsReport(rows: readonly unknown[], sessionID: string)
   ).length;
   if (inVain > 0) {
     lines.push(
-      `no answer: in ${inVain} pass(es), the summarizer sent nothing until OpenCode gave up waiting. ` +
-        "The pass then ended without asking again. " +
-        "`headerTimeout` in the provider's settings makes this wait shorter.",
+      `no answer: in ${inVain} pass(es), OpenCode gave up waiting for the summarizer. ` +
+        "The pass then ended without asking again. Two settings of the provider make the wait shorter: " +
+        "`headerTimeout` until the answer begins, and `chunkTimeout` when it stops in the middle.",
     );
   }
 

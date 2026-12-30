@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
 import { ingestEntries, LcmStore, metricsPath, type AlignedEntry } from "lossless-core";
-import { describe, expect, it, vi } from "vite-plus/test";
+import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 
 import type { GenerateText, ModelDomain, OpencodeContext } from "../src/host.ts";
 import { runLosslessPass } from "../src/pass.ts";
@@ -411,7 +411,7 @@ describe("a pass while another one of the session is running", () => {
   }
 
   let sessions = 0;
-  function twoPasses(stalledMs?: number) {
+  function twoPasses() {
     // What the summarizer has gone through in another test counts for its session.
     const session = `ses_two_${++sessions}`;
     const { store, path, entries } = seeded(session);
@@ -426,7 +426,6 @@ describe("a pass while another one of the session is running", () => {
     const pass = (stage: "async" | "blocking" | "direct") =>
       runLosslessPass(deps, session, entries, {
         stage,
-        ...(stalledMs === undefined ? {} : { stalledMs }),
       });
     return { store, path, model, rows, pass, entries };
   }
@@ -472,8 +471,20 @@ describe("a pass while another one of the session is running", () => {
     store.close();
   });
 
+  /** A clock that only this moves. Timers run on, so a slow machine changes nothing. */
+  function clock() {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    onTestFinished(() => void vi.useRealTimers());
+    return { pass: (ms: number) => vi.setSystemTime(Date.now() + ms) };
+  }
+  async function until(check: () => boolean) {
+    for (let i = 0; !check() && i < 2_000; i++) await new Promise((r) => setTimeout(r, 5));
+    expect(check()).toBe(true);
+  }
+
   it("waits longer than that for one that stores something from time to time", async () => {
-    const { store, model, rows, pass, entries } = twoPasses(400);
+    const time = clock();
+    const { store, path, model, rows, pass, entries } = twoPasses();
     const more = Array.from({ length: 6 }, (_, i) => ({
       entryId: `${entries[0]!.entryId}_${i}`,
       role: "user" as const,
@@ -483,32 +494,37 @@ describe("a pass while another one of the session is running", () => {
     ingestEntries(store, more);
     entries.push(...more);
     const first = pass("async");
-    await started(model);
-    const from = Date.now();
+    await until(() => model.prompts.length > 0);
     const second = pass("blocking");
     let isDone = false;
     const both = Promise.all([first, second]).finally(() => (isDone = true));
-    while (!isDone && Date.now() - from < 8_000) {
+    while (!isDone) {
+      const stored = countRows(path, "1 = 1");
+      time.pass(20_000);
+      // The second one looks, and finds that the first one got on 20 s ago.
+      await settle();
       model.answer();
-      await new Promise((resolve) => setTimeout(resolve, 150));
+      await until(() => isDone || countRows(path, "1 = 1") > stored);
     }
     await both;
     const awaited = rows.find((row) => row.kind === "compaction-awaited");
     expect(awaited).toMatchObject({ timedOut: false });
-    expect(Number(awaited?.elapsedMs)).toBeGreaterThan(400);
+    expect(Number(awaited?.elapsedMs)).toBeGreaterThan(30_000);
     expect(new Set(model.prompts).size).toBe(model.prompts.length);
     store.close();
   });
 
   it("starts in the background again when the running one gets nowhere", async () => {
-    const { store, model, pass } = twoPasses(200);
+    const time = clock();
+    const { store, model, pass } = twoPasses();
     const first = pass("blocking");
-    await started(model);
+    await until(() => model.prompts.length > 0);
     const asked = model.prompts.length;
     // Nobody has looked at the first one meanwhile. Its own beginning counts.
-    await new Promise((resolve) => setTimeout(resolve, 300));
+    time.pass(31_000);
     const second = pass("async");
-    await vi.waitFor(() => expect(model.prompts.length).toBeGreaterThan(asked));
+    await until(() => model.prompts.length > asked);
+    vi.useRealTimers();
     await finish(model, first, second);
     store.close();
   });
@@ -555,16 +571,37 @@ describe("a pass while another one of the session is running", () => {
     store.close();
   });
 
-  it("goes on by itself when the other one gets nowhere", async () => {
-    const { store, model, rows, pass } = twoPasses(60);
-    const first = pass("async");
+  it("sees the one that gets on beside another from before the clock was set back", async () => {
+    const { store, path, model, pass } = twoPasses();
+    const { token } = store.openRun({ session: "s" });
+    const raw = new DatabaseSync(path);
+    raw.prepare("UPDATE runs SET started_at = ?").run(Date.now() + 3_600_000);
+    raw.close();
+    const first = pass("blocking");
     await started(model);
+    expect(await pass("async")).toMatchObject({ reason: "pass-running" });
+    await finish(model, first);
+    store.abandonRun(token);
+    store.close();
+  });
+
+  it("goes on by itself when the other one gets nowhere", async () => {
+    const time = clock();
+    const { store, model, rows, pass } = twoPasses();
+    const first = pass("async");
+    await until(() => model.prompts.length > 0);
     const asked = model.prompts.length;
+    const looks = vi.spyOn(store, "runsGotOnAt");
     const second = pass("blocking");
-    await vi.waitFor(() => expect(model.prompts.length).toBeGreaterThan(asked));
+    // It has looked twice, so it waits.
+    await until(() => looks.mock.calls.length > 1);
+    expect(model.prompts).toHaveLength(asked);
+    time.pass(31_000);
+    await until(() => model.prompts.length > asked);
     expect(rows).toContainEqual(
       expect.objectContaining({ kind: "compaction-awaited", timedOut: true }),
     );
+    vi.useRealTimers();
     await finish(model, first, second);
     store.close();
   });
