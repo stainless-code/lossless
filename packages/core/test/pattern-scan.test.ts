@@ -126,8 +126,9 @@ test("pattern scan: the deadline stops the scan and keeps what it found", () => 
     offset: 0,
     limit: 20,
     perRowChars: PATTERN_ROW_CHARS,
-    deadlineAt: 11,
-    now: () => (clock += 2),
+    // What is left on this clock is also a real limit, so it has to be long enough.
+    deadlineAt: 1_100,
+    now: () => (clock += 200),
   });
   assert.equal(outcome.stopped, "deadline");
   assert.equal(outcome.hits.length, 2, "the hits before the cut stand");
@@ -199,7 +200,8 @@ test("pattern scan: a pattern that would run for years ends at the deadline", ()
     offset: 0,
     limit: 20,
     perRowChars: PATTERN_ROW_CHARS,
-    deadlineAt: Date.now() + 100,
+    // Bun gives up by itself after 500 ms.
+    deadlineAt: Date.now() + 300,
     now: Date.now,
   });
   assert.equal(outcome.stopped, "deadline");
@@ -273,7 +275,7 @@ test.skipIf(!bun)("pattern scan: Bun is stopped too, where its own limit does no
     const row = (rowid, text) => ({ rowid, entryId: "e" + rowid, role: "user", text, removed: false });
     const outcome = scanRows([row(1, "a b"), row(2, "a".repeat(50_000))], {
       pattern: compilePattern(".*.*.*b", false).pattern, offset: 0, limit: 20,
-      perRowChars: 200_000, deadlineAt: Date.now() + 300, now: Date.now,
+      perRowChars: 200_000, deadlineAt: Date.now() + 900, now: Date.now,
     });
     console.log(outcome.stopped, outcome.hits.length, outcome.lastEntryId, outcome.cutEntryId);`;
   const { stdout } = spawnSync("bun", ["-e", script], {
