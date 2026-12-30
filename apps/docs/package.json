@@ -5,7 +5,7 @@
   "scripts": {
     "api": "bun scripts/write-api.ts",
     "audit": "blume audit --fail-on error --skip html_too_large",
-    "build": "blume build && bun scripts/write-addresses.ts && bun scripts/write-agent-pages.ts",
+    "build": "blume build && bun scripts/write-addresses.ts && bun scripts/write-agent-pages.ts && bun scripts/write-lists.ts",
     "check": "blume check",
     "check:addresses": "bun scripts/check-addresses.ts",
     "check:content": "bun scripts/check-content.ts",
