@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -372,6 +373,55 @@ test("an import is refused while a run holds the store, and allowed after it clo
   const after = importTranscript(s, []);
   assert.doesNotMatch(String(after.refused ?? ""), /in flight/);
   s.close();
+  rmSync(f.dir, { recursive: true, force: true });
+});
+
+/** A run that some process opened at `startedAt`, which the store still holds. */
+function leaveRun(path: string, pid: number, startedAt: number): void {
+  const raw = new DatabaseSync(path);
+  raw.prepare("DELETE FROM runs").run();
+  raw
+    .prepare("INSERT INTO runs (token, pid, started_at) VALUES ('left', ?, ?)")
+    .run(pid, startedAt);
+  raw.close();
+}
+
+test("a leftover run is dead when its pid belongs to a process that started later", () => {
+  const f = fixture();
+  const live = (pid: number, startedAt: number) => {
+    leaveRun(f.path, pid, startedAt);
+    return f.store.hasLiveRun();
+  };
+  // A server in a container gets the same pid after each restart.
+  assert.equal(live(process.pid, Math.floor(performance.timeOrigin) - 1), false);
+  assert.equal(live(process.pid, Date.now()), true, "another handle in this process");
+  const other = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { stdio: "ignore" });
+  try {
+    assert.equal(live(other.pid!, Date.now()), true);
+    if (process.platform === "linux") assert.equal(live(other.pid!, Date.now() - 60_000), false);
+    assert.equal(live(other.pid!, Date.now() - 7 * 3_600_000), false, "no pass runs for hours");
+  } finally {
+    other.kill("SIGKILL");
+  }
+  leaveRun(f.path, process.pid, 0);
+  f.store.openRun();
+  const raw = new DatabaseSync(f.path);
+  assert.equal(Number(raw.prepare("SELECT COUNT(*) AS c FROM runs").get()!.c), 1, "it is cleared");
+  raw.close();
+  f.store.close();
+  rmSync(f.dir, { recursive: true, force: true });
+});
+
+test("a pass that was taken for a dead one stores nothing", () => {
+  const f = fixture();
+  const { token } = f.store.openRun();
+  const view = f.store.forRun(token);
+  view.insertSummary(leaf());
+  leaveRun(f.path, process.pid, Date.now());
+  assert.throws(() => view.insertSummary(leaf({ lastEntryId: "e0" })), /taken for a dead one/);
+  assert.deepEqual(f.store.commitRun(token), { committed: 0, dropped: 1 });
+  assert.deepEqual(f.store.allSummaries(), []);
+  f.store.close();
   rmSync(f.dir, { recursive: true, force: true });
 });
 
