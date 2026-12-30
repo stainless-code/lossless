@@ -434,6 +434,19 @@ describe("a query over past sessions", () => {
     expect(search("token", { limit: 1 }).hits).toHaveLength(1);
   });
 
+  it("finds undone messages only when asked for them, in both places", () => {
+    const undone = refOf("undone", ["a RefreshGuard", "tokenRefreshGuard"]);
+    const store = new LcmStore(undone.storePath);
+    store.setRemoved(["e0", "e1"], 1);
+    store.close();
+    expect(search("RefreshGuard", {}, [undone]).hits).toEqual([]);
+    const { hits } = search("RefreshGuard", { includeRemoved: true }, [undone]);
+    expect(hits.map((hit) => [hit.entryId, hit.removed])).toEqual([
+      ["e0", true],
+      ["e1", true],
+    ]);
+  });
+
   it("gives one session no more than its share, over both places", () => {
     const many = refOf("many", [...Array(4).fill("token"), ...Array(9).fill("tokenRefresh")]);
     const found = search("token", { perSession: 6 }, [many, refs[1]!]);

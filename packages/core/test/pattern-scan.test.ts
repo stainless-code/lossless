@@ -294,17 +294,22 @@ test.skipIf(!bun)("pattern scan: Bun is stopped too, where its own limit does no
   const script = `
     const { compilePattern, scanRows } = await import(${module});
     const row = (rowid, text) => ({ rowid, entryId: "e" + rowid, role: "user", text, removed: false });
-    const outcome = scanRows([row(1, "a b"), row(2, "a".repeat(50_000))], {
-      pattern: compilePattern(".*.*.*b", false).pattern, offset: 0, limit: 20,
-      perRowChars: 200_000, deadlineAt: Date.now() + 900, now: Date.now,
-    });
-    console.log(outcome.stopped, outcome.hits.length, outcome.lastEntryId, outcome.cutEntryId);`;
+    const scan = (source, texts) => {
+      const outcome = scanRows(texts.map((text, i) => row(i + 1, text)), {
+        pattern: compilePattern(source, false).pattern, offset: 0, limit: 20,
+        perRowChars: 200_000, deadlineAt: Date.now() + 900, now: Date.now,
+      });
+      console.log(outcome.stopped, outcome.hits.length, outcome.lastEntryId, outcome.cutEntryId);
+    };
+    scan(".*.*.*b", ["a b", "a".repeat(50_000)]);
+    // The match in front of the place where it gets stuck counts.
+    scan("hit|.*.*.*b", ["nothing", "hit " + "a".repeat(50_000)]);`;
   const { stdout } = spawnSync("bun", ["-e", script], {
     encoding: "utf8",
     timeout: 60_000,
     killSignal: "SIGKILL",
   });
-  assert.equal(stdout.trim(), "deadline 1 e1 e2");
+  assert.equal(stdout.trim(), "deadline 1 e1 e2\ndeadline 1 e2 undefined");
 });
 
 test.skipIf(!bun)(

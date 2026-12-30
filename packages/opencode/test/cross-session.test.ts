@@ -207,6 +207,20 @@ describe("cross-session recall", () => {
     });
   });
 
+  it("finds undone messages of a past session only when asked for them", () => {
+    const dir = tempDir();
+    seed(dir, PAST, ["the ORCHID plan", "another plan"]);
+    const store = new LcmStore(join(dir, `${PAST}.sqlite`));
+    store.setRemoved([`${PAST}:prompt:msg_1`], 1);
+    store.close();
+    const { sidecars, recall } = deps(dir);
+    const ask = (more: object) =>
+      grepAnswer(recall, contextOf(CURRENT), { query: "ORCHID", scope: "all_sessions", ...more });
+    expect(ask({})).toContain("No matches in 1 past session(s)");
+    expect(ask({ include_removed: true })).toMatch(/\[removed\] the ORCHID plan/);
+    sidecars.close();
+  });
+
   it("labels a hit from another sidecar and never reads the calling session", () => {
     const dir = tempDir();
     seed(dir, CURRENT, ["the passphrase is MARIGOLD-4421"]);

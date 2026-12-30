@@ -122,6 +122,7 @@ export function searchPastSessions(
     toolName?: string;
     /** Only these. Every past session by default. */
     project?: ProjectSessions;
+    includeRemoved?: boolean;
   } = {},
 ): PastSearchResult {
   const now = opts.now ?? deps.now ?? Date.now;
@@ -152,6 +153,7 @@ export function searchPastSessions(
           ...(opts.dateStart === undefined ? {} : { dateStart: opts.dateStart }),
           ...(opts.dateEnd === undefined ? {} : { dateEnd: opts.dateEnd }),
           ...(opts.toolName === undefined ? {} : { toolName: opts.toolName }),
+          ...(opts.includeRemoved === true ? { includeRemoved: true } : {}),
           now,
           look,
           textDeadlineAt: deadline,

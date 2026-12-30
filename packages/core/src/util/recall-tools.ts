@@ -108,7 +108,10 @@ export function grepAnswer(deps: RecallToolDeps, callerSessionID: string, input:
     return "LCM: the reader is session-scoped, so it cannot search past sessions.";
   }
   if (scope !== "session") {
-    return grepPastSessions(deps, session, query, scope, started, args.limit, filters);
+    return grepPastSessions(deps, session, query, scope, started, args.limit, {
+      ...filters,
+      ...(args.include_removed === true ? { includeRemoved: true } : {}),
+    });
   }
   const store = deps.storeFor(callerSessionID);
   if (!store) {
@@ -147,6 +150,7 @@ export interface GrepFilterArgs {
   dateStart?: number;
   dateEnd?: number;
   toolName?: string;
+  includeRemoved?: boolean;
 }
 
 function readGrepFilters(args: Record<string, unknown>): GrepFilterArgs | string {

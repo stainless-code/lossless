@@ -614,12 +614,15 @@ function patternView(
     );
   }
   const after = outcome.cutEntryId ?? outcome.lastEntryId;
+  // What was passed over already must not be passed over again behind it.
+  const offsetLeft = Math.max(0, params.offset - outcome.skipped);
+  const resume = `pass after "${after}"${params.offset > 0 ? ` and offset ${offsetLeft}` : ""}`;
   if (outcome.stopped === "deadline" && !isCut) {
     lines.push(
       outcome.cutEntryId !== undefined
-        ? `… message "${outcome.cutEntryId}" was not searched to its end within ${PATTERN_DEADLINE_MS}ms; pass after "${after}" to go on behind it, or narrow the pattern.`
+        ? `… message "${outcome.cutEntryId}" was not searched to its end within ${PATTERN_DEADLINE_MS}ms; ${resume} to go on behind it, or narrow the pattern.`
         : after !== undefined
-          ? `… scanning stopped at ${PATTERN_DEADLINE_MS}ms after ${outcome.rows} message(s); pass after "${after}" to continue from there, or narrow the pattern.`
+          ? `… scanning stopped at ${PATTERN_DEADLINE_MS}ms after ${outcome.rows} message(s); ${resume} to continue from there, or narrow the pattern.`
           : `… nothing was searched within ${PATTERN_DEADLINE_MS}ms; run the same search again.`,
     );
   }
@@ -730,6 +733,7 @@ function scanPaged(
       break;
     }
   }
+  collected.skipped = skipped;
   return collected;
 }
 
