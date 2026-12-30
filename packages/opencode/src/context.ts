@@ -278,7 +278,7 @@ export function createContextProjector(deps: ProjectorDeps): Projector {
 
     let head: string | undefined;
     if (checkpoint !== undefined) {
-      head = checkpointText(event.messages, checkpoint);
+      head = checkpointText(event.messages, checkpoint, redact);
       if (head === undefined) {
         record(sessionID, {
           action: "bail",

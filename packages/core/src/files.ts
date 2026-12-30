@@ -142,11 +142,14 @@ function delimiterOf(text: string): string | undefined {
   return undefined;
 }
 
+/** Lines and names are read from the masked text, because a key can span lines.
+ * Counts are those of the body. */
 export function structureOf(
   kind: FileKind,
   path: string,
   text: string,
   redact: Redact = verbatim,
+  masked: string = redact(text),
 ): string {
   switch (kind) {
     case "json":
@@ -155,11 +158,11 @@ export function structureOf(
       return jsonlStructure(text, redact);
     case "csv":
     case "tsv":
-      return tableStructure(text, redact);
+      return tableStructure(text, masked);
     case "code":
-      return codeStructure(path, text, redact);
+      return codeStructure(path, text, masked);
     case "text":
-      return textStructure(text, redact);
+      return textStructure(text, masked);
     default: {
       const _exhaustive: never = kind;
       return _exhaustive;
@@ -173,7 +176,8 @@ export function previewOf(
   text: string,
   redact: Redact = verbatim,
 ): string {
-  return `${structureOf(kind, path, text, redact)}\n${headPreview(redact(text))}`;
+  const masked = redact(text);
+  return `${structureOf(kind, path, text, redact, masked)}\n${headPreview(masked)}`;
 }
 
 function shapeOf(value: unknown): string {
@@ -213,7 +217,7 @@ function jsonStructure(text: string, redact: Redact): string {
     const first = parsed[0];
     const keys =
       first && typeof first === "object" && !Array.isArray(first)
-        ? `, keys: ${nameList(Object.keys(first), redact)}`
+        ? `, keys: ${nameList(Object.keys(first).map(redact))}`
         : "";
     return `${shapeOf(parsed)}${keys}`;
   }
@@ -225,7 +229,7 @@ function jsonStructure(text: string, redact: Redact): string {
       .filter((k) => typeof (parsed as Record<string, unknown>)[k] === "object")
       .slice(0, 3)
       .map((k) => `${redact(k)}: ${shapeOf((parsed as Record<string, unknown>)[k])}`);
-    return `object with ${keys.length} key(s): ${nameList(keys, redact)}${nested.length > 0 ? `; nested ${nested.join("; ")}` : ""}`;
+    return `object with ${keys.length} key(s): ${nameList(keys.map(redact))}${nested.length > 0 ? `; nested ${nested.join("; ")}` : ""}`;
   }
   return `JSON ${typeof parsed}`;
 }
@@ -235,7 +239,7 @@ function jsonlStructure(text: string, redact: Redact): string {
   const first = firstParsedRow(lines);
   if (first === undefined) return `${lines.length} JSON rows`;
   const keys = Object.keys(first);
-  return `${lines.length} JSON rows; first row keys: ${nameList(keys, redact)}`;
+  return `${lines.length} JSON rows; first row keys: ${nameList(keys.map(redact))}`;
 }
 
 function firstParsedRow(lines: string[]): Record<string, unknown> | undefined {
@@ -251,12 +255,12 @@ function firstParsedRow(lines: string[]): Record<string, unknown> | undefined {
   return undefined;
 }
 
-function tableStructure(text: string, redact: Redact): string {
+function tableStructure(text: string, masked: string): string {
   const lines = text.split("\n").filter((l) => l.trim().length > 0);
-  const header = lines[0] ?? "";
+  const header = firstLine(masked);
   const delimiter = text.includes("\t") ? "\t" : ",";
   const columns = header.split(delimiter).map((c) => c.trim());
-  return `${lines.length} rows, ${columns.length} columns: ${nameList(columns, redact)}`;
+  return `${lines.length} rows, ${columns.length} columns: ${nameList(columns)}`;
 }
 
 const DECLARATION_MODIFIERS =
@@ -272,14 +276,14 @@ const SQL_STATEMENT =
 
 const HEADING = /^#{1,6}\s+(.+)$/;
 
-function codeStructure(path: string, text: string, redact: Redact): string {
+function codeStructure(path: string, text: string, masked: string): string {
   const language = languageOf(path);
   const lines = lineCount(text);
-  if (language === "Markdown") return headingStructure(text, lines, redact);
-  if (language === "SQL") return sqlStructure(text, lines, redact);
-  const declarations = topLevelDeclarations(text, language);
+  if (language === "Markdown") return headingStructure(masked, lines);
+  if (language === "SQL") return sqlStructure(masked, lines);
+  const declarations = topLevelDeclarations(masked, language);
   if (declarations.length === 0) return `${language}, ${lines} lines`;
-  return `${language}, ${lines} lines; ${declarations.length} top-level declaration(s): ${nameList(declarations, redact)}`;
+  return `${language}, ${lines} lines; ${declarations.length} top-level declaration(s): ${nameList(declarations)}`;
 }
 
 /** Declarations come from lines with no leading whitespace, which is what
@@ -302,38 +306,41 @@ function topLevelDeclarations(text: string, language: string): string[] {
   return found;
 }
 
-function sqlStructure(text: string, lines: number, redact: Redact): string {
+function sqlStructure(text: string, lines: number): string {
   const found: string[] = [];
   for (const line of text.split("\n")) {
     const statement = line.replace(DECLARATION_MODIFIERS, "").match(SQL_STATEMENT);
     if (statement) found.push(`${statement[1]!.toLowerCase()} ${statement[2]}`);
   }
   if (found.length === 0) return `SQL, ${lines} lines`;
-  return `SQL, ${lines} lines; ${found.length} statement(s): ${nameList(found, redact)}`;
+  return `SQL, ${lines} lines; ${found.length} statement(s): ${nameList(found)}`;
 }
 
-function headingStructure(text: string, lines: number, redact: Redact): string {
+function headingStructure(text: string, lines: number): string {
   const headings: string[] = [];
   for (const line of text.split("\n")) {
     const heading = line.match(HEADING);
     if (heading) headings.push(`${line.match(/^#+/)?.[0] ?? "#"} ${heading[1]!.trim()}`);
   }
   if (headings.length === 0) return `Markdown, ${lines} lines`;
-  return `Markdown, ${lines} lines; ${headings.length} heading(s): ${nameList(headings, redact)}`;
+  return `Markdown, ${lines} lines; ${headings.length} heading(s): ${nameList(headings)}`;
 }
 
-function textStructure(text: string, redact: Redact): string {
+function firstLine(text: string): string {
+  return text.split("\n").find((l) => l.trim().length > 0) ?? "";
+}
+
+function textStructure(text: string, masked: string): string {
   const lines = lineCount(text);
   const paragraphs = text.split(/\n\s*\n/).filter((p) => p.trim().length > 0).length;
-  const first = text.split("\n").find((l) => l.trim().length > 0) ?? "";
-  return `${lines} lines, ${paragraphs} paragraph(s); first line: ${clip(redact(first.trim()), 80)}`;
+  return `${lines} lines, ${paragraphs} paragraph(s); first line: ${clip(firstLine(masked).trim(), 80)}`;
 }
 
 const NAME_BUDGET = 12;
 const NAME_CHARS = 60;
 
-function nameList(names: string[], redact: Redact): string {
-  const shown = names.slice(0, NAME_BUDGET).map((n) => clip(redact(n), NAME_CHARS));
+function nameList(names: string[]): string {
+  const shown = names.slice(0, NAME_BUDGET).map((n) => clip(n, NAME_CHARS));
   const more = names.length - shown.length;
   return more > 0 ? `${shown.join(", ")} (+${more} more)` : shown.join(", ");
 }

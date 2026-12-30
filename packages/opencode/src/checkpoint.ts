@@ -12,14 +12,17 @@ import type { StoredCheckpoint } from "./map.ts";
 /** The host's own rendering of the checkpoint message, or undefined when the
  * outgoing draft does not begin with the stored checkpoint. The id is the
  * check: a different head means the draft and the stored history disagree, and
- * the caller leaves the request alone. */
+ * the caller leaves the request alone. An older version can have stored a key in
+ * it, and the caller sends the text again, so it is masked here. */
 export function checkpointText(
   messages: readonly unknown[],
   checkpoint: StoredCheckpoint,
+  redact: (text: string) => string,
 ): string | undefined {
   const head = messages[0];
   if (!isRecord(head) || head.role !== "user" || head.id !== checkpoint.messageID) return undefined;
-  return textOf(head.content);
+  const text = textOf(head.content);
+  return text === undefined ? undefined : redact(text);
 }
 
 /** The nodes the marker names, in the order the checkpoint rendered them.

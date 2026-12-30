@@ -246,11 +246,18 @@ refused rather than quietly printing the block.
   the session contained, verbatim and unrewritten.
 - Redaction is best-effort pattern matching, not a hard security boundary. It
   runs on the way out, at every seam that hands stored text to a model, and it
-  never touches a stored row. Provider key shapes are matched exactly. An
-  assignment is rewritten when its value carries a digit, or when it is written
-  the way an env file writes it (`KEY=value`, no space before the `=`). A secret
-  of letters only, or a bare one broken up by punctuation such as a dot, passes
-  through.
+  never touches a stored row. Provider key shapes, private keys, tokens in
+  `Authorization` headers and passwords in addresses (`scheme://name:password@host`)
+  are matched exactly. An assignment is rewritten when its value carries a digit,
+  or when it is written the way an env file writes it (`KEY=value`, no space
+  before the `=`).
+- These pass through: a secret of letters only in code (`password = "correcthorse"`),
+  a bare one broken up by punctuation such as a dot, a password in an address that
+  holds a slash, a quote or a space, a key without a known shape or a telling name
+  next to it, a key split over two messages, the end of a private key without its
+  first line, and anything encoded again, for example a key inside base64.
+- The live messages of the session are not masked. The agent works with them, and
+  the model saw them when they were new.
 - `redactSecrets: false` disables masking on every outbound seam. It changes
   nothing on disk, because storage never consults it. A row that a read masks is
   still in the store, and a later read with the toggle off returns it.

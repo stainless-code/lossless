@@ -121,6 +121,10 @@ export function createReader(deps: ReaderDeps): Reader {
   }
 
   async function expand(sessionID: string, input: unknown): Promise<string> {
+    return deps.redact(await read(sessionID, input));
+  }
+
+  async function read(sessionID: string, input: unknown): Promise<string> {
     const started = Date.now();
     const args = asRecord(input);
     const query = nonEmptyString(args.query);
@@ -195,7 +199,7 @@ export function createReader(deps: ReaderDeps): Reader {
       const prompted = await withTimeout(
         deps.session.prompt({
           sessionID: childID,
-          text: brief(query, prompt, budget, address, store),
+          text: deps.redact(brief(query, prompt, budget, address, store)),
         }),
         remaining(),
       );
@@ -222,14 +226,13 @@ export function createReader(deps: ReaderDeps): Reader {
       }
       const answer = await lastAssistantText(deps.session, childID);
       if (answer === undefined) return "The reader returned no text.";
-      const text = deps.redact(answer);
       outcome = "answered";
-      answerChars = text.length;
+      answerChars = answer.length;
       citedIds = citeIds(answer);
       return [
         "Read the stored history in a child session; findings only.",
         "<recovered_findings>",
-        text,
+        answer,
         "</recovered_findings>",
       ].join("\n");
     } catch (error) {

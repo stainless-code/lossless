@@ -7,6 +7,7 @@ import type {
   SummarizerOutcome,
   SummarizerStage,
 } from "./metrics.ts";
+import { redactSecrets } from "./redact.ts";
 import type { LlmComplete } from "./summarize.ts";
 
 export interface SummarizerConfig {
@@ -106,6 +107,9 @@ export interface MakeLlmOptions {
   span: SummarizedSpan;
   /** Where every row this completer writes goes. Defaults to the metrics log. */
   sink?: MetricsSink;
+  /** Masks what is sent to the model. Every summarizer call leaves through this
+   * completer, so a caller that names nothing still sends no key. */
+  redact?: (text: string) => string;
 }
 
 /** Failed walks in a row before a pass stops calling the model and lets the
@@ -211,6 +215,7 @@ export function makeLlm<Model>(
 ): LlmComplete | null {
   const { session, stage, span } = opts;
   const emit = opts.sink ?? appendMetric;
+  const redact = opts.redact ?? redactSecrets;
   const resolved = resolveModels(host, config);
   const { models } = resolved;
   if (resolved.unresolved.length > 0) reportUnresolved(host.notices, resolved, session, emit);
@@ -420,7 +425,8 @@ export function makeLlm<Model>(
     );
   };
   const complete: LlmComplete = Object.assign(
-    async (systemPrompt: string, userText: string, maxTokens: number): Promise<string> => {
+    async (systemPrompt: string, source: string, maxTokens: number): Promise<string> => {
+      const userText = redact(source);
       // The request's own size is known before it is paid for, which is what makes
       // this a cap rather than a report: the prompt, the source, and the output cap
       // the provider is allowed to charge for.

@@ -128,7 +128,7 @@ export function createCheckpointWriter(deps: CheckpointDeps): CheckpointWriter {
 
     const previous = mapped.checkpoint;
     const previousText =
-      previous === undefined ? undefined : checkpointText(event.messages, previous);
+      previous === undefined ? undefined : checkpointText(event.messages, previous, redact);
     if (previous !== undefined && previousText === undefined) {
       fail("checkpoint-unmapped");
       return;

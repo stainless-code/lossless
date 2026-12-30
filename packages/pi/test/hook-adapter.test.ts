@@ -922,6 +922,41 @@ test("adapter: session_before_compact summarizes only the new span and returns t
   );
 });
 
+test("adapter: a compaction masks a key in Pi's own earlier summary", async () => {
+  const fake = makeFakePi();
+  mod(fake.pi as never);
+  const branchEntries = [
+    msgEntry("e1", "user", "a question"),
+    msgEntry("e2", "assistant", "an answer"),
+    msgEntry("e3", "user", "the next question"),
+  ];
+  const sessionFile = uniqueSessionFile();
+  await startSession(fake.handlers, branchEntries, sessionFile);
+  const ctx = {
+    hasUI: false,
+    model: { provider: "test", id: "test-model" },
+    sessionManager: sessionManagerOf(branchEntries, sessionFile),
+    modelRegistry: {
+      find: () => ({ provider: "test", id: "test-model" }),
+      complete: async () => ({ content: [{ type: "text", text: "new leaf" }] }),
+    },
+  };
+  const res = (await fake.handlers.get("session_before_compact")!(
+    {
+      branchEntries,
+      preparation: {
+        messagesToSummarize: [],
+        turnPrefixMessages: [],
+        firstKeptEntryId: "e3",
+        previousSummary: `earlier, sk-ant-${"Zq7Xw2Lm9Rt4".repeat(2)}`,
+        tokensBefore: 5000,
+      },
+    } as never,
+    ctx as never,
+  )) as { compaction?: { summary?: string } } | undefined;
+  assert.match(res?.compaction?.summary ?? "", /^earlier, \[REDACTED\]\n\n\[lcm:summary /);
+});
+
 test("adapter: the injected projection masks a key a stored node carries", async () => {
   const fake = makeFakePi();
   mod(fake.pi as never);
