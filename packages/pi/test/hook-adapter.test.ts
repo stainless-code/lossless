@@ -421,6 +421,7 @@ test("adapter: context hook cut aligns to entry ids across bash and duplicate-te
     depth: 0,
     firstEntryId: "e1",
     lastEntryId: "e3",
+    messageIds: writer.messagesInSpan("e1", "e3").map((m) => m.id),
   }).id;
   writer.close();
 
@@ -979,6 +980,7 @@ test("adapter: the injected projection masks a key a stored node carries", async
     depth: 0,
     firstEntryId: "e1",
     lastEntryId: "e3",
+    messageIds: writer.messagesInSpan("e1", "e3").map((m) => m.id),
   });
   writer.close();
 
@@ -1637,6 +1639,57 @@ test("adapter: the blocking pass gives up waiting at the bound and records the t
   }
 });
 
+test("adapter: a compaction next to a hanging pass keeps what that pass has stored", async () => {
+  vi.useFakeTimers();
+  try {
+    const fake = makeFakePi();
+    mod(fake.pi as never);
+    const sessionFile = uniqueSessionFile();
+    const entries = agedEntries();
+    await startSession(fake.handlers, entries, sessionFile);
+    const store = new LcmStore(lcmDbPath(sessionFile));
+    // With e2 in a summary, e1 and e3 each get a call of their own.
+    store.insertSummary({
+      kind: "leaf",
+      text: "leaf over e2",
+      tokens: 4,
+      depth: 0,
+      firstEntryId: "e2",
+      lastEntryId: "e2",
+      messageIds: [store.messageByEntryId("e2")!.id],
+    });
+    let hung = false;
+    const complete = async (_model: unknown, request: { messages: unknown }) => {
+      const first = JSON.stringify(request.messages).includes("aged question");
+      if (!first && !hung) {
+        hung = true;
+        await new Promise(() => {});
+      }
+      return { content: [{ type: "text", text: `leaf over ${first ? "e1" : "e3"}` }] };
+    };
+    const ctx = kickCtx(sessionFile, entries, complete as never);
+    const messages = entries.flatMap((e) => sessionEntryToContextMessages(e as never));
+    await fake.handlers.get("context")!({ messages } as never, ctx as never);
+    const blocking = fake.handlers.get("session_before_compact")!(
+      blockingEvent(entries) as never,
+      ctx as never,
+    );
+    await vi.advanceTimersByTimeAsync(21_000);
+    assert.ok(hung);
+    const res = (await blocking) as { compaction?: { summary?: string } } | undefined;
+    assert.deepEqual(res?.compaction?.summary?.match(/leaf over e\d/g), [
+      "leaf over e1",
+      "leaf over e2",
+      "leaf over e3",
+    ]);
+    // The hanging pass never commits, and Pi has dropped the messages.
+    assert.equal(store.frontier("e1", "e3").length, 3);
+    store.close();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 test("adapter: Pi's own head compaction is recorded once, with the occupancy of that turn", async () => {
   const fake = makeFakePi();
   mod(fake.pi as never);
@@ -1963,6 +2016,7 @@ async function pinnedSession(headChars = DWARFED_HEAD, swapEnds: Ending = "ok") 
     depth: 0,
     firstEntryId: "e1",
     lastEntryId: "e3",
+    messageIds: writer.messagesInSpan("e1", "e3").map((m) => m.id),
   });
   writer.close();
 

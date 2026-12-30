@@ -26,6 +26,8 @@ import {
   renderSummaries,
   tokensFromChars,
   type AppliedSummary,
+  type EntrySpan,
+  type LcmStore,
   type SummaryNode,
   type WindowOf,
 } from "lossless-core";
@@ -169,7 +171,7 @@ export function createCheckpointWriter(deps: CheckpointDeps): CheckpointWriter {
 
     let nodes = store.frontier(span.firstEntryId, span.lastEntryId);
     let source: "frontier" | "pass" = "frontier";
-    if (!covered(nodes, span.lastEntryId)) {
+    if (!covered(store, nodes, span)) {
       source = "pass";
       try {
         await runLosslessPass(
@@ -198,7 +200,7 @@ export function createCheckpointWriter(deps: CheckpointDeps): CheckpointWriter {
         return;
       }
       nodes = store.frontier(span.firstEntryId, span.lastEntryId);
-      if (!covered(nodes, span.lastEntryId)) {
+      if (!covered(store, nodes, span)) {
         fail("uncovered-after-pass");
         return;
       }
@@ -246,8 +248,13 @@ function renderCheckpoint(
   return previous === undefined ? projection : `${previous}\n\n${renderSummaries(applied)}`;
 }
 
-function covered(nodes: readonly SummaryNode[], lastEntryId: string): boolean {
-  return nodes[nodes.length - 1]?.lastEntryId === lastEntryId;
+/** The host drops the span for good, so every message in it needs a summary, not
+ * only the last one. */
+function covered(store: LcmStore, nodes: readonly SummaryNode[], span: EntrySpan): boolean {
+  const held = store.holders(nodes);
+  return store
+    .messagesInSpan(span.firstEntryId, span.lastEntryId)
+    .every((message) => held.has(message.id));
 }
 
 /** A stable identity for the stored checkpoint text: the next context hook

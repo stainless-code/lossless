@@ -91,6 +91,11 @@ export interface SummaryNode {
   thoroughTokens?: number;
 }
 
+export interface EntrySpan {
+  firstEntryId: string;
+  lastEntryId: string;
+}
+
 export interface IntegritySnapshot {
   ftsOk: boolean;
   messageRows: number;
@@ -110,8 +115,6 @@ export interface IntegritySnapshot {
   }>;
   duplicateSpans: Array<{ first: string; last: string; kind: string; count: number }>;
   orphanChildParents: number[];
-  /** Leaves whose span holds a message that only another leaf covers. */
-  enclosingLeaves: number[];
   deadRuns: Array<{ session: string | null; rows: number[] }>;
   untrackedPending: number[];
   foreignKeyViolations: number;
@@ -217,11 +220,15 @@ export interface PassStore extends IngestStore {
    * is not branch order (it hoists the newest compaction entry to the front),
    * while a span is a row range, so the store, whose rows are appended in
    * branch order, is what decides which end comes first. */
-  spanBounds(entryIds: readonly string[]): { firstEntryId: string; lastEntryId: string } | null;
+  spanBounds(entryIds: readonly string[]): EntrySpan | null;
+  rowsOf(entryIds: readonly string[]): Map<string, number>;
   uncoveredMessagesInSpan(firstEntryId: string, lastEntryId: string): StoredMessage[];
   filesForMessages(ids: readonly number[]): Array<FileDescriptor & { messageId: number }>;
   frontier(firstEntryId: string, lastEntryId: string): SummaryNode[];
+  frontierAcross(firstEntryId: string, lastEntryId: string): SummaryNode[];
   getSummary(id: number): SummaryNode | undefined;
+  /** Whether a parent over exactly this span exists. There can be only one. */
+  hasParentOver(firstEntryId: string, lastEntryId: string): boolean;
   parentSummaryIds(summaryId: number): number[];
   fileIdsForSummaries(ids: readonly number[]): string[];
   /** Stored messages in row order, so a pass can re-read the exact source a
@@ -395,6 +402,7 @@ CREATE TABLE IF NOT EXISTS provenance (
   child_id   INTEGER NOT NULL,
   PRIMARY KEY (summary_id, child_type, child_id)
 );
+CREATE INDEX IF NOT EXISTS idx_provenance_child ON provenance(child_type, child_id);
 CREATE TABLE IF NOT EXISTS model_state (
   model_key       TEXT PRIMARY KEY,
   chars_per_token REAL,
@@ -591,6 +599,10 @@ export class LcmStore {
    * hold is still running is read from the `runs` table, never from here. */
   private liveTokens = new Set<string>();
   private reapedInRun = new Map<string, number>();
+  /** Leaves of other live runs that a run found where it wanted to store its own.
+   * It answers with their text, so its commit keeps them, whatever their run
+   * comes to. */
+  private claimedByOthers = new Map<string, Array<{ id: number; run: string }>>();
   private stmts: {
     hasEntry: StatementSync;
     insertMessage: StatementSync;
@@ -642,6 +654,7 @@ export class LcmStore {
     payloadMessages: StatementSync;
     payloadBytes: StatementSync;
     commitRun: StatementSync;
+    commitClaimed: StatementSync;
     abandonRun: StatementSync;
     dropUnresolvable: StatementSync;
     insertRun: StatementSync;
@@ -738,6 +751,9 @@ export class LcmStore {
       ),
       commitRun: prep(
         "UPDATE summaries SET status = 'committed', run = NULL WHERE run = ? AND status = 'pending'",
+      ),
+      commitClaimed: prep(
+        "UPDATE summaries SET status = 'committed', run = NULL WHERE id = ? AND run = ? AND status = 'pending'",
       ),
       abandonRun: prep("DELETE FROM summaries WHERE run = ? AND status = 'pending'"),
       insertRun: prep("INSERT INTO runs (token, pid, session, started_at) VALUES (?, ?, ?, ?)"),
@@ -862,12 +878,14 @@ export class LcmStore {
                 (SELECT rowid FROM messages WHERE entry_id = s.first_entry_id) AS first_rowid,
                 (SELECT rowid FROM messages WHERE entry_id = s.last_entry_id)  AS last_rowid
            FROM summaries s
-          WHERE first_rowid >= (SELECT rowid FROM messages WHERE entry_id = ?)
-            AND last_rowid  <= (SELECT rowid FROM messages WHERE entry_id = ?)
-            AND (s.status = 'committed' OR s.run = ?)
+          WHERE CASE WHEN ?1 THEN last_rowid ELSE first_rowid END
+                  >= (SELECT rowid FROM messages WHERE entry_id = ?2)
+            AND CASE WHEN ?1 THEN first_rowid ELSE last_rowid END
+                  <= (SELECT rowid FROM messages WHERE entry_id = ?3)
+            AND (s.status = 'committed' OR s.run = ?4)
             AND NOT EXISTS (SELECT 1 FROM provenance p JOIN summaries ps ON ps.id = p.summary_id
                              WHERE p.child_type = 'summary' AND p.child_id = s.id
-                               AND (ps.status = 'committed' OR ps.run = ?))
+                               AND (ps.status = 'committed' OR ps.run = ?4))
           ORDER BY first_rowid ASC, last_rowid DESC, depth DESC, id DESC`,
       ),
       allMessages: prep(
@@ -1022,11 +1040,15 @@ export class LcmStore {
       let dropped = this.dropUnresolvable(token);
       dropped += this.reapedInRun.get(token) ?? 0;
       const committed = Number(this.stmts.commitRun.run(token).changes);
+      for (const { id, run } of this.claimedByOthers.get(token) ?? []) {
+        this.stmts.commitClaimed.run(id, run);
+      }
       this.stmts.deleteRun.run(token);
       return { committed, dropped };
     });
     this.liveTokens.delete(token);
     this.reapedInRun.delete(token);
+    this.claimedByOthers.delete(token);
     return closed;
   }
 
@@ -1042,6 +1064,7 @@ export class LcmStore {
     });
     this.liveTokens.delete(token);
     this.reapedInRun.delete(token);
+    this.claimedByOthers.delete(token);
     return dropped;
   }
 
@@ -1204,14 +1227,19 @@ export class LcmStore {
         }
         const own =
           existing.status === "committed" || (s.run !== undefined && existing.run === s.run);
+        const foreignLive = !own && existing.status === "pending";
+        if (foreignLive && s.run !== undefined && s.kind === "leaf") {
+          const claimed = this.claimedByOthers.get(s.run) ?? [];
+          claimed.push({ id: Number(existing.id), run: String(existing.run) });
+          this.claimedByOthers.set(s.run, claimed);
+        }
         return {
           id: Number(existing.id),
           created: false,
           own,
           existingTokens: Number(existing.tokens),
           existingText: String(existing.text),
-          foreignLive:
-            !own && existing.status === "pending" && this.isRunLive(String(existing.run)),
+          foreignLive,
         };
       }
       for (const mid of s.messageIds ?? []) this.stmts.insertProvenance.run(id, "message", mid);
@@ -1457,24 +1485,67 @@ export class LcmStore {
     return rows.map(rToMessage);
   }
 
-  /** Minimal top-level cover: no summary's child, oldest first, dropping any node
-   * whose span sits inside the previous kept one, which is what keeps the cover
-   * non-nested: condensation's group span must be one no row already holds. */
+  /** The top-level summaries of a span, oldest first: no summary's child, and none
+   * inside the span of an earlier one that has all its messages too. One that holds
+   * a message of its own stays, wherever it lies. Two passes side by side, and
+   * versions up to 0.1.6, can write a summary around another one. */
   frontier(firstEntryId: string, lastEntryId: string, run?: string): SummaryNode[] {
+    return this.topLevel(firstEntryId, lastEntryId, { run, across: false });
+  }
+
+  /** The frontier with the summaries that reach across an end of the span. A host
+   * can cut inside of a summary, and no other one holds the messages before the
+   * cut. */
+  frontierAcross(firstEntryId: string, lastEntryId: string, run?: string): SummaryNode[] {
+    return this.topLevel(firstEntryId, lastEntryId, { run, across: true });
+  }
+
+  private topLevel(
+    firstEntryId: string,
+    lastEntryId: string,
+    { run, across }: { run: string | undefined; across: boolean },
+  ): SummaryNode[] {
     const rows = this.stmts.frontier.all(
+      across ? 1 : 0,
       firstEntryId,
       lastEntryId,
-      run ?? null,
       run ?? null,
     ) as Array<Record<string, unknown>>;
     const out: SummaryNode[] = [];
     let coveredTo = -1;
+    // Read only when a span lies inside another one, which is rare.
+    let held: Set<number> | undefined;
     for (const r of rows) {
-      if (Number(r.last_rowid) <= coveredTo) continue;
-      out.push(rToSummary(r));
-      coveredTo = Number(r.last_rowid);
+      const node = rToSummary(r);
+      if (Number(r.last_rowid) <= coveredTo) {
+        held ??= new Set(out.flatMap((kept) => this.coveredMessageIds(kept.id)));
+        if (this.coveredMessageIds(node.id).every((id) => held!.has(id))) continue;
+      }
+      out.push(node);
+      coveredTo = Math.max(coveredTo, Number(r.last_rowid));
+      if (held) for (const id of this.coveredMessageIds(node.id)) held.add(id);
     }
     return out;
+  }
+
+  hasParentOver(firstEntryId: string, lastEntryId: string, run?: string): boolean {
+    const row = this.stmts.summarySpanId.get(firstEntryId, lastEntryId, "condensed") as
+      | { status: string; run: string | null }
+      | undefined;
+    return row !== undefined && (row.status === "committed" || row.run === run);
+  }
+
+  /** For each message row that these summaries hold, the place of the first one
+   * that does. A span says less: a summary can lie around a message it does not
+   * hold. */
+  holders(nodes: readonly SummaryNode[]): Map<number, number> {
+    const places = new Map<number, number>();
+    for (const [place, node] of nodes.entries()) {
+      for (const row of this.coveredMessageIds(node.id)) {
+        if (!places.has(row)) places.set(row, place);
+      }
+    }
+    return places;
   }
 
   grep(
@@ -1736,7 +1807,6 @@ export class LcmStore {
       orphanChildParents: (this.stmts.orphanChildParents.all() as Array<{ id: number }>).map((r) =>
         num(r.id),
       ),
-      enclosingLeaves: this.enclosingLeaves(),
       deadRuns: (
         this.stmts.openRuns.all() as Array<{
           token: string;
@@ -1782,39 +1852,6 @@ export class LcmStore {
       )
       .run();
     return Number(result.changes);
-  }
-
-  /** The frontier shows the enclosing leaf and hides the one inside, so the
-   * message in between is in no summary the model gets. */
-  private enclosingLeaves(): number[] {
-    const rows = this.db
-      .prepare(
-        `SELECT p.child_id AS message, p.summary_id AS leaf
-           FROM provenance p JOIN summaries s ON s.id = p.summary_id
-          WHERE p.child_type = 'message' AND s.status = 'committed'
-          ORDER BY p.child_id`,
-      )
-      .all() as Array<{ message: number; leaf: number }>;
-    const left = new Map<number, number>();
-    for (const { leaf } of rows) left.set(leaf, (left.get(leaf) ?? 0) + 1);
-    const open = new Set<number>();
-    const enclosing = new Set<number>();
-    for (const { leaf } of rows) {
-      for (const other of open) if (other !== leaf) enclosing.add(other);
-      const rest = left.get(leaf)! - 1;
-      left.set(leaf, rest);
-      if (rest > 0) open.add(leaf);
-      else open.delete(leaf);
-    }
-    return [...enclosing].sort((a, b) => a - b);
-  }
-
-  /** Drop the enclosing leaves, so that the next pass summarizes their messages
-   * again. Their parents go with `deleteOrphanChildren`. */
-  deleteEnclosingLeaves(): number {
-    const leaves = this.enclosingLeaves();
-    for (const id of leaves) this.stmts.deleteSummary.run(id);
-    return leaves.length;
   }
 
   deleteOrphanChildren(): number {
@@ -2000,6 +2037,10 @@ class RunView implements PassStore {
     return this.store.spanBounds(entryIds);
   }
 
+  rowsOf(entryIds: readonly string[]): Map<string, number> {
+    return this.store.rowsOf(entryIds);
+  }
+
   insertMessage(m: Parameters<IngestStore["insertMessage"]>[0]): number {
     return this.store.insertMessage(m);
   }
@@ -2024,8 +2065,16 @@ class RunView implements PassStore {
     return this.store.frontier(firstEntryId, lastEntryId, this.token);
   }
 
+  frontierAcross(firstEntryId: string, lastEntryId: string): SummaryNode[] {
+    return this.store.frontierAcross(firstEntryId, lastEntryId, this.token);
+  }
+
   getSummary(id: number): SummaryNode | undefined {
     return this.store.getSummary(id, this.token);
+  }
+
+  hasParentOver(firstEntryId: string, lastEntryId: string): boolean {
+    return this.store.hasParentOver(firstEntryId, lastEntryId, this.token);
   }
 
   parentSummaryIds(summaryId: number): number[] {

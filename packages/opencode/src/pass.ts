@@ -52,6 +52,7 @@ export interface PassOptions {
  * `stored`, so the tally is how a manual pass tells a written summary from a
  * mechanical one. */
 interface ModelTally {
+  asked: number;
   answers: number;
 }
 
@@ -61,6 +62,7 @@ function tallyingHost(host: ModelHost<ModelRef>, tally: ModelTally): ModelHost<M
     session: () => host.session(),
     find: (requested) => host.find(requested),
     complete: async (ref, request) => {
+      tally.asked++;
       const answer = await host.complete(ref, request);
       if (answer.outcome === "answer" && answer.text.trim().length > 0) tally.answers++;
       return answer;
@@ -84,7 +86,7 @@ export async function runLosslessPass(
   const sink: MetricsSink = (row) => {
     deps.record?.({ ...row });
   };
-  const tally: ModelTally = { answers: 0 };
+  const tally: ModelTally = { asked: 0, answers: 0 };
   const record = (
     row:
       | { outcome: "stored"; leaf: number; condensed: number; answers: number }
@@ -152,7 +154,8 @@ export async function runLosslessPass(
       // summarizer that never worked, so a pass abandons it and says so.
       // A span whose every node came from the configured mechanical path
       // needs no model call, so it commits without an answer.
-      if (tally.answers === 0 && !isAllMechanical(outcome)) {
+      // So does a pass that asked nothing, because the store holds the whole span.
+      if (tally.answers === 0 && (tally.asked > 0 || !isAllMechanical(outcome))) {
         throw new Error("lcm: the summarizer did not answer, so nothing was stored");
       }
       store.commitRun(token);
@@ -192,7 +195,6 @@ function isAllMechanical(outcome: CompactionOutcome): boolean {
   if (outcome.kind !== "stored") return false;
   const leaves = outcome.leafSummaryIds.length;
   const condensed = outcome.condensedSummaryIds.length;
-  if (leaves + condensed === 0) return false;
   return (
     leaves === (outcome.mechanicalLeaves ?? 0) && condensed === (outcome.mechanicalCondensed ?? 0)
   );
