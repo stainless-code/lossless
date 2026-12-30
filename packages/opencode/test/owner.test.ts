@@ -224,6 +224,15 @@ describe("gc with several databases", () => {
     expect(has("ses_a")).toBe(true);
   });
 
+  it("keeps the sidecar of a living session whose id the file name cannot hold", async () => {
+    const db = emptyDatabase();
+    for (const id of ["ses_a.b", "ses_c:d", "ses_e f"]) await usedOnce(db, id);
+    age("ses_");
+    expect(readdirSync(stores).filter((name) => name.endsWith(".sqlite"))).toHaveLength(3);
+    expect(await gcOf(db)).toContain("nothing eligible");
+    expect([has("ses_a_b"), has("ses_c_d"), has("ses_e_f")]).toEqual([true, true, true]);
+  });
+
   it("knows the file by the release channel, like OpenCode", () => {
     writeFileSync(join(folder, "opencode-my-build.db"), "");
     const nameOf = (channel?: string) => databaseFile(channel)?.split("\n")[0]?.split("/").at(-1);

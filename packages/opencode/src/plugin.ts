@@ -45,7 +45,7 @@ import { DEFAULT_READER_TIMEOUT_MS, createReader } from "./reader.ts";
 import { Sidecars } from "./sidecars.ts";
 import { SUMMARIZER_HEAL_TOKENS, summarizerConfig } from "./summarizer.ts";
 import { registerExpandQueryTool, registerRecallTools } from "./tools.ts";
-import { markUndone } from "./undone.ts";
+import { markUndone, restoreListed } from "./undone.ts";
 
 export const PLUGIN_ID = "opencode-lossless";
 
@@ -149,32 +149,46 @@ export async function setupOpencodeLossless(
     redact,
     timeoutMs: options.readerTimeoutMs,
   });
-  // The host names what it drops when an undo takes effect. The look before the
-  // first request of each prompt finds older undos, and what an event said too
-  // early. Looks at one session wait for each other, so the later history wins.
-  const lookedForUndo = new Set<string>();
-  const undoLooks = new Map<string, Promise<void>>();
-  const lookForUndo = (sessionID: string, from?: string): Promise<void> => {
-    const look = (undoLooks.get(sessionID) ?? Promise.resolve()).then(async () => {
-      try {
-        // After a restart nothing has opened it yet. A session without one gets none.
-        if (!existsSync(sidecars.pathFor(sessionID))) return;
-        const store = sidecarOf(sessionID);
-        const change = markUndone(store, sessionID, await ctx.session.context({ sessionID }), from);
-        if (change.removed + change.restored > 0) {
-          record({ ts: Date.now(), session: sessionID, kind: "branch-removed", ...change });
-        }
-      } catch (error) {
-        failMirror(sessionID, error);
+  const restored = new Set<string>();
+  /** The rows of a session at the moment somebody asked for an undo in it. */
+  const stagedUndos = new Map<string, ReadonlySet<string>>();
+  const followUndo = async (
+    sessionID: string,
+    change: (store: LcmStore, history: readonly SessionMessageInfo[]) => Record<string, number>,
+  ): Promise<void> => {
+    try {
+      const row = change(sidecarOf(sessionID), await ctx.session.context({ sessionID }));
+      if (Object.values(row).some((count) => count > 0)) {
+        record({ ts: Date.now(), session: sessionID, kind: "branch-removed", ...row });
       }
-    });
-    undoLooks.set(sessionID, look);
-    return look;
+    } catch (error) {
+      failMirror(sessionID, error);
+    }
   };
-  const followUndo = async (sessionID: string): Promise<void> => {
-    if (reader.isReader(sessionID) || lookedForUndo.has(sessionID)) return;
-    lookedForUndo.add(sessionID);
-    await lookForUndo(sessionID);
+  const revertEvent = (sessionID: string, type: string, data: { readonly to?: unknown }): void => {
+    // After a restart nothing has opened the sidecar yet. A session without one gets none.
+    if (!existsSync(sidecars.pathFor(sessionID))) return;
+    const staged = stagedUndos.get(sessionID);
+    stagedUndos.delete(sessionID);
+    if (type === "session.revert.staged") {
+      const rows = sidecarOf(sessionID).entryMarks();
+      stagedUndos.set(sessionID, new Set(rows.map((row) => row.entryId)));
+    } else if (type === "session.revert.committed" && typeof data.to === "string") {
+      const from = data.to;
+      void followUndo(sessionID, (store, history) => {
+        restored.delete(sessionID);
+        return { removed: markUndone(store, sessionID, history, from, staged) };
+      });
+    }
+  };
+  /** Once for each prompt, before its first request. */
+  const restoreOnce = async (sessionID: string): Promise<void> => {
+    if (reader.isReader(sessionID) || restored.has(sessionID)) return;
+    restored.add(sessionID);
+    if ((sidecars.peek(sessionID)?.removedMessageCount() ?? 0) === 0) return;
+    await followUndo(sessionID, (store, history) => ({
+      restored: restoreListed(store, sessionID, history),
+    }));
   };
   const checkpoint = options.assembly
     ? createCheckpointWriter({ ctx, options, sidecars, windowOf })
@@ -183,7 +197,7 @@ export async function setupOpencodeLossless(
   registrations.push(
     await ctx.session.hook("prompt", (event) => {
       if (reader.isReader(event.sessionID) && !reader.isActive(event.sessionID)) return;
-      lookedForUndo.delete(event.sessionID);
+      restored.delete(event.sessionID);
       try {
         mirror(sidecarOf(event.sessionID), userEntry(event.sessionID, event));
       } catch (error) {
@@ -367,7 +381,7 @@ export async function setupOpencodeLossless(
   );
 
   if (!options.assembly) {
-    registrations.push(await ctx.session.hook("context", (event) => followUndo(event.sessionID)));
+    registrations.push(await ctx.session.hook("context", (event) => restoreOnce(event.sessionID)));
   } else {
     const projector = createContextProjector({ ctx, options, sidecars, windowOf });
     registrations.push(
@@ -378,7 +392,7 @@ export async function setupOpencodeLossless(
           reader.resetSystem(event.system);
           return;
         }
-        await followUndo(event.sessionID);
+        await restoreOnce(event.sessionID);
         return projector.project(event);
       }),
     );
@@ -447,7 +461,7 @@ export async function setupOpencodeLossless(
       if (
         event.type !== "session.text.ended" &&
         event.type !== "session.compaction.ended" &&
-        event.type !== "session.revert.committed"
+        !event.type.startsWith("session.revert.")
       ) {
         return;
       }
@@ -458,8 +472,8 @@ export async function setupOpencodeLossless(
       sessionId = typeof data?.sessionID === "string" ? data.sessionID : undefined;
       if (sessionId === undefined) return;
       if (reader.isReader(sessionId) && !reader.isActive(sessionId)) return;
-      if (event.type === "session.revert.committed") {
-        if (typeof data?.to === "string") void lookForUndo(sessionId, data.to);
+      if (event.type.startsWith("session.revert.")) {
+        revertEvent(sessionId, event.type, data ?? {});
         return;
       }
       mirrorBusEvent(sidecarOf(sessionId), {

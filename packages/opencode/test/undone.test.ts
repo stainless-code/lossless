@@ -7,7 +7,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 
 import type { SessionMessageInfo } from "../src/host.ts";
 import { setupOpencodeLossless } from "../src/plugin.ts";
-import { markUndone } from "../src/undone.ts";
+import { markUndone, restoreListed } from "../src/undone.ts";
 import { fakeHost, tick } from "./support/opencode-fake.ts";
 
 const SESSION = "ses_undo";
@@ -35,62 +35,58 @@ const removed = (store: LcmStore): string[] =>
   store.entryMarks().flatMap((row) => (row.removed ? [row.entryId.split(":")[2]!] : []));
 
 describe("undone messages", () => {
-  it("are the ones missing between messages that are there", () => {
+  const idsOf = (store: LcmStore) => new Set(store.entryMarks().map((row) => row.entryId));
+
+  it("are the rows from the one the host names on, and what comes back loses its mark", () => {
     const store = storeOf(4);
-    expect(markUndone(store, SESSION, history("u1", "a1", "u4", "a4"))).toEqual({
-      removed: 6,
-      restored: 0,
-    });
-    expect(removed(store)).toEqual(["u2", "a2", "a2", "u3", "a3", "a3"]);
-    // Nothing changes twice, and what comes back loses its mark.
-    expect(markUndone(store, SESSION, history("u1", "a1", "u4", "a4")).removed).toBe(0);
-    expect(markUndone(store, SESSION, history("u1", "a1", "u2", "a2", "u4", "a4"))).toEqual({
-      removed: 0,
-      restored: 3,
-    });
-    expect(removed(store)).toEqual(["u3", "a3", "a3"]);
+    const staged = idsOf(store);
+    expect(markUndone(store, SESSION, history("u1", "a1"), "u3", staged)).toBe(6);
+    expect(removed(store)).toEqual(["u3", "a3", "a3", "u4", "a4", "a4"]);
+    expect(markUndone(store, SESSION, history("u1", "a1"), "u3", staged)).toBe(0);
+    expect(restoreListed(store, SESSION, history("u1", "a1", "u3", "a3"))).toBe(3);
+    expect(removed(store)).toEqual(["u4", "a4", "a4"]);
     store.close();
   });
 
-  it("can be the first ones of the session", () => {
-    const store = storeOf(2);
-    markUndone(store, SESSION, history("u2", "a2"));
-    expect(removed(store)).toEqual(["u1", "a1", "a1"]);
-    store.close();
-  });
-
-  it("are not those before a compaction, which the history no longer lists", () => {
-    const store = storeOf(4);
-    ingestEntries(store, [
-      { entryId: `${SESSION}:summary:c1`, role: "custom", text: "a checkpoint", timestamp: 9 },
-    ]);
+  it("are everything from there on, also beside a compaction", () => {
     const compaction: SessionMessageInfo = { id: "c1", type: "compaction", status: "completed" };
-    markUndone(store, SESSION, [compaction, ...history("u2", "u4", "a4")]);
-    expect(removed(store)).toEqual(["a2", "a2", "u3", "a3", "a3"]);
-    store.close();
-  });
-
-  it("are not the answer that is being written, nor anything in an empty history", () => {
-    const store = storeOf(3);
-    markUndone(store, SESSION, history("u1", "a1", "u2", "a2", "u3"));
-    markUndone(store, SESSION, []);
-    expect(removed(store)).toEqual([]);
-    store.close();
-  });
-
-  it("are everything from the message the host names, also beside a compaction", () => {
-    const compaction: SessionMessageInfo = { id: "c1", type: "compaction", status: "completed" };
-    // Compact after turn 1, undo turn 2. The prompt after it is not in the history yet.
+    // Compact after turn 1, undo turn 2.
     const store = storeOf(2);
-    expect(markUndone(store, SESSION, [compaction]).removed).toBe(0);
-    markUndone(store, SESSION, [compaction], "u2");
+    markUndone(store, SESSION, [compaction], "u2", idsOf(store));
     expect(removed(store)).toEqual(["u2", "a2", "a2"]);
     store.close();
     // Undo turn 3, then compact: a turn after the compaction stays.
     const later = storeOf(4);
-    markUndone(later, SESSION, [compaction, ...history("u4", "a4")], "u3");
+    markUndone(later, SESSION, [compaction, ...history("u4", "a4")], "u3", idsOf(later));
     expect(removed(later)).toEqual(["u3", "a3", "a3"]);
     later.close();
+  });
+
+  const prompt = (store: LcmStore, id: string) =>
+    ingestEntries(store, [
+      { entryId: `${SESSION}:prompt:${id}`, role: "user", text: `walrus ${id}`, timestamp: 9 },
+    ]);
+
+  it("are not the messages stored after the undo, whatever the history says", () => {
+    const store = storeOf(2);
+    const staged = idsOf(store);
+    prompt(store, "u3");
+    prompt(store, "u4");
+    markUndone(store, SESSION, history("u1", "a1"), "u2", staged);
+    expect(removed(store)).toEqual(["u2", "a2", "a2"]);
+    store.close();
+  });
+
+  it("are not the prompts that nobody answered, when the plugin missed the undo", () => {
+    const store = storeOf(3);
+    prompt(store, "u4");
+    prompt(store, "u5");
+    markUndone(store, SESSION, history("u1", "a1"), "u2");
+    expect(removed(store)).toEqual(["u2", "a2", "a2", "u3", "a3", "a3"]);
+    // The host names this one, so it is undone, answered or not.
+    markUndone(store, SESSION, history("u1", "a1"), "u4");
+    expect(removed(store).slice(6)).toEqual(["u4"]);
+    store.close();
   });
 
   it("are found when the message the host names has no row", () => {
@@ -102,7 +98,7 @@ describe("undone messages", () => {
     }
     markUndone(store, SESSION, history("msg_1"), "msg_5");
     expect(removed(store)).toEqual([]);
-    markUndone(store, SESSION, history("msg_1"), "msg_2");
+    markUndone(store, SESSION, history("msg_1"), "msg_2", idsOf(store));
     expect(removed(store)).toEqual(["msg_3", "msg_4"]);
     store.close();
   });
@@ -127,33 +123,87 @@ describe("undone messages", () => {
     await cleanup();
   });
 
-  it("are not the prompt that made the host drop them", async () => {
+  /** A host whose sidecar and history a test can drive. */
+  async function running(turns: number, ...listed: string[]) {
     const dir = mkdtempSync(join(tmpdir(), "opencode-lossless-undone-"));
     const path = join(dir, `${SESSION}.sqlite`);
-    storeOf(2, path).close();
-    // The first look is slow, and does not have the new prompt yet.
-    let answerFirst: (history: SessionMessageInfo[]) => void = () => undefined;
-    const context = vi
-      .fn()
-      .mockReturnValueOnce(new Promise((resolve) => (answerFirst = resolve)))
-      .mockResolvedValue(history("u1", "a1", "u3"));
-    const host = fakeHost({ sidecarDir: dir, assembly: false }, { session: { context } });
+    storeOf(turns, path).close();
+    const host = fakeHost({ sidecarDir: dir, assembly: false }, { history: history(...listed) });
     const cleanup = await setupOpencodeLossless(host.ctx, host.options);
-    host.sessionHooks.prompt?.({ sessionID: SESSION, messageID: "u3", prompt: { text: "new" } });
-    host.events.push({
-      id: "evt_1",
-      type: "session.revert.committed",
-      data: { sessionID: SESSION, to: "u2" },
-    });
-    await vi.waitFor(() => expect(context).toHaveBeenCalledTimes(1));
-    const request = host.sessionHooks.context?.({ sessionID: SESSION, messages: [] } as never);
-    await tick();
-    answerFirst(history("u1", "a1"));
-    await request;
     const store = new LcmStore(path, { queryOnly: true });
-    expect(removed(store)).toEqual(["u2", "a2", "a2"]);
-    store.close();
-    await cleanup();
+    return {
+      host,
+      marked: () => removed(store),
+      prompt: (messageID: string) =>
+        host.sessionHooks.prompt?.({ sessionID: SESSION, messageID, prompt: { text: "new" } }),
+      tool: (messageID: string) =>
+        host.toolHooks["execute.after"]?.({
+          sessionID: SESSION,
+          messageID,
+          id: "call",
+          tool: "read",
+          input: {},
+          status: "completed",
+          result: "x",
+        } as never),
+      request: async () =>
+        host.sessionHooks.context?.({ sessionID: SESSION, messages: [] } as never),
+      event: async (type: string, data: object) => {
+        host.events.push({ id: `evt_${type}`, type, data: { sessionID: SESSION, ...data } });
+        await tick();
+        await tick();
+      },
+      stop: async () => {
+        store.close();
+        await cleanup();
+      },
+    };
+  }
+
+  it("are not a message that waits in the queue while a turn goes on", async () => {
+    // The queued prompt is stored before the rest of the answer, and the history
+    // does not have it until its turn comes.
+    const s = await running(1, "u1", "a1", "u2", "a2");
+    s.prompt("u2");
+    await s.request();
+    s.prompt("queued");
+    s.tool("a2");
+    await s.request();
+    s.host.history.push(...history("queued"));
+    await s.request();
+    expect(s.marked()).toEqual([]);
+    await s.stop();
+  });
+
+  it("are not a message queued right behind the prompt that ends an undo", async () => {
+    const s = await running(2, "u1", "a1");
+    // Stopped before its answer, and undone with the turn before it.
+    s.prompt("stopped");
+    await s.event("session.revert.staged", { revert: { messageID: "u2" } });
+    s.prompt("u3");
+    s.prompt("queued");
+    await s.event("session.revert.committed", { to: "u2" });
+    await s.request();
+    expect(s.marked()).toEqual(["u2", "a2", "a2", "stopped"]);
+    await s.stop();
+  });
+
+  it("are not those of an undo that was taken back", async () => {
+    const s = await running(3, "u1", "a1", "u2", "a2");
+    await s.event("session.revert.staged", { revert: { messageID: "u2" } });
+    await s.event("session.revert.cleared", {});
+    expect(s.marked()).toEqual([]);
+    // What was there at the first undo says nothing about a later one.
+    s.prompt("u4");
+    s.tool("a4");
+    await s.event("session.revert.committed", { to: "u3" });
+    expect(s.marked()).toEqual(["u3", "a3", "a3", "u4", "a4"]);
+    // What the host lists again is found again.
+    s.host.history.push(...history("u3", "a3"));
+    s.prompt("u5");
+    await s.request();
+    expect(s.marked()).toEqual(["u4", "a4"]);
+    await s.stop();
   });
 
   it.each([false, true])("are left out of every search, assembly %s", async (assembly) => {
@@ -174,8 +224,14 @@ describe("undone messages", () => {
       );
       return String((answer as { content: unknown }).content);
     };
-    // The undo takes effect with this prompt, and no tool runs in the session.
-    host.sessionHooks.prompt?.({ sessionID: SESSION, messageID: "u3", prompt: { text: "x" } });
+    // The undo takes effect, and no tool runs in the session.
+    host.events.push({
+      id: "evt_1",
+      type: "session.revert.committed",
+      data: { sessionID: SESSION, to: "u2" },
+    });
+    await tick();
+    host.sessionHooks.prompt?.({ sessionID: SESSION, messageID: "u4", prompt: { text: "x" } });
     await request(SESSION);
     const elsewhere = await search("ses_other", { scope: "all_sessions" });
     expect(elsewhere).toContain(`[${SESSION}:prompt:u1]`);
@@ -186,13 +242,16 @@ describe("undone messages", () => {
     expect(all).toContain(`[${SESSION}:prompt:u1] (user) walrus`);
     await cleanup();
     expect(readFileSync(join(dir, "metrics.jsonl"), "utf8")).toMatch(
-      /"kind":"branch-removed","removed":3,"restored":0/,
+      /"kind":"branch-removed","removed":3/,
     );
   });
 
-  it("are looked for once for each prompt, not for each request", async () => {
+  it.each([0, 1])("cost %s looks at the history for each prompt", async (looks) => {
     const dir = mkdtempSync(join(tmpdir(), "opencode-lossless-undone-"));
-    storeOf(1, join(dir, `${SESSION}.sqlite`)).close();
+    const stored = storeOf(2, join(dir, `${SESSION}.sqlite`));
+    // Without a marked row there is nothing to give back.
+    if (looks > 0) stored.setRemoved([`${SESSION}:prompt:u2`], 1);
+    stored.close();
     const host = fakeHost({ sidecarDir: dir, assembly: false }, { history: history("u1", "a1") });
     const read = vi.spyOn(host.ctx.session, "context");
     const cleanup = await setupOpencodeLossless(host.ctx, host.options);
@@ -201,7 +260,7 @@ describe("undone messages", () => {
     for (let turn = 1; turn <= 2; turn++) {
       host.sessionHooks.prompt?.({ sessionID: SESSION, messageID: "u1", prompt: { text: "x" } });
       for (let step = 0; step < 3; step++) await request();
-      expect(read).toHaveBeenCalledTimes(turn);
+      expect(read).toHaveBeenCalledTimes(turn * looks);
     }
     await cleanup();
   });
