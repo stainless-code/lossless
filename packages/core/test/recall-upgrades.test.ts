@@ -350,6 +350,37 @@ test("expandView: a mid-span anchor returns a window containing it with neighbor
   }
 });
 
+test("expandView: a listing has a limit for all its messages together", () => {
+  const { store, leaf } = seedSpan();
+  const long = "x".repeat(900);
+  const list = (more: { offset?: number; limit?: number; anchor?: string; totalChars?: number }) =>
+    expandView(store, () => long, {
+      mode: "list",
+      id: leaf,
+      offset: 0,
+      limit: 10,
+      maxChars: 20_000,
+      totalChars: 3_000,
+      ...more,
+    });
+  assert.deepEqual(listedIds(list({})), ["e00", "e01", "e02"]);
+  const seen: string[] = [];
+  for (let offset = 0; offset < 10;) {
+    const page = listedIds(list({ offset }));
+    seen.push(...page);
+    offset += page.length;
+  }
+  assert.equal(new Set(seen).size, 10, "the pages reach every message once");
+  assert.equal(seen.length, 10);
+  assert.deepEqual(listedIds(list({ anchor: "e07" })), ["e06", "e07", "e08"], "around the anchor");
+  assert.deepEqual(listedIds(list({ totalChars: 10 })), ["e00"], "never an empty page");
+  // A page that a caller goes on to need not hold the anchor, and never says so.
+  const page = list({ offset: 2, limit: 3, anchor: "e08", totalChars: 30_000 });
+  assert.deepEqual(listedIds(page), ["e02", "e03", "e04"]);
+  assert.ok(!page.text.includes("anchored"), page.text.slice(0, 120));
+  store.close();
+});
+
 test("expandView: span-edge anchors clamp instead of running past the ends", () => {
   const { store, leaf } = seedSpan();
   try {

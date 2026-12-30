@@ -144,7 +144,7 @@ test("grep query: offset pages the ranked hits and the header reports the total"
 test("grep pattern: a deadline stop names where to resume, and after resumes there", () => {
   const s = storeOf(["alpha one", "alpha two", "alpha three"]);
   let clock = 0;
-  const cut = grepView(s, redactSecrets, { pattern: "alpha", now: () => (clock += 300) });
+  const cut = grepView(s, redactSecrets, { pattern: "alpha", now: () => (clock += 200) });
   assert.ok(cut.ok);
   if (!cut.ok) return;
   assert.match(cut.text, /scanning stopped at 1000ms after 2 message\(s\)/);
@@ -158,6 +158,69 @@ test("grep pattern: a deadline stop names where to resume, and after resumes the
   assert.equal(rest.details.hits, 1);
   assert.match(rest.text, /^\[e02/m);
   assert.equal(rest.details.stopped, "end");
+  s.close();
+});
+
+test("grep pattern: a slow pattern gives an answer about its limit after a second", async () => {
+  const s = storeOf([`${"a".repeat(60)}!`, "aaa"]);
+  const tool = grepTool(s);
+  const cut = await tool.execute("t", { pattern: "^(a+)+$" });
+  assert.match(textOf(cut), /pass after "e00" to continue/);
+  const rest = await tool.execute("t", { pattern: "^(a+)+$", after: "e00" });
+  assert.equal(rest.details.hits, 1);
+  s.close();
+});
+
+test("grep pattern: every hit is on exactly one page, over more rows than one read takes", async () => {
+  const s = storeOf(Array.from({ length: 450 }, (_, i) => (i % 9 === 0 ? `hit ${i}` : `row ${i}`)));
+  const tool = grepTool(s);
+  const seen: string[] = [];
+  for (let offset = 0; ; offset += 15) {
+    const page = textOf(await tool.execute("t", { pattern: "hit", limit: 15, offset }));
+    seen.push(...[...page.matchAll(/hit (\d+)/g)].map((m) => m[1]!));
+    if (!page.includes("more matches exist")) break;
+  }
+  assert.deepEqual(
+    seen,
+    Array.from({ length: 50 }, (_, i) => String(i * 9)),
+  );
+  s.close();
+});
+
+test("grep: a search inside one summary finds its messages, wherever they are in the session", async () => {
+  const s = storeOf(Array.from({ length: 600 }, (_, i) => `hit ${i}`));
+  const inside = s.messagesInSpan("e500", "e509");
+  const id = s.insertSummary({
+    kind: "leaf",
+    text: "ten messages near the end",
+    tokens: 5,
+    depth: 0,
+    firstEntryId: "e500",
+    lastEntryId: "e509",
+    messageIds: inside.map((m) => m.id),
+  }).id;
+  const tool = grepTool(s);
+  for (const search of [{ query: "hit" }, { pattern: "hit" }]) {
+    const all = await tool.execute("t", { ...search, summary_id: id });
+    assert.equal(all.details.hits, 10, JSON.stringify(search));
+    const page = await tool.execute("t", { ...search, summary_id: id, limit: 4, offset: 8 });
+    assert.equal(page.details.hits, 2, "the second page has the rest");
+  }
+  const counted = await tool.execute("t", { query: "hit", summary_id: id, limit: 4 });
+  assert.equal(counted.details.total, 10);
+  s.close();
+});
+
+test("grep query: pages of equal hits neither repeat nor skip one", async () => {
+  const s = storeOf(Array.from({ length: 60 }, () => "the same words"));
+  const tool = grepTool(s);
+  const seen: string[] = [];
+  for (let offset = 0; offset < 60; offset += 7) {
+    const page = textOf(await tool.execute("t", { query: "words", limit: 7, offset }));
+    seen.push(...[...page.matchAll(/^\[(e\d+)\]/gm)].map((m) => m[1]!));
+  }
+  assert.equal(seen.length, 60);
+  assert.equal(new Set(seen).size, 60);
   s.close();
 });
 

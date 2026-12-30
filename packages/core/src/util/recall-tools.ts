@@ -1,4 +1,4 @@
-import { describeView, expandView, grepView } from "../recall-view.ts";
+import { describeView, expandView, grepView, RESULT_BUDGET_CHARS } from "../recall-view.ts";
 import { MAX_EXPAND_CHARS } from "../retrieval.ts";
 import type { LcmStore } from "../store.ts";
 
@@ -421,6 +421,7 @@ export function readAddressed(
     offset: typeof args.offset === "number" ? args.offset : 0,
     limit: typeof args.limit === "number" ? args.limit : 25,
     maxChars,
+    totalChars: RESULT_BUDGET_CHARS,
     ...(address.anchor === undefined ? {} : { anchor: address.anchor }),
   });
 }

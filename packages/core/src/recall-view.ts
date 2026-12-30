@@ -8,6 +8,7 @@ import {
   scanRows,
   type PatternScanOutcome,
 } from "./pattern-scan.ts";
+import { errorText } from "./redact.ts";
 import type { LcmStore, StoredMessage, SummaryNode } from "./store.ts";
 import { mechanicalToolNameOf } from "./util/summarizer-config.ts";
 
@@ -20,7 +21,8 @@ import { mechanicalToolNameOf } from "./util/summarizer-config.ts";
  */
 
 const MAX_LINE_CHARS = 400;
-const RESULT_BUDGET_CHARS = 30_000;
+/** What one answer to the model holds at most, about. */
+export const RESULT_BUDGET_CHARS = 30_000;
 export const GREP_PAGE_HITS = 20;
 
 export type ViewResult =
@@ -295,12 +297,8 @@ export function grepView(
   };
 }
 
-/** A scoped FTS search that stays complete. `store.grep` applies its SQL
- * LIMIT before it intersects the id set, so one bounded call can miss rows
- * that rank past the window. The unscoped count bounds the rank order, so one
- * fetch of that size holds every in-scope match and the caller pages the
- * filtered set. Rank order is preserved. Throws on invalid FTS5 syntax, like
- * `store.grep`, so callers keep their quoted-phrase fallback. */
+/** Every hit inside the scope, so a caller can count them and page through them.
+ * Throws on invalid FTS5 syntax, like `store.grep`. */
 export function scopedGrepAll(
   store: LcmStore,
   pattern: string,
@@ -312,21 +310,9 @@ export function scopedGrepAll(
     scoped: ReadonlySet<number>;
   },
 ): ReturnType<LcmStore["grep"]> {
-  if (opts.scoped.size === 0) return [];
-  const unscoped = {
-    includeRemoved: opts.includeRemoved,
-    ...(opts.role === undefined ? {} : { role: opts.role }),
-    ...(opts.dateStart === undefined ? {} : { dateStart: opts.dateStart }),
-    ...(opts.dateEnd === undefined ? {} : { dateEnd: opts.dateEnd }),
-  };
-  const totalRaw = store.grepCount(pattern, unscoped);
-  if (totalRaw === 0) return [];
-  return store.grep(pattern, {
-    limit: totalRaw ?? opts.scoped.size,
-    offset: 0,
-    ...unscoped,
-    withinMessageIds: opts.scoped,
-  });
+  const { scoped, ...filter } = opts;
+  if (scoped.size === 0) return [];
+  return store.grep(pattern, { ...filter, withinMessageIds: scoped, limit: scoped.size });
 }
 
 /** A tool-scoped query search: the FTS query runs inside the rows the tool
@@ -462,11 +448,16 @@ function patternView(
     dateEnd?: number;
   },
 ): ViewResult {
+  const deadlineAt = params.now() + PATTERN_DEADLINE_MS;
   const compiled = compilePattern(params.pattern, params.caseSensitive);
   if (!compiled.ok) return { ok: false, text: compiled.reason };
   const expandTool = params.expandTool;
-  const deadlineAt = params.now() + PATTERN_DEADLINE_MS;
-  const outcome = scanPaged(store, compiled.pattern, params, deadlineAt);
+  let outcome: PatternScanOutcome;
+  try {
+    outcome = scanPaged(store, compiled.pattern, params, deadlineAt);
+  } catch (error) {
+    return { ok: false, text: `Nothing was searched: ${errorText(error)}.` };
+  }
   const lines: string[] = [];
   if (outcome.hits.length === 0) {
     // A miss is a documented outcome, not silence: what was scanned is the
@@ -555,6 +546,7 @@ function scanPaged(
   const collected: PatternScanOutcome = {
     hits: [],
     rows: 0,
+    skipped: 0,
     partialRows: 0,
     more: false,
     stopped: "end",
@@ -582,7 +574,7 @@ function scanPaged(
     collected.rows += part.rows;
     collected.partialRows += part.partialRows;
     collected.hits.push(...part.hits);
-    skipped += part.rows;
+    skipped += part.skipped;
     collected.lastRowId = part.lastRowId;
     collected.lastEntryId = part.lastEntryId;
     if (part.stopped === "deadline") {
@@ -709,6 +701,9 @@ export type ExpandParams =
       offset: number;
       limit: number;
       maxChars: number;
+      /** Characters of all listed messages together. The first one is always
+       * listed. */
+      totalChars?: number;
       anchor?: string;
     }
   | { mode: "message"; id?: number; entryId: string; charOffset: number; maxChars: number };
@@ -753,15 +748,35 @@ export function expandView(
       offset = Math.max(0, params.offset);
     }
   }
-  const slice = messages.slice(offset, offset + limit);
+  const end = Math.min(messages.length, offset + limit);
+  const partAt = (index: number): string => {
+    const m = messages[index]!;
+    return `${messageHeader(m.entryId, m.role)}\n${clippedMessage(m.entryId, redact(readableBody(m)), params.maxChars)}`;
+  };
   const parts: string[] = [];
-  for (const m of slice) {
-    parts.push(
-      `${messageHeader(m.entryId, m.role)}\n${clippedMessage(m.entryId, redact(readableBody(m)), params.maxChars)}`,
-    );
+  let room = params.totalChars ?? Number.POSITIVE_INFINITY;
+  const take = (index: number, side: "push" | "unshift"): boolean => {
+    const part = partAt(index);
+    if (parts.length > 0 && part.length > room) return false;
+    parts[side](part);
+    room -= part.length;
+    return true;
+  };
+  // Outwards from the anchor, so that it is in the listing when not all fits.
+  const inside = anchorIndex !== undefined && anchorIndex >= offset && anchorIndex < end;
+  const middle = inside ? anchorIndex! : offset;
+  let next = middle;
+  let before = middle - 1;
+  let [down, up] = [true, true];
+  while (down || up) {
+    down &&= next < end && take(next, "push");
+    if (down) next++;
+    up &&= before >= offset && take(before, "unshift");
+    if (up) before--;
   }
-  const hasMore = offset + slice.length < messages.length;
-  const listed = `Summary #${params.id} → ${messages.length} original messages (showing ${slice.length} from ${offset})${anchorIndex !== undefined ? ` anchored at ${params.anchor}` : ""}${hasMore ? ", use offset to page" : ""}`;
+  offset = before + 1;
+  const hasMore = next < messages.length;
+  const listed = `Summary #${params.id} → ${messages.length} original messages (showing ${parts.length} from ${offset})${inside ? ` anchored at ${params.anchor}` : ""}${hasMore ? ", use offset to page" : ""}`;
   return {
     ok: true,
     text: `${listed}\n\n${parts.join("\n\n")}`,

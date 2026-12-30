@@ -132,6 +132,40 @@ async function startSession(
   await handlers.get("session_start")!({} as never, makeStartCtx(entries, sessionFile) as never);
 }
 
+test("adapter: a message keeps the date it was written, also in a store from before", async () => {
+  const fake = makeFakePi();
+  mod(fake.pi as never);
+  const sessionFile = uniqueSessionFile();
+  const written = Date.UTC(2025, 4, 6, 7, 8, 9);
+  const entries = ["e1", "e2"].map((id) => ({
+    ...msgEntry(id, "user", `walrus ${id}`),
+    timestamp: new Date(written).toISOString(),
+  }));
+  // An older version stored the first one with the time of the install.
+  const store = new LcmStore(lcmDbPath(sessionFile));
+  store.insertMessage({
+    entryId: "e1",
+    role: "user",
+    text: "walrus e1",
+    tokens: 2,
+    timestamp: Date.now(),
+  });
+  await startSession(fake.handlers, entries, sessionFile);
+  assert.deepEqual(
+    store.allMessages().map((m) => m.timestamp),
+    [written, written],
+  );
+  const later = { ...entries[1]!, id: "e3", timestamp: new Date(written + 5_000).toISOString() };
+  await fake.handlers.get("turn_end")!(
+    {} as never,
+    makeStartCtx([...entries, later], sessionFile) as never,
+  );
+  assert.equal(store.messageByEntryId("e3")?.timestamp, written + 5_000);
+  const inMay = { dateStart: written - 1, dateEnd: written + 1 };
+  assert.equal(store.grep("walrus", inMay).length, 2);
+  store.close();
+});
+
 test("adapter: registration wires the three recall tools and the /lcm command", () => {
   const fake = makeFakePi();
   mod(fake.pi as never);

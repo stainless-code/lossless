@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
 import { redactSecrets } from "lossless-core";
@@ -14,6 +14,7 @@ import {
   openSessionStore,
   readSessionHeader,
   searchSessions,
+  SESSION_SCAN_LIMIT,
   sessionStorePath,
   sessionsForScope,
 } from "lossless-core";
@@ -217,6 +218,59 @@ test("list sessions: same project only, newest first, store required, asking ses
   }
 });
 
+test("session list: the newest are found among any number of sessions", () => {
+  const f = fixture();
+  try {
+    // More than a directory hands over at once, in an order that is not by age.
+    const at = (n: number) => new Date(Date.UTC(2026, 0, 1) + n * 60_000).toISOString();
+    const files = Array.from({ length: 450 }, (_, i) => {
+      const file = f.session(`--p${i % 7}--`, `${i}.jsonl`, header("/p", at((i * 191) % 450)));
+      writeFileSync(sessionStorePath(f.storesDir, file), "");
+      return file;
+    });
+    const newest = files.toSorted(
+      (a, b) =>
+        Date.parse(readSessionHeader(b)!.timestamp) - Date.parse(readSessionHeader(a)!.timestamp),
+    );
+    const list = (limit?: number) =>
+      listSessions({
+        sessionsRoot: f.sessionsRoot,
+        storesDir: f.storesDir,
+        ...(limit === undefined ? {} : { limit }),
+      }).map((ref) => ref.sessionFile);
+    assert.deepEqual(list(), newest.slice(0, SESSION_SCAN_LIMIT));
+    assert.deepEqual(list(300), newest.slice(0, 300), "a higher limit needs nothing else");
+  } finally {
+    f.cleanup();
+  }
+});
+
+test("session list: one that takes too long keeps the newest, and the search says it is not whole", () => {
+  const f = fixture();
+  try {
+    const files = [3, 1, 4, 2, 5].map((day) => {
+      const name = `2026-01-0${day}T00-00-00-000Z_s.jsonl`;
+      // All of one date, so the name decides.
+      const file = f.session(`--p${day}--`, name, header("/p", "2026-01-01T00:00:00.000Z"));
+      writeFileSync(sessionStorePath(f.storesDir, file), "");
+      return file;
+    });
+    const newestFirst = files.toSorted((a, b) => (basename(a) < basename(b) ? 1 : -1));
+    let clock = 0;
+    const roots = { sessionsRoot: f.sessionsRoot, storesDir: f.storesDir };
+    const timed = { ...roots, deadlineAt: 2, now: () => clock++ };
+    const listed = listSessions(timed).map((ref) => ref.sessionFile);
+    assert.deepEqual(new Set(listed), new Set(newestFirst.slice(0, 3)));
+    assert.equal(listSessions(roots).length, 5);
+    assert.deepEqual(listSessions(roots), listSessions(roots), "equal dates keep one order");
+    const late = sessionsForScope({ ...roots, scope: "all_sessions", cwd: "/p", deadlineAt: -1 });
+    assert.deepEqual(late, { refs: [], unread: 5 });
+    assert.equal(searchSessions(late.refs, "x", { unread: late.unread }).truncated, true);
+  } finally {
+    f.cleanup();
+  }
+});
+
 test("search across sessions: finds a past session's decision, not another project's", () => {
   const f = fixture();
   try {
@@ -239,7 +293,7 @@ test("search across sessions: finds a past session's decision, not another proje
     f.store(pastSession, ["we decided to keep the WAL probe in the scan path"]).close();
     f.store(elsewhere, ["the WAL probe decision belongs to another project"]).close();
 
-    const refs = sessionsForScope({
+    const { refs } = sessionsForScope({
       scope: "sessions",
       sessionsRoot: f.sessionsRoot,
       storesDir: f.storesDir,
@@ -264,7 +318,7 @@ test("search across sessions: finds a past session's decision, not another proje
       ),
     );
 
-    const wide = sessionsForScope({
+    const { refs: wide } = sessionsForScope({
       scope: "all_sessions",
       sessionsRoot: f.sessionsRoot,
       storesDir: f.storesDir,
@@ -357,7 +411,7 @@ test("search across sessions: the asking store is not reopened, and the file is 
     try {
       const storePath = sessionStorePath(f.storesDir, other);
       const before = readFileSync(storePath);
-      const refs = sessionsForScope({
+      const { refs } = sessionsForScope({
         scope: "sessions",
         sessionsRoot: f.sessionsRoot,
         storesDir: f.storesDir,
