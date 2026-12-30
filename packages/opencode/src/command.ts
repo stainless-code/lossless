@@ -182,11 +182,22 @@ export function formatMetricsReport(rows: readonly unknown[], sessionID: string)
   const usage = mine.filter((row) => row.kind === "summarizer-usage");
   const estimated = usage.filter((row) => row.estimated === true).length;
   const summarizerErrors = mine.filter((row) => row.kind === "summarizer-error").length;
-  const capped = mine.filter((row) => row.kind === "summarizer-capped").length;
+  const cappedRows = mine.filter((row) => row.kind === "summarizer-capped");
+  const capped = cappedRows.length;
   lines.push(
     `summarizer: ${usage.length} call(s), ${estimated} estimated; ` +
       `${summarizerErrors} error(s), ${capped} capped`,
   );
+  const inVain = cappedRows.filter(
+    (row) => row.category === "no-answer" && row.source === "pass",
+  ).length;
+  if (inVain > 0) {
+    lines.push(
+      `no answer: in ${inVain} pass(es), the summarizer sent nothing until OpenCode gave up waiting. ` +
+        "The pass then ended without asking again. " +
+        "`headerTimeout` in the provider's settings makes this wait shorter.",
+    );
+  }
 
   const abandoned = mine.filter((row) => row.kind === "compaction-abandoned");
   lines.push(

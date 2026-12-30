@@ -52,6 +52,8 @@ export type ModelAnswer =
       outcome: "failed";
       reason: string;
       capped: boolean;
+      /** The host waited for the model until its own limit and gave up. */
+      unanswered?: boolean;
       stop: string;
       usage: Usage | undefined;
     };

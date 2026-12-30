@@ -156,8 +156,10 @@ export type SummarizerStage = CompactionStage;
  * closed set, and `unknown` is a real answer: a classification that guesses is
  * worse than a bucket that says it could not tell, and the raw message stays on
  * the row either way. `capped` is not a provider failure: it is the pass giving
- * up after too many of them, and the category beside it says which one. */
+ * up after too many of them, and the category beside it says which one.
+ * `no-answer` comes from the host: it gave up waiting for a model that sent nothing. */
 export type SummarizerFailureCategory =
+  | "no-answer"
   | "auth"
   | "rate-limit"
   | "timeout"
