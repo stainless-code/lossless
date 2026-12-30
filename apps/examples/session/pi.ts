@@ -4,7 +4,13 @@
  * starts this.
  */
 import { spawn } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { createInterface } from "node:readline";
@@ -17,6 +23,8 @@ const PI = join(
   packages,
   "pi/node_modules/@earendil-works/pi-coding-agent/dist/bundle/cli.js",
 );
+/** The folder that Pi names to its model, for its documentation. */
+const PI_FOLDER = realpathSync(resolve(PI, "../../.."));
 const LOSSLESS = join(packages, "pi/dist/index.mjs");
 
 const OPTIONS =
@@ -53,6 +61,8 @@ export function makeHome() {
   return {
     home,
     project,
+    /** Where the home folder is, as the agents write it. */
+    folders: [home, realpathSync(home)],
     remove: untilExit(() => rmSync(home, { recursive: true, force: true })),
   };
 }
@@ -60,10 +70,10 @@ export function makeHome() {
 export type Home = ReturnType<typeof makeHome>;
 
 export async function startPi(
-  { home, project }: Home,
-  { lossless }: { lossless: boolean },
+  { home, project, folders }: Home,
+  { lossless, tools = [] }: { lossless: boolean; tools?: string[] },
 ) {
-  const model = await startModel();
+  const model = await startModel([...folders, PI_FOLDER]);
   const child = spawn(
     process.execPath,
     [

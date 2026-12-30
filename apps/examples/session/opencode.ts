@@ -24,8 +24,11 @@ const freePort = (): Promise<number> =>
     });
   });
 
-export async function startOpenCode({ home, project }: Home, program: string) {
-  const model = await startModel();
+export async function startOpenCode(
+  { home, project, folders }: Home,
+  program: string,
+) {
+  const model = await startModel(folders);
   const folder = (name: string): string => {
     const path = join(home, name);
     mkdirSync(path, { recursive: true });

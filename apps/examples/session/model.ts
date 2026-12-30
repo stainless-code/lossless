@@ -86,6 +86,27 @@ function summaryOf(text: string): string {
   );
 }
 
+/** Everything of the conversation that a summary can be asked about, in its order. */
+const inOrder = all.flatMap(({ user, gist, reads, answer }) => [
+  [user, gist],
+  ...reads.flatMap(({ path, note }) => [[`"${path}"`], [`// ${path}\n`, note]]),
+  [answer],
+]);
+
+/** Where in the session the text begins that a summary is asked about. */
+function placeOf(text: string): number {
+  const place = inOrder.findIndex((marks) =>
+    marks.some((mark) => text.includes(mark)),
+  );
+  if (place >= 0) return place;
+  const steps = [
+    ...text.matchAll(/\bsrc\/steps\/(\d+)-(\d+)|\b(?:step|topic) (\d+)/giu),
+  ].map(([, step, read, other]) =>
+    step ? Number(step) + (Number(read) + 1) / 10 : Number(other),
+  );
+  return Math.min(...steps);
+}
+
 function nextOf(messages: Message[]): Reply {
   const at = messages.findLastIndex(({ role }) => role === "user");
   const asked = textOf(messages[at]!);
@@ -211,17 +232,40 @@ function send(
   response.end("data: [DONE]\n\n");
 }
 
-export async function startModel() {
+/**
+ * The agents tell their model where the project and their own documentation are. These
+ * folders are longer on one computer than on another, so a request is read without them.
+ */
+const withoutFolders = (text: string, folders: readonly string[]): string =>
+  folders
+    .toSorted((one, other) => other.length - one.length)
+    .reduce((rest, folder) => rest.replaceAll(folder, "~"), text);
+
+export async function startModel(folders: readonly string[]) {
   const requests: Request[] = [];
   /** While this is true, the model writes nothing when it is asked for a summary. */
   const mood = { failsAtSummaries: false };
   let answered = 0;
   let lastSummary = 0;
-  let line = Promise.resolve();
-  /** One after the other, so that the summaries get the same numbers each time. */
-  const inLine = (): Promise<void> => {
-    line = line.then(() => new Promise((next) => setTimeout(next, 12)));
-    return line;
+  const waiting: { place: number; answer: () => void }[] = [];
+  let isAnswering = false;
+  /**
+   * Lossless asks for several summaries at once, and they arrive in any order. They are
+   * answered one after the other, in the order of the session, so each keeps its number.
+   */
+  const inLine = (place: number): Promise<void> =>
+    new Promise((answer) => {
+      waiting.push({ place, answer });
+      if (!isAnswering) void answerAll();
+    });
+  const answerAll = async (): Promise<void> => {
+    isAnswering = true;
+    while (waiting.length > 0) {
+      await new Promise((next) => setTimeout(next, 20));
+      waiting.sort((one, other) => one.place - other.place);
+      waiting.shift()!.answer();
+    }
+    isAnswering = false;
   };
   /** A real model takes seconds, and the summaries are written meanwhile. */
   const summariesAreDone = async (): Promise<void> => {
@@ -231,8 +275,11 @@ export async function startModel() {
   const server = createServer(async (request, response) => {
     const parts: Buffer[] = [];
     for await (const part of request) parts.push(part as Buffer);
-    const body = Buffer.concat(parts).toString();
-    const { messages } = JSON.parse(body) as { messages: Message[] };
+    const body = withoutFolders(Buffer.concat(parts).toString(), folders);
+    const { messages, tools: offered = [] } = JSON.parse(body) as {
+      messages: Message[];
+      tools?: { function: { name: string } }[];
+    };
     const isSession = body.includes("coding agent harness");
     const tokens = tokensOf(body);
     requests.push({
@@ -241,13 +288,13 @@ export async function startModel() {
       tokens,
     });
     const id = requests.length;
+    const source = messages.map(textOf).join("\n");
     if (isSession) await summariesAreDone();
     else {
       lastSummary = Date.now();
-      await inLine();
+      await inLine(placeOf(source));
       lastSummary = Date.now();
     }
-    const source = messages.map(textOf).join("\n");
     const isReader = source.startsWith(
       "You answer questions about a coding session",
     );
