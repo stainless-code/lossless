@@ -4,7 +4,7 @@ seo:
   title: "Delete old session files safely"
 description: See which files belong to sessions that are gone, delete them with an export first, and know what no search will find afterwards.
 search:
-  keywords: ["gc", "/lcm gc", "lossless-gc", "disk space", "delete", "old sessions", "--apply", "--older-than", "session-gone", "backup"]
+  keywords: ["gc", "/lcm gc", "lossless-gc", "disk space", "delete", "old sessions", "--apply", "--older-than", "session file is gone", "backup"]
 related:
   - /guides/earlier-sessions
   - /guides/secrets
@@ -26,13 +26,13 @@ Type `/lcm gc`:
 
 ```txt
 LCM gc dry-run: 1 removable DB(s):
-  327fbcafc916e187.db: 268 KB (session-gone)
+  327fbcafc916e187.db: 276 KB, its session file is gone: ~/.pi/agent/sessions/--Users-ada-tea-shop--/2026-12-30T14-05-00-000Z_cd3d4eb485fd.jsonl
 Run `/lcm gc --apply` to export-then-delete (backups are never touched).
 ```
 
 {/* end */}
 
-`session-gone` means that Pi's own file for this session doesn't exist any more. Files of sessions that you still have are never on the list, however old they are. The other reason is `scratch-expired`: a session that was never saved, after 30 days.
+For each one, it says why it can go: Pi's own file for this session doesn't exist any more. The other reason is a session that was never saved, after 30 days. Sessions that you still have are never on the list, however old they are.
 
 </View>
 
@@ -54,17 +54,26 @@ LCM gc: nothing eligible. 0 other sidecar(s), none older than 30 day(s).
 
 </View>
 
-## If you moved your sessions
+## What it keeps in doubt
 
 <View title="Pi">
 
-Lossless looks for Pi's session files in `~/.pi/agent/sessions/`. If yours are somewhere else, because of `--session-dir`, the setting `sessionDir` or `PI_CODING_AGENT_DIR`, it doesn't find them, and takes **all of them** for gone. Then don't use this command.
+A store goes only when it is certain that its session is gone. Otherwise it stays, and the answer counts it under "Kept, because it is not certain that the session is gone":
+
+| It says | What to do |
+| --- | --- |
+| `does not name its session, because an older version wrote it` | Open the session once, or delete the file by hand. This is about sessions that you haven't opened since version 0.1.6 |
+| `used in the last 24 hours` | Try again tomorrow |
+| `the folder … is missing` | The sessions were moved, or their disk isn't connected |
+| `… is not the folder it was, a disk may be missing` | Connect the disk |
+
+If a folder can't be read, the command stops, and nothing is deleted.
 
 </View>
 
 <View title="OpenCode">
 
-This doesn't matter in OpenCode, because only the age counts.
+Only the age counts here, so nothing is kept in doubt. If a session was used in the last 24 hours, the answer warns you: close every other OpenCode before you go on.
 
 </View>
 

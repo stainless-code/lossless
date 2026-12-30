@@ -1,5 +1,5 @@
 // #region code
 LCM gc dry-run: 1 removable DB(s):
-  327fbcafc916e187.db: 268 KB (session-gone)
+  327fbcafc916e187.db: 276 KB, its session file is gone: ~/.pi/agent/sessions/--Users-ada-tea-shop--/2026-12-30T14-05-00-000Z_cd3d4eb485fd.jsonl
 Run `/lcm gc --apply` to export-then-delete (backups are never touched).
 // #endregion

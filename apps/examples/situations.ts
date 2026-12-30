@@ -1,5 +1,11 @@
 /** The situations of the guides, each played in the real program in a home of its own. */
-import { mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  readdirSync,
+  rmSync,
+  utimesSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 
 import {
@@ -63,6 +69,12 @@ async function recordCare(output: Output): Promise<void> {
       .filter((file) => file.endsWith(".jsonl"))
       .sort();
     rmSync(join(sessions, oldest!));
+    // A store that was used today is kept, so these get older.
+    const stores = join(place.home, ".pi/agent/lcm");
+    const lastWeek = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
+    for (const file of readdirSync(stores)) {
+      utimesSync(join(stores, file), lastWeek, lastWeek);
+    }
     pi = await startPi(place, { lossless: true });
     await pi.say(turns[3]!.user);
     await say("/lcm gc", "gc");

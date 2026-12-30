@@ -2,6 +2,8 @@ export interface Faq {
   question: string;
   /** Markdown with links and code. */
   answer: string;
+  /** The agent, when it is about one of them only. The other one's skill leaves it out. */
+  about?: "Pi" | "OpenCode";
 }
 
 /** The questions of the help page: there, for agents, and as FAQ data for search engines. */
@@ -13,6 +15,7 @@ export const FAQS: readonly Faq[] = [
   },
   {
     question: "What does “no store for this session yet” mean?",
+    about: "Pi",
     answer:
       "Nothing has been said in this session, so there is nothing to keep. Write something and wait for the answer. If the message stays, Pi was started without a session file, for example with `--no-session`.",
   },
@@ -33,16 +36,19 @@ export const FAQS: readonly Faq[] = [
   },
   {
     question: "Pi says “lcm.json ignored …” when it starts. What now?",
+    about: "Pi",
     answer:
       "A key in your settings is misspelled, or has a value that it can’t have. The message names it. Everything else in the file counts, and a copy of your file is beside it, with `.corrupt` at the end. [Settings in Pi](/reference/pi-settings) has every key with its range.",
   },
   {
     question: "Why does a command in OpenCode answer through the model?",
+    about: "OpenCode",
     answer:
       "OpenCode gives a plugin no way to show you a text. So the answer goes to the model as a message, and the model repeats it. That costs one request for each command.",
   },
   {
     question: "Does it work in the first version of OpenCode?",
+    about: "OpenCode",
     answer:
       "No. It needs OpenCode v2, whose plugins can change what goes to the model. `opencode --version` says which one you have.",
   },
@@ -59,10 +65,11 @@ export const FAQS: readonly Faq[] = [
   {
     question: "Can I delete the files of Lossless?",
     answer:
-      "In Pi, yes: it reads the session again when you open it, and only the summaries have to be written anew. In OpenCode, no: there, these files are the only place that Lossless can read from. What a session said before the install isn’t in them either way.",
+      "In Pi, yes: it reads the session again when you open it, and only the summaries have to be written anew. In OpenCode, no: there, these files are the only place that Lossless can read from. What came before OpenCode’s last compaction when you installed Lossless isn’t in them either way.",
   },
   {
     question: "What does `aged-unstored` in `metrics.jsonl` mean?",
+    about: "OpenCode",
     answer:
       "In OpenCode, a part of the session isn’t in the store yet, so it can’t be replaced. This happens when Lossless was installed in the middle of a session. It adds what is missing before the next request.",
   },

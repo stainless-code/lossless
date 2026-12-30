@@ -23,6 +23,9 @@ export function makeStable({ home }: Home): (text: string) => string {
     text
       .replaceAll(`/private${home}`, "~")
       .replaceAll(home, "~")
+      // Pi names a folder after the path of the project, and a file after its session.
+      .replaceAll(/--[\w-]+-tea-shop--/gu, "--Users-ada-tea-shop--")
+      .replaceAll(/(?<=Z_)[0-9a-f-]{36}(?=\.jsonl)/gu, message)
       .replaceAll(/\b[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\b/gu, message)
       .replaceAll(/\b[0-9a-f]{16}\b/gu, session)
       .replaceAll(/\b(?=[0-9a-f]*\d)[0-9a-f]{8}\b/gu, entry)
