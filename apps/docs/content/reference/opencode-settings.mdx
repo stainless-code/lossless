@@ -50,13 +50,15 @@ The settings are options of the plugin, in `opencode.json`. You only write what 
 
 | Option | What it does | Default | Allowed |
 | --- | --- | --- | --- |
-| `summarizer` | [Which model writes them](/settings/summary-model). `auto` is the one of your session | `"auto"` | `provider/model`, `provider/model#variant`, or a list |
+| `summarizer` | [Which model writes them](/settings/summary-model). `auto` is the one of your session | `"auto"` | A name, or a list |
 | `summaryTokens` | How long the summaries together should be | `1500` | A whole number, 1 or more |
 | `mechanicalTools` | [Tools whose output no model gets](/guides/large-files) | `[]` | Names of tools |
 | `summarizerTokensPerCall` | The most that one request may use | `60000` | A whole number, 1 or more |
 | `summarizerTokensPerPass` | The most that one pass may use | `250000` | A whole number, 1 or more |
 | `summarizerTokensPerHeal` | The most that one [`/lossless-heal --apply`](/guides/repair-summaries) may use | `120000` | A whole number, 1 or more |
 | `healSourceTokens` | How much one request of a repair reads. Without it, 8 times `summaryTokens`, between 3,000 and 24,000 | | A whole number, 1 to 24000 |
+
+A name is `provider/model`, or `provider/model#variant`.
 
 OpenCode doesn't tell how many tokens a summary used. So Lossless holds these limits with its own estimate.
 
