@@ -18,9 +18,10 @@ console.log("messages  outcome  sent  tokens");
 for (let n = 0; n < 80; n += 2) {
   session.push(messageAt(n));
   const { outcome, send, tokens } = memory.prepare(session);
-  // Your request goes here, with `send`. Its answer is the next message.
+  // Your request goes here, with `send`. Then comes the answer.
   session.push(messageAt(n + 1));
-  await memory.idle(); // Only for this example: a real loop doesn't wait.
+  // Only for this example: a real loop doesn't wait.
+  await memory.idle();
 
   if (outcome === last) continue;
   last = outcome;
@@ -30,7 +31,9 @@ for (let n = 0; n < 80; n += 2) {
     String(send.length).padEnd(4),
   ];
   console.log(
-    [...cells, tokens.toLocaleString("en-US").padStart(6)].join("  "),
+    [...cells, tokens.toLocaleString("en-US").padStart(6)].join(
+      "  ",
+    ),
   );
 }
 store.close();

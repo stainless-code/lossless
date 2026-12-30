@@ -69,7 +69,9 @@ async function chat(
   });
   if (!response.ok)
     throw new Error(`${response.status} ${await response.text()}`);
-  const { choices } = (await response.json()) as { choices: Choice[] };
+  const { choices } = (await response.json()) as {
+    choices: Choice[];
+  };
   if (!choices[0]) throw new Error("The provider sent no answer");
   return choices[0];
 }
@@ -146,7 +148,10 @@ export function openaiReader(provider: Provider): Reader {
           }
           const { message } = await chat(provider, {
             messages,
-            tools: tools.map((tool) => ({ type: "function", function: tool })),
+            tools: tools.map((tool) => ({
+              type: "function",
+              function: tool,
+            })),
           });
           messages.push({ role: "assistant", ...message });
           const text = message.content ?? "";
@@ -155,12 +160,16 @@ export function openaiReader(provider: Provider): Reader {
           const calls = message.tool_calls.map((call) => ({
             id: call.id,
             name: call.function.name,
-            arguments: JSON.parse(call.function.arguments) as Record<
-              string,
-              unknown
-            >,
+            arguments: JSON.parse(
+              call.function.arguments,
+            ) as Record<string, unknown>,
           }));
-          return { outcome: "reads", calls, text, usage: undefined };
+          return {
+            outcome: "reads",
+            calls,
+            text,
+            usage: undefined,
+          };
         },
       };
     },

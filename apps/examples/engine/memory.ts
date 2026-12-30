@@ -39,13 +39,17 @@ export function createMemory({
   contextWindow,
   keepRecentTokens,
 }: MemoryOptions) {
-  // What was replaced last time. Keep it as long as the session runs.
+  // What was replaced last time. Keep it while the session runs.
   let commitState: CommitState | null = null;
-  let pinned = { pinnedModelKey: "", pinnedWindow: 0, clampNotified: false };
+  let pinned = {
+    pinnedModelKey: "",
+    pinnedWindow: 0,
+    clampNotified: false,
+  };
   let pass: Promise<void> | undefined;
   const failures = new Map<string, FailedBoundary>();
 
-  /** Writes summaries in the background. The next request can have them. */
+  /** Writes summaries in the background, for the next request. */
   async function summarize(
     aged: readonly AlignedEntry[],
     entries: readonly IngestibleEntry[],
@@ -55,7 +59,11 @@ export function createMemory({
       firstEntryId: old[0]!.entryId,
       lastEntryId: old.at(-1)!.entryId,
     };
-    const llm = makeLlm(host, {}, { session: "s1", span, sink: () => {} });
+    const llm = makeLlm(
+      host,
+      {},
+      { session: "s1", span, sink: () => {} },
+    );
     if (!llm) throw new Error("There is no model for summaries");
     const { token } = store.openRun();
     try {
@@ -68,15 +76,18 @@ export function createMemory({
     }
   }
 
-  /** Call this before each request, with the whole session. Send what comes back. */
+  /** Takes the whole session before a request. Send the result. */
   function prepare(entries: readonly IngestibleEntry[]) {
     ingestEntries(store, [...entries]);
-    const all: AssemblyMsg[] = entries.map(({ role, text: content }) => ({
-      role,
-      content,
-    }));
+    const all: AssemblyMsg[] = entries.map(
+      ({ role, text: content }) => ({
+        role,
+        content,
+      }),
+    );
     const chars =
-      (commitState && projectionChars(commitState, all)) ?? contextChars(all);
+      (commitState && projectionChars(commitState, all)) ??
+      contextChars(all);
     const tokens = tokensFromChars(chars);
     const modelKey = host.session()?.key ?? "";
 
@@ -88,7 +99,8 @@ export function createMemory({
         tokens,
         contextWindow,
         modelKey,
-        thresholds: {}, // 70% and 85%, or for example { smartZone: 110_000 }
+        // 70% and 85%. Or for example { smartZone: 110_000 }.
+        thresholds: {},
         keepRecentTokens,
         summaryTokens: 1500,
         commitState,

@@ -9,13 +9,14 @@ import {
 } from "lossless-core";
 import type { RecallToolDeps } from "lossless-core";
 
-/** One file for each session, in a folder that only you can read. */
+/** One file for each session, in a folder only you can read. */
 export const sessions = new SidecarStores({ dir: "sessions" });
 
 const deps: RecallToolDeps = {
-  storeFor: (session) => (session ? sessions.peek(session) : undefined),
+  storeFor: (session) =>
+    session ? sessions.peek(session) : undefined,
   redact: redactSecrets,
-  // With `scope: "sessions"`: the 20 newest files, without this session's own.
+  // With `scope: "sessions"`: the 20 newest files but this one.
   searchPast: (session, query, _, limit) => {
     const found: string[] = [];
     const past = sessions.list(session).slice(0, 20);
@@ -30,7 +31,12 @@ const deps: RecallToolDeps = {
       store.close();
     }
     const text = found.join("\n") || "Nothing in earlier sessions.";
-    return { text, hits: found.length, scanned: past.length, skipped: 0 };
+    return {
+      text,
+      hits: found.length,
+      scanned: past.length,
+      skipped: 0,
+    };
   },
 };
 
@@ -42,7 +48,7 @@ export const tools = [
   {
     name: "lcm_grep",
     description:
-      "Search the session. Two or three words that were really used find the most.",
+      "Search the session, with two or three words that were used.",
     parameters: {
       type: "object",
       properties: {
@@ -52,12 +58,13 @@ export const tools = [
       },
       required: ["query"],
     },
-    run: (session: string, input: unknown) => grepAnswer(deps, session, input),
+    run: (session: string, input: unknown) =>
+      grepAnswer(deps, session, input),
   },
   {
     name: "lcm_describe",
     description:
-      "What a summary says, and which messages it is made of. id is the N in #N.",
+      "What a summary says and is made of. id is the N in #N.",
     parameters: {
       type: "object",
       properties: { id: number },
@@ -69,10 +76,14 @@ export const tools = [
   {
     name: "lcm_expand",
     description:
-      "Read the original: the messages of a summary (id), or one message (entry_id).",
+      "Read the messages of a summary (id), or one (entry_id).",
     parameters: {
       type: "object",
-      properties: { id: number, entry_id: text, char_offset: number },
+      properties: {
+        id: number,
+        entry_id: text,
+        char_offset: number,
+      },
     },
     run: (session: string, input: unknown) =>
       expandAnswer(deps, session, input),
