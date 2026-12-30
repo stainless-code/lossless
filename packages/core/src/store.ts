@@ -596,6 +596,7 @@ export class LcmStore {
   private readOnly = false;
   /** The schema generation this file carries, which read-only opens do not
    * change. A writer holds `SCHEMA_VERSION` by the time its constructor returns. */
+  private readonly whole: WholeText;
   readonly generation: number;
   /** True while a `transaction` callback is running, so a reentrant call joins
    * the open transaction instead of nesting one, which SQLite rejects. */
@@ -626,10 +627,7 @@ export class LcmStore {
     summarySpans: StatementSync;
     duplicateSpans: StatementSync;
     uncoveredMessages: StatementSync;
-    grep: StatementSync;
-    grepCount: StatementSync;
     messagesInSpan: StatementSync;
-    messagePage: StatementSync;
     uncoveredInSpan: StatementSync;
     spanBounds: StatementSync;
     rowsOf: StatementSync;
@@ -724,6 +722,9 @@ export class LcmStore {
       } catch {}
     }
     this.generation = readVersion(this.db);
+    this.whole = wholeText(this.db);
+    const { whole } = this;
+    const summaryColumns = `s.id, s.kind, ${whole("s.text")}, s.tokens, s.depth, s.first_entry_id, s.last_entry_id, s.created_at, ${whole("s.thorough_text")}, s.thorough_tokens, s.quality`;
     const prep = (sql: string): StatementSync => this.db.prepare(sql);
     this.stmts = {
       hasEntry: prep("SELECT 1 FROM messages WHERE entry_id = ? LIMIT 1"),
@@ -836,29 +837,11 @@ export class LcmStore {
               WHERE p.child_type = 'message' AND p.child_id = m.id
                 AND (s.status = 'committed' OR s.run = ?))`,
       ),
-      grepCount: prep(
-        `SELECT COUNT(*) c
-           FROM messages_fts f JOIN messages m ON m.id = f.rowid
-          WHERE messages_fts MATCH ?
-            AND (? = 1 OR m.removed_at IS NULL)`,
-      ),
-      grep: prep(
-        `SELECT m.id, m.entry_id, m.role, m.text, m.removed_at
-           FROM messages_fts f JOIN messages m ON m.id = f.rowid
-          WHERE messages_fts MATCH ?
-            AND (? = 1 OR m.removed_at IS NULL)
-          ORDER BY rank LIMIT ?`,
-      ),
       messagesInSpan: prep(
-        `SELECT id, entry_id, role, text, tokens, timestamp FROM messages
+        `SELECT id, entry_id, role, ${whole("text")}, tokens, timestamp FROM messages
          WHERE rowid BETWEEN (SELECT rowid FROM messages WHERE entry_id = ?)
                        AND (SELECT rowid FROM messages WHERE entry_id = ?)
          ORDER BY rowid ASC`,
-      ),
-      messagePage: prep(
-        `SELECT id, entry_id, role, text, removed_at FROM messages
-         WHERE rowid > ? AND (? = 1 OR removed_at IS NULL)
-         ORDER BY rowid ASC LIMIT ?`,
       ),
       spanBounds: prep(
         `WITH ids(value) AS (SELECT value FROM json_each(?)),
@@ -872,7 +855,7 @@ export class LcmStore {
         "SELECT entry_id, rowid AS row FROM messages WHERE entry_id IN (SELECT value FROM json_each(?))",
       ),
       uncoveredInSpan: prep(
-        `SELECT id, entry_id, role, text, tokens, timestamp FROM messages m
+        `SELECT id, entry_id, role, ${whole("text")}, tokens, timestamp FROM messages m
          WHERE m.rowid BETWEEN (SELECT rowid FROM messages WHERE entry_id = ?)
                          AND (SELECT rowid FROM messages WHERE entry_id = ?)
            AND NOT EXISTS (SELECT 1 FROM provenance p JOIN summaries s ON s.id = p.summary_id
@@ -881,7 +864,7 @@ export class LcmStore {
          ORDER BY m.rowid ASC`,
       ),
       frontier: prep(
-        `SELECT s.id, s.kind, s.text, s.tokens, s.depth, s.first_entry_id, s.last_entry_id, s.created_at, s.thorough_text, s.thorough_tokens, s.quality,
+        `SELECT ${summaryColumns},
                 (SELECT rowid FROM messages WHERE entry_id = s.first_entry_id) AS first_rowid,
                 (SELECT rowid FROM messages WHERE entry_id = s.last_entry_id)  AS last_rowid
            FROM summaries s
@@ -896,16 +879,16 @@ export class LcmStore {
           ORDER BY first_rowid ASC, last_rowid DESC, depth DESC, id DESC`,
       ),
       allMessages: prep(
-        "SELECT id, entry_id, role, text, tokens, timestamp, payload, removed_at FROM messages ORDER BY rowid ASC",
+        `SELECT id, entry_id, role, ${whole("text")}, tokens, timestamp, payload, removed_at FROM messages ORDER BY rowid ASC`,
       ),
       allSummaries: prep(
-        "SELECT s.id, s.kind, s.text, s.tokens, s.depth, s.first_entry_id, s.last_entry_id, s.created_at, s.thorough_text, s.thorough_tokens, s.quality FROM summaries s WHERE (s.status = 'committed' OR s.run = ?) ORDER BY s.id ASC",
+        `SELECT ${summaryColumns} FROM summaries s WHERE (s.status = 'committed' OR s.run = ?) ORDER BY s.id ASC`,
       ),
       getSummary: prep(
-        "SELECT s.id, s.kind, s.text, s.tokens, s.depth, s.first_entry_id, s.last_entry_id, s.created_at, s.thorough_text, s.thorough_tokens, s.quality FROM summaries s WHERE s.id = ? AND (s.status = 'committed' OR s.run = ?)",
+        `SELECT ${summaryColumns} FROM summaries s WHERE s.id = ? AND (s.status = 'committed' OR s.run = ?)`,
       ),
       summarySpanId: prep(
-        "SELECT id, text, tokens, status, run FROM summaries WHERE first_entry_id = ? AND last_entry_id = ? AND kind = ?",
+        `SELECT id, ${whole("text")}, tokens, status, run FROM summaries WHERE first_entry_id = ? AND last_entry_id = ? AND kind = ?`,
       ),
       updateSummaryText: prep(
         "UPDATE summaries SET text = ?, tokens = ?, quality = COALESCE(?, quality) WHERE id = ?",
@@ -930,14 +913,14 @@ export class LcmStore {
           ORDER BY s.depth ASC, s.id DESC LIMIT 1`,
       ),
       messageByEntry: prep(
-        "SELECT id, entry_id, role, text, tokens, timestamp, payload, removed_at FROM messages WHERE entry_id = ?",
+        `SELECT id, entry_id, role, ${whole("text")}, tokens, timestamp, payload, removed_at FROM messages WHERE entry_id = ?`,
       ),
       countRemoved: prep("SELECT COUNT(*) c FROM messages WHERE removed_at IS NOT NULL"),
       parentSummaryIds: prep(
         "SELECT p.summary_id AS id FROM provenance p JOIN summaries s ON s.id = p.summary_id WHERE p.child_type = 'summary' AND p.child_id = ? AND (s.status = 'committed' OR s.run = ?) ORDER BY p.summary_id ASC",
       ),
       taintedSummaries: prep(
-        `SELECT s.id, s.kind, s.text, s.tokens, s.depth, s.first_entry_id, s.last_entry_id, s.created_at, s.thorough_text, s.thorough_tokens, s.quality
+        `SELECT ${summaryColumns}
            FROM summaries s
           WHERE s.status = 'committed'
             AND (s.quality <> 'clean' OR substr(s.text, 1, ?) = ?)
@@ -1257,7 +1240,7 @@ export class LcmStore {
           created: false,
           own,
           existingTokens: Number(existing.tokens),
-          existingText: String(existing.text),
+          existingText: textOf(existing.text),
           foreignLive,
         };
       }
@@ -1334,11 +1317,11 @@ export class LcmStore {
   fileBody(fileId: string): string | undefined {
     const row = this.db
       .prepare(
-        `SELECT m.text FROM message_files mf JOIN messages m ON m.id = mf.message_id
+        `SELECT ${this.whole("m.text")} FROM message_files mf JOIN messages m ON m.id = mf.message_id
           WHERE mf.file_id = ? LIMIT 1`,
       )
       .get(fileId) as { text: string } | undefined;
-    return row?.text;
+    return row === undefined ? undefined : textOf(row.text);
   }
 
   allFiles(): Array<FileDescriptor & { entryIds: string[] }> {
@@ -1578,7 +1561,7 @@ export class LcmStore {
 
   grep(pattern: string, opts?: RecallFilter & { limit?: number; offset?: number }): GrepHit[] {
     if (opts?.role !== undefined && !isLcmRole(opts.role)) return [];
-    const { sql, args } = grepSql(pattern, opts ?? {});
+    const { sql, args } = grepSql(pattern, opts ?? {}, this.whole);
     const rows = this.db
       .prepare(sql)
       .all(...args, opts?.limit ?? 20, Math.max(0, opts?.offset ?? 0)) as Array<{
@@ -1593,7 +1576,7 @@ export class LcmStore {
       return {
         entryId: r.entry_id,
         role: normalizeRole(r.role),
-        text: r.text,
+        text: textOf(r.text),
         ...(r.removed_at == null ? {} : { removed: true }),
         coveringSummaryId: leaf ? Number(leaf.id) : undefined,
       };
@@ -1614,7 +1597,7 @@ export class LcmStore {
 
   messagePage(afterRowId: number, limit: number, opts?: RecallFilter): ScannedRow[] {
     if (opts?.role !== undefined && !isLcmRole(opts.role)) return [];
-    const { sql, args } = messagePageSql(afterRowId, limit, opts ?? {});
+    const { sql, args } = messagePageSql(afterRowId, limit, opts ?? {}, this.whole);
     const rows = this.db.prepare(sql).all(...args) as Array<{
       id: number;
       entry_id: string;
@@ -1626,7 +1609,7 @@ export class LcmStore {
       rowid: Number(r.id),
       entryId: r.entry_id,
       role: r.role,
-      text: r.text,
+      text: textOf(r.text),
       removed: r.removed_at != null,
     }));
   }
@@ -1875,7 +1858,7 @@ export class LcmStore {
     const placeholders = ids.map(() => "?").join(",");
     const rows = this.db
       .prepare(
-        `SELECT id, entry_id, role, text, tokens, timestamp, payload, removed_at FROM messages WHERE id IN (${placeholders}) ORDER BY rowid ASC`,
+        `SELECT id, entry_id, role, ${this.whole("text")}, tokens, timestamp, payload, removed_at FROM messages WHERE id IN (${placeholders}) ORDER BY rowid ASC`,
       )
       .all(...ids);
     return rows.map(rToMessage);
@@ -2102,7 +2085,7 @@ function rToMessage(r: Record<string, unknown>): StoredMessage {
     id: Number(r.id),
     entryId: String(r.entry_id),
     role: normalizeRole(String(r.role)),
-    text: String(r.text),
+    text: textOf(r.text),
     tokens: Number(r.tokens),
     timestamp: Number(r.timestamp),
     ...(typeof r.payload === "string" ? { payload: r.payload } : {}),
@@ -2114,17 +2097,34 @@ function rToSummary(r: Record<string, unknown>): SummaryNode {
   return {
     id: Number(r.id),
     kind: r.kind === "condensed" ? "condensed" : "leaf",
-    text: String(r.text),
+    text: textOf(r.text),
     tokens: Number(r.tokens),
     depth: Number(r.depth),
     firstEntryId: String(r.first_entry_id),
     lastEntryId: String(r.last_entry_id),
     createdAt: Number(r.created_at),
     quality: isSummaryQuality(r.quality) ? r.quality : "clean",
-    ...(typeof r.thorough_text === "string"
-      ? { thoroughText: r.thorough_text, thoroughTokens: Number(r.thorough_tokens) }
+    ...(r.thorough_text != null
+      ? { thoroughText: textOf(r.thorough_text), thoroughTokens: Number(r.thorough_tokens) }
       : {}),
   };
+}
+
+/** Selects a text column so that `textOf` gets all of it. */
+type WholeText = (column: string) => string;
+
+/** `node:sqlite` of Node 22 reads a text only up to its first NUL character. There
+ * a text that has one comes as bytes. Looking for it costs a little, so a runtime
+ * that reads all of it does not look. */
+function wholeText(db: DatabaseSync): WholeText {
+  const { text } = db.prepare("SELECT 'a' || char(0) || 'b' AS text").get() as { text: string };
+  if (text.length === 3) return (column) => column;
+  return (column) =>
+    `iif(instr(${column}, char(0)) > 0, CAST(${column} AS BLOB), ${column}) AS ${column.split(".").at(-1)}`;
+}
+
+function textOf(value: unknown): string {
+  return value instanceof Uint8Array ? Buffer.from(value).toString("utf8") : String(value);
 }
 
 function isLcmRole(value: unknown): value is LcmRole {
@@ -2171,11 +2171,12 @@ const MATCHING_ROWS =
 function grepSql(
   pattern: string,
   filter: RecallFilter,
+  whole: WholeText,
 ): { sql: string; args: Array<string | number> } {
   const extra = recallPredicates(filter);
   return {
     // The row breaks a tie, so that pages neither repeat a hit nor skip one.
-    sql: `SELECT m.id, m.entry_id, m.role, m.text, m.removed_at ${MATCHING_ROWS}${extra.sql} ORDER BY rank, m.id LIMIT ? OFFSET ?`,
+    sql: `SELECT m.id, m.entry_id, m.role, ${whole("m.text")}, m.removed_at ${MATCHING_ROWS}${extra.sql} ORDER BY rank, m.id LIMIT ? OFFSET ?`,
     args: [pattern, ...extra.args],
   };
 }
@@ -2192,10 +2193,11 @@ function messagePageSql(
   afterRowId: number,
   limit: number,
   filter: RecallFilter,
+  whole: WholeText,
 ): { sql: string; args: Array<string | number> } {
   const extra = recallPredicates(filter);
   return {
-    sql: `SELECT m.id, m.entry_id, m.role, m.text, m.removed_at FROM messages m WHERE m.rowid > ?${extra.sql} ORDER BY m.rowid ASC LIMIT ?`,
+    sql: `SELECT m.id, m.entry_id, m.role, ${whole("m.text")}, m.removed_at FROM messages m WHERE m.rowid > ?${extra.sql} ORDER BY m.rowid ASC LIMIT ?`,
     args: [afterRowId, ...extra.args, limit],
   };
 }
