@@ -1,3 +1,4 @@
+import { resolveModels } from "lossless-core";
 import { describe, expect, it } from "vite-plus/test";
 
 import type { GenerateText, ModelInfo, ModelRef, OpencodeContext } from "../src/host.ts";
@@ -33,6 +34,34 @@ describe("opencodeModelHost", () => {
       model: CURRENT,
     });
     expect(host.find({ provider: "test", id: "m2" })).toBeUndefined();
+  });
+
+  it("keeps two variants of one model apart in a chain", () => {
+    const host = opencodeModelHost(ctxWith({}), CURRENT, [
+      ...CATALOGUE,
+      { providerID: "test", id: "small", limit: { context: 200_000 } },
+    ]);
+    const chain = (summarizer: string[]) =>
+      resolveModels(host, { summarizer }).models.map(({ key, model }) => [key, model.variant]);
+    expect(chain(["test/small#low", "test/small#high", "test/small#low"])).toEqual([
+      ["test/small#low", "low"],
+      ["test/small#high", "high"],
+      ["test/m1", "high"],
+    ]);
+    // The running variant is the session model, which closes every chain.
+    expect(chain(["test/m1#low", "test/m1#high"])).toEqual([
+      ["test/m1#low", "low"],
+      ["test/m1", "high"],
+    ]);
+  });
+
+  it("takes an empty variant for none", () => {
+    const host = opencodeModelHost(ctxWith({}), { providerID: "test", id: "other" }, CATALOGUE);
+    expect(host.find({ provider: "test", id: "m1#" })).toEqual({
+      key: "test/m1",
+      reasoning: false,
+      model: { providerID: "test", id: "m1" },
+    });
   });
 
   it("resolves nothing without a catalogue", () => {

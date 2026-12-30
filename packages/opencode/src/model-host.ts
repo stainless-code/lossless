@@ -50,18 +50,23 @@ export function opencodeModelHost(
     notices: { kind: "ui", notify: (text) => console.warn(text) },
     session: () => refOf(current),
     find: (requested) => {
-      const [id, named] = requested.id.split("#");
+      const [id, variantName] = requested.id.split("#");
+      const named = variantName?.trim() || undefined;
       const info = catalogue.find(
         (candidate) => candidate.providerID === requested.provider && candidate.id === id,
       );
       if (info === undefined) return undefined;
       const running = current.providerID === info.providerID && current.id === info.id;
       const variant = named ?? (running ? current.variant : undefined);
-      return refOf({
+      const ref = refOf({
         providerID: info.providerID,
         id: info.id,
         ...(variant === undefined ? {} : { variant }),
       });
+      // A chain drops a second entry with the same key, and two variants of one
+      // model are two entries. The running variant is the session model itself.
+      const other = named !== undefined && !(running && named === current.variant);
+      return other ? { ...ref, key: `${ref.key}#${named}` } : ref;
     },
     complete: (ref, request) => complete(ctx, ref, request),
   };
