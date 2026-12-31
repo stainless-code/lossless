@@ -796,10 +796,11 @@ export function healPreview({ counts, estimate }: HealOutcome, command: string):
 }
 
 /** Behind the result of a repair. */
-export function healNext({ counts }: HealOutcome): string {
+export function healNext({ counts }: HealOutcome, instead?: string): string {
   return counts.repaired + counts.improved === 0
     ? ""
-    : " The model sees them after the next compaction, for example with `/compact`. The search tools read them at once.";
+    : (instead ??
+        " The model sees them after the next compaction, for example with `/compact`. The search tools read them at once.");
 }
 
 /** Messages of which the model sees only cut text, because no summarizer answered. A tool
@@ -862,20 +863,22 @@ export function cutNotice(
   store: LcmStore,
   command: string,
   mechanicalTools: readonly string[] = [],
+  unless = "",
 ): string | undefined {
   const count = cutMessageCount(store, mechanicalTools);
   const told = Number(store.note(CUTS_TOLD) ?? 0);
   if (count !== told) store.setNote(CUTS_TOLD, count === 0 ? null : String(count));
-  return count > told ? cutText(count, command) : undefined;
+  return count > told ? cutText(count, command, unless) : undefined;
 }
 
-export function cutText(count: number, command: string): string {
+/** `unless` is a sentence about when a compaction does not take them along. */
+export function cutText(count: number, command: string, unless = ""): string {
   const [messages, them] =
     count === 1 ? ["1 message", "it"] : [`${count.toLocaleString("en-US")} messages`, "them"];
   return (
     `LCM: the summary of ${messages} in this session is only cut text, because the summarizer did not answer. ` +
     `The model does not see most of ${them}. Nothing is lost: every message is stored, and the model can search and read ${them}. ` +
-    `\`${command}\` writes the missing summaries, and the next compaction puts them into the conversation. ` +
+    `\`${command}\` writes the missing summaries, and the next compaction puts them into the conversation. ${unless === "" ? "" : `${unless} `}` +
     `It asks your model, which can cost money. Without \`--apply\` it only says how many requests that takes.`
   );
 }

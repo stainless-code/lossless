@@ -39,6 +39,7 @@ import {
 } from "lossless-core";
 
 import type { CommandDefinition, ModelRef, SessionMessageInfo } from "./host.ts";
+import { storedEntries } from "./map.ts";
 import { readMetricRows } from "./metrics.ts";
 import { dumpSidecar } from "./sidecar-dump.ts";
 import { sessionIdsIn, type SidecarRef, type Sidecars } from "./sidecars.ts";
@@ -783,7 +784,10 @@ export function healCommand(deps: LifecycleDeps): CommandDefinition {
           dryRun: !args.includes("--apply"),
           ...(maxNodes === undefined ? {} : { maxNodes }),
         });
-        await deps.prompt(input.sessionID, healReport(outcome));
+        const history = await deps.history?.(input.sessionID).catch(() => undefined);
+        const { hostCheckpoint, checkpoint } = storedEntries(input.sessionID, history ?? []);
+        const isLeftToHost = hostCheckpoint && checkpoint === undefined;
+        await deps.prompt(input.sessionID, healReport(outcome, isLeftToHost));
       } catch (error) {
         await deps.prompt(
           input.sessionID,
@@ -850,12 +854,20 @@ export function dumpCommand(deps: LifecycleDeps): CommandDefinition {
   };
 }
 
-export function healReport(outcome: HealOutcome): string {
-  if (outcome.dryRun) return healPreview(outcome, "/lossless-heal --apply");
+/** `isLeftToHost`: OpenCode has written its own summary, and Lossless leaves the
+ * compactions of that session to it since then. */
+export function healReport(outcome: HealOutcome, isLeftToHost = false): string {
+  const instead = isLeftToHost
+    ? " OpenCode has written its own summary in this session, so Lossless leaves its compactions to OpenCode. The model does not get the repaired summaries by itself, but the search tools read them."
+    : undefined;
+  if (outcome.dryRun) {
+    const isNeeded = outcome.counts.candidates > 0;
+    return healPreview(outcome, "/lossless-heal --apply") + ((isNeeded && instead) || "");
+  }
   const left = leftOutNote(outcome.counts);
   const stop = outcome.stop === "done" ? "" : ` (stopped: ${outcome.stop})`;
   const changed = outcome.counts.changed === 0 ? "" : `, changed ${outcome.counts.changed}`;
   const blockedSource =
     outcome.counts.blockedSource === 0 ? "" : ` (${outcome.counts.blockedSource} source)`;
-  return `LCM heal: repaired ${outcome.counts.repaired} clean, improved ${outcome.counts.improved}, failed ${outcome.counts.failed}, blocked ${outcome.counts.blocked}${blockedSource}${changed}, remaining ${outcome.counts.notAttempted}; ${outcome.calls} model call(s)${stop}.${healNext(outcome)}${left}`;
+  return `LCM heal: repaired ${outcome.counts.repaired} clean, improved ${outcome.counts.improved}, failed ${outcome.counts.failed}, blocked ${outcome.counts.blocked}${blockedSource}${changed}, remaining ${outcome.counts.notAttempted}; ${outcome.calls} model call(s)${stop}.${healNext(outcome, instead)}${left}`;
 }
