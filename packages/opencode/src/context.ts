@@ -50,6 +50,7 @@ import { checkpointNodes, checkpointText } from "./checkpoint.ts";
 import { followHistory } from "./history.ts";
 import type { ModelRef, OpencodeContext, SessionContextEvent } from "./host.ts";
 import { storedEntries, type StoredCheckpoint, type StoredEntries } from "./map.ts";
+import { notSaidIn } from "./memory.ts";
 import { appendMetricRow } from "./metrics.ts";
 import { isPassGettingOn, runLosslessPass } from "./pass.ts";
 import type { Sidecars } from "./sidecars.ts";
@@ -203,6 +204,7 @@ export function createContextProjector(deps: ProjectorDeps): Projector {
       sessionID,
       aged,
       {
+        notSaid: notSaidIn(deps.sidecars.for(sessionID), sessionID),
         targetTokens: deps.options.summaryTokens,
         stage: "async",
         ...(previousSummary === undefined ? {} : { previousSummary }),

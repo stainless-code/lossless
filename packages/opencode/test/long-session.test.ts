@@ -6,7 +6,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { estimateTokens, resetSummarizerState } from "lossless-core";
+import { estimateTokens, LcmStore, resetSummarizerState } from "lossless-core";
 import { describe, expect, it } from "vite-plus/test";
 
 import type { SessionCompactionEvent, SessionMessageInfo } from "../src/host.ts";
@@ -101,6 +101,28 @@ class Session {
   /** Something that the host puts beside the conversation. */
   note(type: "synthetic" | "skill", text: string): void {
     this.#all.push({ id: `msg_${this.id}_n${this.#all.length}`, type, text });
+  }
+
+  /** Back to before a message, also behind compactions. */
+  undoFrom(first: number): void {
+    const at = this.#all.findIndex((message) => message.id.endsWith(`_${first}`));
+    const gone = new Set(this.#all.splice(at).map((message) => message.id));
+    const store = new LcmStore(join(this.dir, `${this.id}.sqlite`));
+    const ids = store.entryMarks().map((mark) => mark.entryId);
+    store.setRemoved(
+      ids.filter((id) => gone.has(id.split(":")[2]!)),
+      1,
+    );
+    store.close();
+  }
+
+  /** The plugin has its say, and then nothing comes of it. */
+  async compactInVain(): Promise<void> {
+    const isDown = this.model.isDown;
+    this.model.isDown = true;
+    await this.compact();
+    this.model.isDown = isDown;
+    this.#all.pop();
   }
 
   async compact(hostTokens = 1_000) {
@@ -234,6 +256,41 @@ describe("many compactions of one session", () => {
       }
     }));
 
+  it("keep messages said after a compaction that failed, once the plugin was off", () =>
+    withSession(async (session) => {
+      session.say(6);
+      await session.compact();
+      session.say(6);
+      await session.compactInVain();
+      await session.stop();
+      session.say(4);
+      session.kept = 8;
+      await session.compact();
+      session.kept = 2;
+      await session.start();
+      for (let round = 1; round <= 4; round += 1) {
+        session.say(6);
+        const { isOurs, missing } = await session.compact();
+        expect({ round, isOurs, missing }).toEqual({ round, isOurs: true, missing: [] });
+      }
+    }));
+
+  it("do not bring back what was undone, also behind two compactions", () =>
+    withSession(async (session) => {
+      for (let round = 1; round <= 2; round += 1) {
+        session.say(8);
+        await session.compact();
+      }
+      session.say(4);
+      session.undoFrom(8);
+      for (let round = 1; round <= 3; round += 1) {
+        session.say(8);
+        const { text } = await session.compact();
+        const undone = Array.from({ length: 13 }, (_, i) => `<m${i + 8}>`);
+        expect(marksIn(text).filter((mark) => undone.includes(mark))).toEqual([]);
+      }
+    }));
+
   it("tell of what the host has put beside the conversation", () =>
     withSession(async (session) => {
       session.say(3);
@@ -294,12 +351,16 @@ describe("many compactions of one session", () => {
       Object.assign(session.last, copied, { id: session.last.id, metadata });
       const text = session.last.summary!;
       await session.start();
+      const sizes: number[] = [];
       for (let round = 1; round <= 4; round += 1) {
         session.say(6);
-        const { isOurs, missing, text: next } = await session.compact();
+        const { isOurs, missing, text: next, tokens } = await session.compact();
+        sizes.push(tokens);
         expect({ round, isOurs, missing }).toEqual({ round, isOurs: true, missing: [] });
         expect(next).toContain(text);
       }
+      // The copied text, the messages behind it, and ours up to twice the budget.
+      expect(Math.max(...sizes), sizes.join(" ")).toBeLessThan(sizes[0]! + 3_500);
     }, new Session("ses_second"));
   });
 });

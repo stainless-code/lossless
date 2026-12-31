@@ -31,6 +31,19 @@ export interface Memory {
   readonly keptSince?: string;
 }
 
+/** The rows that a compaction leaves behind. Nobody has said them, the messages that they
+ * tell of are stored, and some of those can be undone since. */
+function isOfCompaction(sessionID: string, entryId: string): boolean {
+  return /^(?:summary|compaction):/.test(entryId.slice(sessionID.length + 1));
+}
+
+export function notSaidIn(store: LcmStore, sessionID: string): string[] {
+  return store
+    .entryMarks()
+    .map((mark) => mark.entryId)
+    .filter((id) => id.startsWith(`${sessionID}:`) && isOfCompaction(sessionID, id));
+}
+
 /** The compaction that began when the sidecar had the whole session. */
 const ASKED = "asked-with-all";
 
@@ -57,7 +70,7 @@ function lookBack(
   const ids = store
     .entryMarks()
     .map((mark) => mark.entryId)
-    .filter((id) => id.startsWith(`${sessionID}:`));
+    .filter((id) => id.startsWith(`${sessionID}:`) && !isOfCompaction(sessionID, id));
   const places = new Map(ids.map((id, place) => [id, place]));
   const placeOf = (id: string | undefined): number =>
     (id === undefined ? undefined : places.get(id)) ?? Number.POSITIVE_INFINITY;
@@ -71,7 +84,9 @@ function lookBack(
   if (summary === undefined || outgoing === undefined || firstShown === undefined) return undefined;
 
   // The mark is only on what this adapter wrote. A summary of the host can repeat ours.
-  const nodes = mapped.checkpoint === undefined ? undefined : nodesOf(store, summary.text);
+  // What stands in front of ours can name summaries of another session.
+  const own = summary.text.slice(summary.front?.chars ?? 0);
+  const nodes = mapped.checkpoint === undefined ? undefined : nodesOf(store, own);
   if (nodes !== undefined) {
     const end = Math.max(...nodes.map((node) => placeOf(node.lastEntryId)));
     const next = ids[end + 1];
@@ -122,7 +137,7 @@ export function summariesFor(
   store: LcmStore,
   { root, front }: Memory,
   span: EntrySpan,
-  mayBeCut: boolean,
+  { mayBeCut, notSaid }: { mayBeCut: boolean; notSaid: ReadonlySet<string> },
 ): { nodes: SummaryNode[]; span: EntrySpan; front?: Front } {
   if (root !== undefined) {
     const whole = { firstEntryId: root, lastEntryId: span.lastEntryId };
@@ -131,7 +146,7 @@ export function summariesFor(
       node.quality === "mechanical" || node.text.startsWith(TRUNCATED_SUMMARY_PREFIX);
     const isLess = front !== undefined && !front.isOurs && !mayBeCut && nodes.some(isCut);
     // The older text can be made from a cut as well, so then both stay.
-    if (isCovered(store, nodes, whole)) {
+    if (isCovered(store, nodes, whole, notSaid)) {
       return { nodes, span: whole, ...(isLess ? { front } : {}) };
     }
   }
@@ -150,9 +165,13 @@ export function isCovered(
   store: LcmStore,
   nodes: readonly SummaryNode[],
   span: EntrySpan,
+  notSaid: ReadonlySet<string>,
 ): boolean {
   const held = store.holders(nodes);
   return store
     .messagesInSpan(span.firstEntryId, span.lastEntryId)
-    .every((message) => message.removedAt !== undefined || held.has(message.id));
+    .every(
+      ({ id, entryId, removedAt }) =>
+        removedAt !== undefined || held.has(id) || notSaid.has(entryId),
+    );
 }
