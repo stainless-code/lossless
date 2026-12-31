@@ -143,9 +143,9 @@ test("gc deletes the files of deleted sessions, and only when it is told to", as
   const { text } = await lcm(host, agent, "gc");
   expect(text).toContain("1 file of deleted sessions");
   expect(text).toContain("- gone,");
-  expect(text).toContain("Kept: 1 file, their sessions still exist.");
-  expect(text).toContain("Kept: 1 file, they belong to another home folder of dsh.");
-  expect(text).toContain("Kept: 1 file, they were used in the last 24 hours.");
+  expect(text).toContain("Kept: 1 file, because the session still exists.");
+  expect(text).toContain("Kept: 1 file, because another home folder of dsh had the session.");
+  expect(text).toContain("Kept: 1 file, because it was used in the last 24 hours.");
   expect(readdirSync(host.dir).toSorted()).toEqual(before);
 
   expect((await lcm(host, agent, "gc --all")).kind).toBe("error");
@@ -163,7 +163,7 @@ test("gc deletes nothing when the harness cannot say what it has", async () => {
   const agent = await host.resume("open");
   host.ctx.sessionPersistence.stat = () => Promise.reject(new Error("not now"));
   const { text } = await lcm(host, agent, "gc --apply");
-  expect(text).toContain("could not say whether their sessions exist");
+  expect(text).toContain("could not say whether the session exists");
   expect(existsSync(sidecarOf(host.dir, "gone"))).toBe(true);
 });
 

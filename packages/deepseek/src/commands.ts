@@ -90,11 +90,11 @@ async function status(deps: CommandDeps, session: Session): Promise<CommandResul
   const lines: string[] = [];
   if (store === undefined) lines.push(NOTHING);
   else {
-    const { messages, summaries } = store.stats();
+    const { messages, summaries, dbBytes } = store.stats();
     const path = join(deps.dir, `${stemOf(session.id)}.sqlite`);
     const removed = store.removedMessageCount();
     lines.push(
-      `Stored: ${countOf(messages, "message")}${removed === 0 ? "" : ` (${removed} of them left the conversation)`} and ${countOf(summaries, "summary", "summaries")}, ${sizeOf(dbFootprint(path)?.sizeBytes ?? 0)}.`,
+      `Stored: ${countOf(messages, "message")}${removed === 0 ? "" : ` (${removed} of them left the conversation)`} and ${countOf(summaries, "summary", "summaries")}, ${sizeOf(dbBytes)}.`,
       `File: ${shown(path)}`,
       compactions(deps.dir, session.id),
     );
@@ -189,7 +189,9 @@ async function gc({ dir, mirror, sessions }: CommandDeps, rest: string): Promise
       gone.push({ id, path, size: dbFootprint(path)?.sizeBytes ?? 0 });
     } else if (why !== undefined) kept.set(why, (kept.get(why) ?? 0) + 1);
   }
-  const others = [...kept].map(([why, count]) => `Kept: ${countOf(count, "file")}, ${why}.`);
+  const others = [...kept].map(
+    ([why, count]) => `Kept: ${countOf(count, "file")}, because ${why}.`,
+  );
   if (gone.length === 0) return done(["Nothing to delete.", ...others].join("\n"));
   if (rest === "") {
     const list = gone.slice(0, 20).map(({ id, size }) => `- ${id}, ${sizeOf(size)}`);
@@ -230,17 +232,17 @@ async function keptBecause(
   sessionId: string | undefined,
   path: string,
 ): Promise<string | undefined> {
-  if (sessionId === undefined) return "their names do not say which session they belong to";
+  if (sessionId === undefined) return "the name does not say which session it is from";
   const lastUse = dbFootprint(path)?.modifiedAt;
-  if (lastUse === undefined) return "they cannot be read";
+  if (lastUse === undefined) return "it cannot be read";
   try {
-    if (await files.has(sessionId)) return "their sessions still exist";
+    if (await files.has(sessionId)) return "the session still exists";
   } catch {
-    return "the harness could not say whether their sessions exist";
+    return "the harness could not say whether the session exists";
   }
-  if (ownerOf(path) !== files.id) return "they belong to another home folder of dsh";
+  if (ownerOf(path) !== files.id) return "another home folder of dsh had the session";
   // Another dsh can have a session open that it has not written yet.
-  if (Date.now() - lastUse < RECENT_USE_MS) return "they were used in the last 24 hours";
+  if (Date.now() - lastUse < RECENT_USE_MS) return "it was used in the last 24 hours";
   return undefined;
 }
 
