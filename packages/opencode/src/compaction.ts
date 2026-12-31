@@ -36,7 +36,7 @@ import type { ProjectionOptions } from "./context.ts";
 import { followHistory } from "./history.ts";
 import type { OpencodeContext, SessionCompactionEvent } from "./host.ts";
 import { storedEntries } from "./map.ts";
-import { isCovered, memoryBefore, summariesFor } from "./memory.ts";
+import { isCovered, memoryBefore, notSaidIn, summariesFor } from "./memory.ts";
 import { appendMetricRow } from "./metrics.ts";
 import { runLosslessPass } from "./pass.ts";
 import type { Sidecars } from "./sidecars.ts";
@@ -175,24 +175,28 @@ export function createCheckpointWriter(deps: CheckpointDeps): CheckpointWriter {
       fail("aged-empty");
       return;
     }
+    const notSaid = new Set(notSaidIn(store, sessionID));
     // The messages that the last compaction kept are only in its text, and go now.
     const kept =
       memory.keptSince === undefined
         ? []
         : store
             .messagesInSpan(memory.keptSince, first.entryId)
-            .filter((row) => row.removedAt === undefined && row.entryId !== first.entryId);
+            .filter(
+              ({ entryId, removedAt }) =>
+                removedAt === undefined && entryId !== first.entryId && !notSaid.has(entryId),
+            );
     const span = {
       firstEntryId: kept[0]?.entryId ?? first.entryId,
       lastEntryId: last.entryId,
     };
     const mayBeCut = (deps.options.mechanicalTools ?? []).length > 0;
-    const look = () => summariesFor(store, memory, span, mayBeCut);
+    const look = () => summariesFor(store, memory, span, { mayBeCut, notSaid });
     let found = look();
     let budget = deps.options.summaryTokens;
     /** The model keeps only this text, so no summary may be shortened to a line. */
     const isWhole = (): boolean =>
-      isCovered(store, found.nodes, found.span) &&
+      isCovered(store, found.nodes, found.span, notSaid) &&
       renderableFrontier(found.nodes, budget, redact).applied.every((node) => node.tier !== "stub");
     let source: "frontier" | "pass" = "frontier";
     // Ours take the place of an older text as soon as they tell of all its messages.
@@ -214,6 +218,7 @@ export function createCheckpointWriter(deps: CheckpointDeps): CheckpointWriter {
             ...(memory.front === undefined
               ? {}
               : { hostSummary: memory.front, previousSummary: memory.front.text }),
+            notSaid: [...notSaid],
             targetTokens: deps.options.summaryTokens,
             stage: "blocking",
             summarizer: {

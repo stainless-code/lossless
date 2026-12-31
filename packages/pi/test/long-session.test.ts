@@ -44,6 +44,8 @@ function longSession(head: readonly Entry[] = HEAD) {
   const hash = createHash("sha256").update(file).digest("hex").slice(0, 16);
   const path = testHomePath(".pi", "agent", "lcm", `${hash}.db`);
   const entries: Entry[] = [...head];
+  /** What stays in the session file after `/tree`, but is on no branch any more. */
+  const left: Entry[] = [];
   const told: string[] = [];
   const model = { isDown: false, asked: 0 };
   const ctx = {
@@ -54,7 +56,7 @@ function longSession(head: readonly Entry[] = HEAD) {
     sessionManager: {
       getSessionId: () => "long",
       getSessionFile: () => file,
-      getEntries: () => entries,
+      getEntries: () => [...entries, ...left],
       getLeafId: () => entries.at(-1)?.id ?? null,
       getBranch: () => entries,
       buildContextEntries: () => entries,
@@ -112,7 +114,7 @@ function longSession(head: readonly Entry[] = HEAD) {
     return { isOurs: ours !== undefined, summary, missing, asked: model.asked - before };
   };
   const start = () => handlers.get("session_start")!({}, ctx);
-  return { path, entries, told, model, say, start, compact };
+  return { path, entries, left, told, model, say, start, compact };
 }
 /** Pi's own summary of everything so far, as long as Pi allows. */
 const piText = (tokens: number) => (dropped: string[]) =>
@@ -262,4 +264,33 @@ test("long session: a summary of ours is made of whole nodes only", async () => 
   store.close();
   assert.ok(nodes.length > 0);
   assert.ok(nodes.every((node) => node.quality !== "mechanical"));
+});
+
+test("long session: after /tree, no text of a compaction that was left comes back", async () => {
+  const { say, start, compact, entries, left, path } = longSession();
+  await start();
+  say(8);
+  await compact(piText(1_000));
+  const at = entries.length;
+  say(8);
+  await compact(piText(1_000));
+  // Back to before the last eight messages.
+  left.push(...entries.splice(at));
+  const store = new LcmStore(path);
+  store.setRemoved(
+    left.filter((entry) => entry.type === "message").map((entry) => entry.id),
+    1,
+  );
+  store.close();
+  const gone = left.flatMap((entry) => marksIn(JSON.stringify(entry["message"] ?? "")));
+  assert.equal(gone.length, 8);
+  for (let round = 1; round <= 3; round += 1) {
+    say(8);
+    const { summary } = await compact(piText(1_000));
+    assert.deepEqual(
+      marksIn(summary).filter((mark) => gone.includes(mark)),
+      [],
+      `round ${round}`,
+    );
+  }
 });

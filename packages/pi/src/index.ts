@@ -816,9 +816,12 @@ export default function (pi: ExtensionAPI) {
               previousSummary,
               targetTokens: scaledBudget(config.summaryTokens ?? 1500, charsPerToken),
               ...memoryBefore(db, branchEntries, firstSpanEntry.entryId),
-              notSaid: branchMsgs
-                .filter((entry) => entry.role === "compactionSummary")
-                .map((entry) => entry.entryId),
+              // Of the whole session: one on a branch that was left stays stored as well,
+              // and tells of messages that are not in this branch.
+              notSaid: ctx.sessionManager
+                .getEntries()
+                .filter((entry) => entry.type === "compaction")
+                .map((entry) => entry.id),
             },
             llm,
             {

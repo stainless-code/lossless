@@ -43,6 +43,8 @@ export interface PassOptions {
    * also summarizes older messages that have no summary yet. */
   readonly frontierFrom?: string;
   readonly hostSummary?: CompactionInput["hostSummary"];
+  /** Rows that tell of a compaction. No summary has to tell of them. */
+  readonly notSaid?: readonly string[];
   readonly summarizer?: SummarizerOptions;
   /** Which regime started this pass. `blocking` is the default; the manual
    * command passes `direct` and the context hook schedules `async` passes. */
@@ -188,6 +190,7 @@ export async function runLosslessPass(
         ...(opts.previousSummary === undefined ? {} : { previousSummary: opts.previousSummary }),
         ...(opts.frontierFrom === undefined ? {} : { frontierFrom: opts.frontierFrom }),
         ...(opts.hostSummary === undefined ? {} : { hostSummary: opts.hostSummary }),
+        ...(opts.notSaid === undefined ? {} : { notSaid: opts.notSaid }),
         ...(opts.targetTokens === undefined ? {} : { targetTokens: opts.targetTokens }),
       },
       llm,
