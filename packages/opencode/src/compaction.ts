@@ -36,7 +36,7 @@ import type { ProjectionOptions } from "./context.ts";
 import { followHistory } from "./history.ts";
 import type { OpencodeContext, SessionCompactionEvent } from "./host.ts";
 import { storedEntries } from "./map.ts";
-import { isCovered, memoryBefore, notSaidIn, summariesFor } from "./memory.ts";
+import { isCovered, memoryBefore, noteFront, notSaidIn, summariesFor } from "./memory.ts";
 import { appendMetricRow } from "./metrics.ts";
 import { runLosslessPass } from "./pass.ts";
 import type { Sidecars } from "./sidecars.ts";
@@ -262,6 +262,7 @@ export function createCheckpointWriter(deps: CheckpointDeps): CheckpointWriter {
     const ours =
       front?.isOurs === true ? renderSummaries(applied) : buildSynthetic(applied).content;
     const text = before === undefined ? ours : `${before}\n\n${ours}`;
+    noteFront(store, front);
     const keptRaw = mapped.raw[cut];
     const keptSource = keptRaw === undefined ? undefined : mapped.sources.get(keptRaw);
     const keepID = mapped.hostOnlyBefore.get(cut) ?? keptSource?.id;
