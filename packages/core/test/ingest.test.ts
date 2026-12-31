@@ -7,6 +7,7 @@ import {
   computeRawIngestDelta,
   entryToText,
   ingestEntries,
+  ingestHistory,
   isIngestible,
   nextIngestWatermark,
 } from "../src/ingest.ts";
@@ -269,4 +270,92 @@ test("ingest: the watermark comes from the delta, not from what was stored", () 
   const oneReal = [{ entryId: "e3", text: "real" }];
   assert.deepEqual(nextIngestWatermark(oneReal), { id: "e3" });
   assert.equal(nextIngestWatermark([]), null, "an empty delta names nothing");
+});
+
+function history(length: number): Array<{
+  entryId: string;
+  role: "user";
+  text: string;
+  timestamp: number;
+}> {
+  return Array.from({ length }, (_, index) => ({
+    entryId: `e${index}`,
+    role: "user" as const,
+    text: `message ${index}`,
+    timestamp: index,
+  }));
+}
+
+/** How often a write waits for the disk: once for each commit. */
+function countCommits(store: LcmStore): () => number {
+  let commits = 0;
+  let isOpen = false;
+  const transaction = store.transaction.bind(store);
+  store.transaction = (fn) => {
+    commits += 1;
+    isOpen = true;
+    try {
+      return transaction(fn);
+    } finally {
+      isOpen = false;
+    }
+  };
+  const insert = store.insertMessage.bind(store);
+  store.insertMessage = (message) => {
+    if (!isOpen) commits += 1;
+    return insert(message);
+  };
+  return () => commits;
+}
+
+test("a long history is stored in parts, in its order, and only once", () => {
+  const store = new LcmStore(":memory:");
+  const commits = countCommits(store);
+  const entries = history(1_201);
+  assert.equal(ingestHistory(store, entries).inserted, 1_201);
+  assert.equal(commits(), 3);
+  assert.deepEqual(
+    store.allMessages().map((row) => row.entryId),
+    entries.map((entry) => entry.entryId),
+  );
+  const again = ingestHistory(store, entries);
+  assert.deepEqual([again.inserted, again.skipped], [0, 1_201]);
+  assert.equal(commits(), 3, "nothing new costs no write");
+  store.close();
+});
+
+test("a message that cannot be stored costs none of those before it, and the rest follows", () => {
+  const store = new LcmStore(":memory:");
+  const insert = store.insertMessage.bind(store);
+  let isBroken = true;
+  store.insertMessage = (message) => {
+    if (isBroken && message.entryId === "e700") throw new Error("disk full");
+    return insert(message);
+  };
+  const entries = history(1_201);
+  assert.throws(() => ingestHistory(store, entries), /disk full/);
+  assert.equal(store.messageCount(), 700);
+  isBroken = false;
+  assert.equal(ingestHistory(store, entries).inserted, 501);
+  assert.deepEqual(
+    store.allMessages().map((row) => row.entryId),
+    entries.map((entry) => entry.entryId),
+  );
+  store.close();
+});
+
+test("what a part says about files counts once, also when the part was tried twice", () => {
+  const store = new LcmStore(":memory:");
+  const entries = history(3).map((entry) => ({ ...entry, fileHint: { path: "/a.txt" } }));
+  const transaction = store.transaction.bind(store);
+  store.transaction = (fn) =>
+    transaction(() => {
+      fn();
+      throw new Error("the commit failed");
+    });
+  const stats = ingestHistory(store, entries, { externalize: { largeFileChars: 1 } });
+  assert.equal(stats.inserted, 3);
+  assert.equal(stats.files.length, 3);
+  assert.equal(store.messageCount(), 3);
+  store.close();
 });
