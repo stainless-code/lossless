@@ -237,7 +237,7 @@ export function large(mark: string): string {
 
 /** The marks that the messages behind a summary have, but the summary has not. */
 export function lostIn(dir: string, id: string): string[] {
-  const store = new LcmStore(sidecarOf(dir, id), { readOnly: true });
+  const store = new LcmStore(sidecarOf(dir, id), { queryOnly: true });
   try {
     return store.allSummaries().flatMap((node) => {
       const told = new Set(marksIn(node.text));
@@ -291,7 +291,7 @@ export async function visible(session: Session): Promise<string> {
 /** The stored rows of one session, read from the file as another process would. */
 export function stored(dir: string, id: string): StoredMessage[] {
   if (!existsSync(sidecarOf(dir, id))) return [];
-  const store = new LcmStore(sidecarOf(dir, id), { readOnly: true });
+  const store = new LcmStore(sidecarOf(dir, id), { queryOnly: true });
   try {
     return store.allMessages();
   } finally {

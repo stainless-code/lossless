@@ -191,7 +191,7 @@ test("a session that is closed in the middle keeps what is being written", async
   held.open();
   await until(() => rows("pass").length > 0 && !existsSync(`${sidecarOf(host.dir, "s")}-wal`));
   expect(rows("pass")).toMatchObject([{ outcome: "stored" }]);
-  const store = new LcmStore(sidecarOf(host.dir, "s"), { readOnly: true });
+  const store = new LcmStore(sidecarOf(host.dir, "s"), { queryOnly: true });
   expect(store.allSummaries().length).toBeGreaterThan(0);
   store.close();
 });

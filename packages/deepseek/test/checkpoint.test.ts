@@ -137,7 +137,7 @@ test("a summarizer that fails, is silent or is unknown leaves the work to the ha
   expect(host.model.ours.length - before).toBeLessThanOrEqual(5);
   expect(host.warnings.join()).toContain("stand-in/missing");
   expect(marksIn(await visible(agent.session)).toSorted()).toEqual(allMarks().toSorted());
-  const store = new LcmStore(sidecarOf(host.dir, "s"), { readOnly: true });
+  const store = new LcmStore(sidecarOf(host.dir, "s"), { queryOnly: true });
   expect(store.allSummaries()).toEqual([]);
   store.close();
 });
@@ -183,7 +183,7 @@ test("what is paid for is kept when a compaction fails, or somebody cancels it",
   await until(() => decisions().length > 0);
   expect(decisions()).toEqual(["aborted"]);
   expect(lostIn(host.dir, "s")).toEqual([]);
-  const store = new LcmStore(sidecarOf(host.dir, "s"), { readOnly: true });
+  const store = new LcmStore(sidecarOf(host.dir, "s"), { queryOnly: true });
   const kept = store.allSummaries().flatMap((node) => marksIn(node.text));
   store.close();
 

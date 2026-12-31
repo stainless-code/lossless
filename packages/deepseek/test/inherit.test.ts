@@ -57,7 +57,7 @@ async function untilReady(id: string): Promise<void> {
   });
 }
 function summariesOf(id: string): SummaryNode[] {
-  const store = new LcmStore(sidecarOf(host.dir, id), { readOnly: true });
+  const store = new LcmStore(sidecarOf(host.dir, id), { queryOnly: true });
   try {
     return store.allSummaries();
   } finally {
@@ -143,7 +143,7 @@ test("a fork from before a compaction gets only what tells of its own messages",
   const child = await host.fork(parent.session, "child", early);
   await talk(child, 1);
   await untilReady("child");
-  const store = new LcmStore(sidecarOf(host.dir, "child"), { readOnly: true });
+  const store = new LcmStore(sidecarOf(host.dir, "child"), { queryOnly: true });
   const own = new Set(store.allMessages().map((message) => message.id));
   const nodes = store.allSummaries();
   expect(nodes.length).toBeGreaterThan(0);
