@@ -96,6 +96,7 @@ let sessionFilePath: string | undefined;
 let config: LcmConfig = {};
 let commitState: CommitState | null = null;
 let clampNotified = false;
+let hasToldUnlinked = false;
 let pinnedModelKey = "";
 let pinnedWindow = 0;
 let overflowFloor: number | null = null;
@@ -340,6 +341,26 @@ function recordIngestStats(stats: IngestStats): void {
       chars: l.chars,
     });
   }
+  for (const u of stats.unlinked) {
+    appendMetric({
+      event: "lcm",
+      kind: "file-unlinked",
+      session: sessionTag,
+      entryId: u.entryId,
+      reason: u.reason,
+    });
+  }
+}
+
+/** Said once for each opening of a session: every file that is read from then on meets
+ * the same damage. */
+function tellUnlinked(stats: IngestStats, ctx: ExtensionContext): void {
+  const [first] = stats.unlinked;
+  if (first === undefined || hasToldUnlinked) return;
+  hasToldUnlinked = true;
+  const text = `LCM: the messages of this session are stored, but not which files they show (${first.reason}). The store at ${sessionPath} may be damaged.`;
+  if (ctx.hasUI) ctx.ui.notify(text, "warning");
+  else console.error(text);
 }
 
 function messagePayloadOf(
@@ -410,6 +431,7 @@ export default function (pi: ExtensionAPI) {
     ingestWatermark = null;
     failedBoundaries.clear();
     clampNotified = false;
+    hasToldUnlinked = false;
     commitState = null;
     pinnedModelKey = "";
     pinnedWindow = 0;
@@ -454,6 +476,7 @@ export default function (pi: ExtensionAPI) {
         ),
       );
       recordIngestStats(stats);
+      tellUnlinked(stats, ctx);
       recordPiCompactions(stats.piCompactions, ctx.getContextUsage?.());
     }
     ingestWatermark = nextIngestWatermark(collected);
@@ -549,6 +572,7 @@ export default function (pi: ExtensionAPI) {
         externalize: externalizePolicy(),
       });
       recordIngestStats(stats);
+      tellUnlinked(stats, ctx);
       recordPiCompactions(stats.piCompactions, ctx.getContextUsage?.());
     }
     ingestWatermark = nextIngestWatermark(delta) ?? ingestWatermark;

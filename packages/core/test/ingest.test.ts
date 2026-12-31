@@ -1,4 +1,8 @@
 import assert from "node:assert/strict";
+import { closeSync, mkdtempSync, openSync, rmSync, writeSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 
 import { test } from "vite-plus/test";
 
@@ -8,6 +12,7 @@ import {
   entryToText,
   ingestEntries,
   ingestHistory,
+  type IngestibleEntry,
   isIngestible,
   nextIngestWatermark,
 } from "../src/ingest.ts";
@@ -182,6 +187,7 @@ test("ingest: whitespace-only and empty-id entries are skipped", () => {
     piCompactions: [],
     files: [],
     largeInline: [],
+    unlinked: [],
   });
   assert.equal(s.stats().messages, 1);
   s.close();
@@ -363,30 +369,113 @@ test("what a part says about files counts once, also when the part was tried twi
 });
 
 /** A file that cannot be stored, after its message was. */
-function refuseFiles(store: LcmStore): () => void {
+function refuseFiles(store: LcmStore, error = new Error("no room for files")): () => void {
   const insertFile = store.insertFile.bind(store);
   store.insertFile = () => {
-    throw new Error("no room for files");
+    throw error;
   };
   return () => (store.insertFile = insertFile);
 }
 const FILES = { externalize: { largeFileChars: 1 } };
 
-test("a message whose file cannot be stored waits with it", () => {
-  const store = new LcmStore(":memory:");
-  const entries = history(3).map((entry, index) =>
+/** Three messages, the second of them with a file. */
+function historyWithFile(): IngestibleEntry[] {
+  return history(3).map((entry, index) =>
     index === 1 ? { ...entry, fileHint: { path: "/a.txt" } } : entry,
   );
-  const allow = refuseFiles(store);
-  assert.throws(() => ingestHistory(store, entries, FILES), /no room for files/);
-  assert.deepEqual(
-    store.allMessages().map((row) => row.entryId),
-    ["e0"],
+}
+
+/** Overwrite the first page of a table or an index in a closed store. */
+function damage(path: string, object: string): void {
+  const db = new DatabaseSync(path);
+  db.exec("PRAGMA wal_checkpoint(TRUNCATE)");
+  const { rootpage } = db
+    .prepare("SELECT rootpage FROM sqlite_master WHERE name = ?")
+    .get(object) as { rootpage: number };
+  const { page_size: size } = db.prepare("PRAGMA page_size").get() as { page_size: number };
+  db.close();
+  const file = openSync(path, "r+");
+  writeSync(file, Buffer.alloc(size, 0xa5), 0, size, (rootpage - 1) * size);
+  closeSync(file);
+}
+
+/** An error as `node:sqlite` throws it, with the extended code of SQLite. */
+function sqliteError(message: string, errcode: number): Error {
+  return Object.assign(new Error(message), { code: "ERR_SQLITE_ERROR", errcode });
+}
+
+test("a message whose file cannot be stored now waits with it", () => {
+  const faults = [
+    sqliteError("database is locked", 5),
+    sqliteError("database is locked (snapshot)", 517),
+    sqliteError("disk I/O error", 778),
+    sqliteError("database or disk is full", 13),
+  ];
+  for (const fault of faults) {
+    const store = new LcmStore(":memory:");
+    const entries = historyWithFile();
+    const allow = refuseFiles(store, fault);
+    assert.throws(() => ingestHistory(store, entries, FILES), { message: fault.message });
+    assert.equal(store.hasEntry("e1"), false, fault.message);
+    allow();
+    assert.equal(ingestHistory(store, entries, FILES).files.length, 1);
+    assert.equal(store.allFiles().length, 1);
+    assert.equal(store.messageCount(), 3);
+    store.close();
+  }
+});
+
+test("a locked store is waited for once, not once for each message", () => {
+  const store = new LcmStore(":memory:");
+  let tries = 0;
+  store.transaction = () => {
+    tries += 1;
+    throw sqliteError("database is locked", 5);
+  };
+  assert.throws(() => ingestHistory(store, history(3)), /database is locked/);
+  assert.equal(tries, 1);
+  store.close();
+});
+
+for (const object of ["message_files", "sqlite_autoindex_message_files_1", "files"]) {
+  test(`damage in ${object} costs the links to the files, and no message`, () => {
+    const dir = mkdtempSync(join(tmpdir(), "lcm-damage-"));
+    const path = join(dir, "store.db");
+    new LcmStore(path).close();
+    damage(path, object);
+    const store = new LcmStore(path);
+    const entries = history(700).map((entry, index) =>
+      index % 300 === 7 ? { ...entry, fileHint: { path: `/${index}.txt` } } : entry,
+    );
+    const stats = ingestHistory(store, entries, FILES);
+    assert.deepEqual([stats.inserted, stats.files.length], [700, 0]);
+    assert.deepEqual(
+      stats.unlinked.map(({ entryId }) => entryId),
+      ["e7", "e307", "e607"],
+    );
+    assert.match(stats.unlinked[0]!.reason, /malformed/);
+    assert.deepEqual(
+      store.allMessages().map((row) => row.entryId),
+      entries.map((entry) => entry.entryId),
+    );
+    const next = ingestHistory(store, history(701), FILES);
+    assert.deepEqual([next.inserted, next.unlinked.length], [1, 0]);
+    store.close();
+    rmSync(dir, { recursive: true });
+  });
+}
+
+test("a full disk is named, not what SQLite says about the undone transaction", () => {
+  const store = new LcmStore(":memory:");
+  assert.throws(
+    () =>
+      store.transaction(() => {
+        // SQLite undoes the transaction itself then.
+        (store as unknown as { db: DatabaseSync }).db.exec("ROLLBACK");
+        throw sqliteError("database or disk is full", 13);
+      }),
+    { message: "database or disk is full" },
   );
-  allow();
-  assert.equal(ingestHistory(store, entries, FILES).files.length, 1);
-  assert.equal(store.allFiles().length, 1);
-  assert.equal(store.messageCount(), 3);
   store.close();
 });
 

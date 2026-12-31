@@ -662,6 +662,13 @@ export type FileExternalizedRow = LcmRowBase & {
   bytes: number;
 };
 
+/** The store refused the link between a message and its file. The message is stored. */
+export type FileUnlinkedRow = LcmRowBase & {
+  kind: "file-unlinked";
+  entryId: string;
+  reason: string;
+};
+
 /** A large body with no path behind it, so nothing could be externalized. */
 export type LargeInlineRow = LcmRowBase & {
   kind: "large-inline";
@@ -770,6 +777,7 @@ export type LcmMetricRecord =
   | BranchRemovedRow
   | IngestRescanRow
   | FileExternalizedRow
+  | FileUnlinkedRow
   | LargeInlineRow
   | RecallRow
   | RetrievalRow
