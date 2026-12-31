@@ -24,6 +24,7 @@ export * from "./llm.ts";
 export * from "./metrics.ts";
 export * from "./open-text.ts";
 export * from "./overflow-window.ts";
+export * from "./pass.ts";
 export * from "./pattern-scan.ts";
 export * from "./recall-view.ts";
 export * from "./redact.ts";

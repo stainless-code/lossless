@@ -28,6 +28,7 @@ import {
   cutIndexFor,
   cutMayReplace,
   effectiveThresholds,
+  isPassGettingOn,
   makeRedactConfigAdapter,
   mergeZone,
   modelKey,
@@ -52,7 +53,7 @@ import type { ModelRef, OpencodeContext, SessionContextEvent } from "./host.ts";
 import { storedEntries, type StoredCheckpoint, type StoredEntries } from "./map.ts";
 import { notSaidIn } from "./memory.ts";
 import { appendMetricRow } from "./metrics.ts";
-import { isPassGettingOn, runLosslessPass } from "./pass.ts";
+import { runLosslessPass } from "./pass.ts";
 import type { Sidecars } from "./sidecars.ts";
 import { summarizerConfig, type SummarizerOptions } from "./summarizer.ts";
 
