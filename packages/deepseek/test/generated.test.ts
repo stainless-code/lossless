@@ -1,13 +1,24 @@
-/** Random lives of a few sessions: they talk, use tools, fork, the plugin comes and
- * goes, the harness restarts. After each life the sidecars must hold exactly what the
- * logs say, in their order. */
+/** Random lives of a few sessions: they talk, use tools, fork and compact, the plugin
+ * comes and goes, its summarizer fails, the harness restarts. After each compaction the
+ * conversation must still tell of every message, and of none twice. After each life the
+ * sidecars must hold exactly what the logs say, in their order. */
 
 import { rmSync } from "node:fs";
 
 import type { Agent } from "@deepseek-ai/dsh-agent";
 import { expect, test } from "vite-plus/test";
 
-import { expectedIds, newHome, say, startHost, stored } from "./support/host.ts";
+import {
+  compact,
+  expectedIds,
+  marksIn,
+  messageOf,
+  newHome,
+  say,
+  startHost,
+  stored,
+  visible,
+} from "./support/host.ts";
 
 /** A small generator with a seed, so a failure can be run again. */
 function randomOf(seed: number): (below: number) => number {
@@ -21,50 +32,73 @@ function randomOf(seed: number): (below: number) => number {
 /** More of them on request: `LIVES=40`. */
 const LIVES = Number(process.env["LIVES"] ?? 12);
 
-async function live(seed: number): Promise<void> {
+/** Every mark that was ever said in a session, in what it says or inherited. */
+async function saidIn(agent: Agent): Promise<string[]> {
+  return (await agent.session.readEvents())
+    .filter((event) => event.type === "user/message")
+    .filter((event) => (event as { surfaceOp?: unknown }).surfaceOp === "append")
+    .flatMap((event) => marksIn(JSON.stringify(messageOf(event).content)));
+}
+
+async function live(seed: number): Promise<{ lossless: number; harness: number }> {
   const random = randomOf(seed);
   const home = newHome();
   let host = await startHost(home);
   let plugin: { dispose(): Promise<void> } | undefined;
   let agents = new Map<string, Agent>([["s0", await host.open("s0")]]);
   const steps: string[] = [];
+  let mark = 0;
+  const words = (): string => `<m${(mark += 1)}> ${"word ".repeat(200 + random(500))}`;
+  const install = () => host.install({ sidecarDir: host.dir, summaryTokens: 900 });
+  const by = { lossless: 0, harness: 0 };
   try {
     // The harness keeps no file for a session in which nothing was ever said.
-    await say(agents.get("s0")!, "first");
-    for (let step = 0; step < 25; step += 1) {
+    await say(agents.get("s0")!, `first ${words()}`);
+    for (let step = 0; step < 40; step += 1) {
       const names = [...agents.keys()];
       const name = names[random(names.length)]!;
       const agent = agents.get(name)!;
-      const dice = random(12);
+      const dice = random(16);
       steps.push(`${dice}:${name}`);
-      if (dice < 5) await say(agent, `${name} says ${step}`);
+      if (dice < 5) await say(agent, `${name} says ${words()}`);
       else if (dice < 8) {
         const what = random(3) === 0 ? "nothing" : `thing ${step}`;
         host.model.replies.push({ tool: "look", args: { what } });
-        await say(agent, `${name} asks ${step}`);
+        await say(agent, `${name} asks ${words()}`);
       } else if (dice === 8 && names.length < 4) {
         const child = `s${names.length}`;
         agents.set(child, await host.fork(agent.session, child));
-      } else if (dice === 9 && plugin === undefined) plugin = await host.install();
+      } else if (dice === 9 && plugin === undefined) plugin = await install();
       else if (dice === 10) {
         await plugin?.dispose();
         plugin = undefined;
       } else if (dice === 11) {
         await host.stop();
         host = await startHost(home);
-        plugin = random(2) === 0 ? undefined : await host.install();
+        plugin = random(2) === 0 ? undefined : await install();
         agents = new Map();
         for (const id of names) agents.set(id, await host.resume(id));
+      } else if (dice > 11) {
+        host.model.failure = random(4) === 0 ? { code: "AUTH", message: "no key" } : undefined;
+        const before = host.model.harness.length;
+        const answer = await compact(host, agent);
+        if (answer.startsWith("Compacted")) {
+          by[host.model.harness.length > before ? "harness" : "lossless"] += 1;
+        }
+        const told = marksIn(await visible(agent.session)).toSorted();
+        expect(told, `seed ${seed}, ${name}, steps ${steps.join(" ")}: ${answer}`).toEqual(
+          (await saidIn(agent)).toSorted(),
+        );
       }
     }
-    plugin ??= await host.install();
+    plugin ??= await install();
     await plugin.dispose();
     for (const [id, agent] of agents) {
       const expected = await expectedIds(agent.session);
       const rows = stored(host.dir, id).map((row) => row.entryId);
       expect(rows, `seed ${seed}, ${id}, steps ${steps.join(" ")}`).toEqual(expected);
     }
-    expect(host.warnings, `seed ${seed}`).toEqual([]);
+    return by;
   } finally {
     await host.stop();
     rmSync(home, { recursive: true, force: true });
@@ -74,8 +108,16 @@ async function live(seed: number): Promise<void> {
 test("the sidecars hold what the logs say, whatever happens in between", async () => {
   // The harness waits for its files most of the time, so several lives run at once.
   const seeds = Array.from({ length: LIVES }, (_, index) => index + 1);
+  const total = { lossless: 0, harness: 0 };
   const lanes = Array.from({ length: 5 }, async () => {
-    for (let seed = seeds.shift(); seed !== undefined; seed = seeds.shift()) await live(seed);
+    for (let seed = seeds.shift(); seed !== undefined; seed = seeds.shift()) {
+      const by = await live(seed);
+      total.lossless += by.lossless;
+      total.harness += by.harness;
+    }
   });
   await Promise.all(lanes);
+  // Both have to happen, or the lives show nothing.
+  expect(total.lossless).toBeGreaterThan(LIVES / 2);
+  expect(total.harness).toBeGreaterThan(LIVES / 2);
 });
