@@ -32,7 +32,7 @@ import { effectiveThresholds, mergeZone, type CommitState } from "lossless-core"
 import { describeSummarizerChain, resolveModels } from "lossless-core";
 import { fmtTokens } from "lossless-core";
 import { buildDiagnoseBundle, readSessionFormat } from "lossless-core";
-import { leftOutNote, makeLlm, runHeal } from "lossless-core";
+import { cutMessageCount, cutText, leftOutNote, makeLlm, runHeal } from "lossless-core";
 import { makeRedact } from "lossless-core";
 import { storeGeneration } from "lossless-core";
 import { sessionFactLines } from "lossless-core";
@@ -355,6 +355,7 @@ export function registerLcmCommand(
 
       if (sub === "status") {
         const pin = deps.getCommitState();
+        const cuts = cutMessageCount(store, config.mechanicalTools);
         const usage = ctx.getContextUsage();
         const believed = usage?.contextWindow ?? 0;
         const tokens = usage?.tokens ?? 0;
@@ -377,8 +378,9 @@ export function registerLcmCommand(
                 ? `${believed > 0 ? fmtTokens(believed) : "unknown"} (Pi's belief, uncorrected)`
                 : `Pi believes ${believed > 0 ? fmtTokens(believed) : "unknown"}, corrected to ${fmtTokens(corrected)} (${stored?.windowSource ?? "stated"})`
             }`,
+            ...(cuts === 0 ? [] : [cutText(cuts, "/lcm heal --apply")]),
           ].join("\n"),
-          "info",
+          cuts === 0 ? "info" : "warning",
         );
         return;
       }

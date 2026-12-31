@@ -194,8 +194,9 @@ folder: a file that is only there stays in use.
   provider reported. Both are backstops against a provider that answers and never
   stops, and a pass that respects `summaryTokens` and `leafChunkTokens` spends a
   fraction of either cap.
-  A pass that crosses one finishes its remaining chunks with the mechanical
-  truncate and records `summarizer-capped` with `source: "budget"`.
+  A pass that crosses one asks no more and records `summarizer-capped` with
+  `source: "budget"`. What it has summarized is kept, and Pi writes its own summary
+  if it is compacting.
 - `summarizerTokensPerHeal`: what one `/lcm heal --apply` run may spend across all
   of its calls, counted the same way. Default 120,000. A dry run spends nothing.
   The run is bounded separately from a compaction pass because it re-derives
@@ -333,7 +334,7 @@ refused rather than quietly printing the block.
   rest of that pass runs one call at a time and records `summarizer-serialized`.
   Nothing is summarized twice; every node expands back to its verbatim
   messages through provenance. The projection carries every frontier id: when
-  the text does not fit the budget it is stubbed (header, a 200-character
+  the text does not fit twice the budget it is stubbed (header, a 200-character
   slice, and a note naming `lcm_describe`) rather than dropped, and a frontier
   that is still over budget is reported instead of resolved by eviction. The
   depth cap of 8 is a structural assert, not a policy, and with 8 children per
@@ -343,7 +344,8 @@ refused rather than quietly printing the block.
 - **Three-level escalation** (paper Fig. 3): preserve-details → bullets →
   deterministic truncate of the source text, accepted only on strict token
   reduction. Level 3 is stored like any other level (tagged
-  `[lcm:truncated]`), which is what guarantees convergence. Level 2 keeps
+  `[lcm:truncated]`), which is what guarantees convergence. No compaction uses
+  it: when no model answers for a part, Pi writes the summary. Level 2 keeps
   level 1's output budget instead of a fraction of it, because a smaller cap
   makes a reasoning model likelier to answer nothing, and level 3 already
   covers the floor. A node whose text lands over twice its target earns one

@@ -8,9 +8,9 @@ import {
   type MetricsSink,
   type SummaryLevel,
 } from "./metrics.ts";
-import type { HealStore, SummaryNode, SummaryQuality, SummarySources } from "./store.ts";
+import type { HealStore, LcmStore, SummaryNode, SummaryQuality, SummarySources } from "./store.ts";
 import { TRUNCATED_SUMMARY_PREFIX } from "./store.ts";
-import { summarizeWithEscalation, type LlmComplete } from "./summarize.ts";
+import { CUT_MARK, endsOfCut, summarizeWithEscalation, type LlmComplete } from "./summarize.ts";
 import { mechanicalMessageIds, normalizeMechanicalTools } from "./util/summarizer-config.ts";
 
 /** The mechanical marker shared with the store migration and import fallback.
@@ -749,6 +749,82 @@ const PASS_ROW_CHARS = HEAL_LEAF_CHUNK_TOKENS * CHARS_PER_TOKEN;
 
 function isMechanicalText(node: SummaryNode, prefix: string): boolean {
   return node.quality === "mechanical" || (prefix.length > 0 && node.text.startsWith(prefix));
+}
+
+/** Messages of which the model sees only cut text, because no summarizer answered. A tool
+ * whose results the user wants shortened does not count, and neither does a cut that
+ * left nothing out. */
+export function cutMessageCount(
+  store: HealStore & Pick<LcmStore, "coveredMessageIds">,
+  mechanicalTools: readonly string[] = [],
+): number {
+  const prefix = TRUNCATED_SUMMARY_PREFIX;
+  const all = store.taintedSummaries(prefix);
+  const { nodes } = shortOnPurpose(store, all, prefix, normalizeMechanicalTools(mechanicalTools));
+  const cut = all.filter(
+    (node) => !nodes.has(node.id) && isMechanicalText(node, prefix) && node.text.includes(CUT_MARK),
+  );
+  return new Set(cut.flatMap((node) => store.coveredMessageIds(node.id))).size;
+}
+
+/** A compaction stays in the conversation as it was written, cuts included. This puts the
+ * repaired summaries in their place, for the next compaction to take along. A cut that
+ * nobody has repaired stays, and so does everything whose end is not certain. */
+export function withRepairedCuts(
+  store: Pick<LcmStore, "getSummary">,
+  text: string,
+  redact: (text: string) => string,
+): string {
+  const header =
+    /\[lcm:summary #(\d+) depth (\d+) span (\S+?)\.\.(\S+)\]\n(?=\[lcm:truncated\]\n)/g;
+  let out = "";
+  let at = 0;
+  for (const match of text.matchAll(header)) {
+    if (match.index < at) continue;
+    const node = store.getSummary(Number(match[1]));
+    const isSame =
+      node !== undefined &&
+      node.depth === Number(match[2]) &&
+      node.firstEntryId === match[3] &&
+      node.lastEntryId === match[4];
+    if (!isSame || isMechanicalText(node, TRUNCATED_SUMMARY_PREFIX)) continue;
+    const from = match.index + match[0].length;
+    const next = text.indexOf("\n\n[lcm:summary #", from);
+    const rest = text.slice(from, next < 0 ? undefined : next);
+    // OpenCode puts the text into a tag, which ends on the next line.
+    const end = endsOfCut(rest).find(
+      (one) => one === rest.length || /^(\n\n|\n<\/summary>)/.test(rest.slice(one, one + 11)),
+    );
+    if (end === undefined) continue;
+    out += text.slice(at, from) + redact(node.text);
+    at = from + end;
+  }
+  return out + text.slice(at);
+}
+
+const CUTS_TOLD = "cuts-told";
+
+/** What to tell a person whose store has cut text in place of summaries. Once for each
+ * time it became more. Undefined when there is nothing new to tell. */
+export function cutNotice(
+  store: LcmStore,
+  command: string,
+  mechanicalTools: readonly string[] = [],
+): string | undefined {
+  const count = cutMessageCount(store, mechanicalTools);
+  const told = Number(store.note(CUTS_TOLD) ?? 0);
+  if (count !== told) store.setNote(CUTS_TOLD, count === 0 ? null : String(count));
+  return count > told ? cutText(count, command) : undefined;
+}
+
+export function cutText(count: number, command: string): string {
+  const [messages, them] =
+    count === 1 ? ["1 message", "it"] : [`${count.toLocaleString("en-US")} messages`, "them"];
+  return (
+    `LCM: the summary of ${messages} in this session is only cut text, because the summarizer did not answer. ` +
+    `The model does not see most of ${them}. Nothing is lost: every message is stored, and the model can search and read ${them}. ` +
+    `\`${command}\` writes the missing summaries. It asks your model, which can cost money.`
+  );
 }
 
 function buildPlan(store: HealStore, prefix: string, tools: readonly string[]): HealPlan {

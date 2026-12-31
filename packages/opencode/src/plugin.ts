@@ -16,6 +16,9 @@ import {
   type LlmComplete,
   type MetricsSink,
   type ThresholdConfig,
+  cutMessageCount,
+  cutNotice,
+  cutText,
 } from "lossless-core";
 
 import { statusCommand, statusLine, passCommand, reportCommand } from "./command.ts";
@@ -102,6 +105,8 @@ export function pluginVersion(): string {
 export function pluginLabel(): string {
   return `opencode-lossless ${pluginVersion()}`;
 }
+
+const HEAL = "/lossless-heal --apply";
 
 /** Wire lossless memory into an OpenCode v2 plugin context: mirror traffic into per-session sidecars and register recall tools plus lifecycle commands. Resolves to the cleanup that unregisters everything and closes the sidecars. */
 export async function setupOpencodeLossless(
@@ -205,6 +210,10 @@ export async function setupOpencodeLossless(
   const restoreOnce = async (sessionID: string): Promise<void> => {
     if (reader.isReader(sessionID) || restored.has(sessionID)) return;
     restored.add(sessionID);
+    // In the server output: a prompt would reach the user, but also the model, for money.
+    const store = sidecars.peek(sessionID);
+    const cuts = store && cutNotice(store, HEAL, options.mechanicalTools);
+    if (cuts) console.warn(`${cuts} Session ${sessionID}.`);
     if ((sidecars.peek(sessionID)?.removedMessageCount() ?? 0) === 0) return;
     const isDone = await followUndo(sessionID, (store, history) => ({
       restored: restoreListed(store, sessionID, history),
@@ -280,10 +289,12 @@ export async function setupOpencodeLossless(
               const store = sidecars.peek(id);
               if (!store) return `${id}: no store`;
               const stats = store.stats();
-              return statusLine(id, sidecars.pathFor(id), {
+              const cuts = cutMessageCount(store, options.mechanicalTools);
+              const line = statusLine(id, sidecars.pathFor(id), {
                 messages: stats.messages,
                 summaries: stats.summaries,
               });
+              return cuts === 0 ? line : `${line}\n${cutText(cuts, HEAL)}`;
             }),
           ],
           prompt: say,

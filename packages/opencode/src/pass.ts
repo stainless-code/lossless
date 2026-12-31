@@ -106,6 +106,7 @@ export async function runLosslessPass(
   const record = (
     row:
       | { outcome: "stored"; leaf: number; condensed: number; answers: number }
+      | { outcome: "incomplete"; leaf: number; condensed: number; answers: number }
       | { outcome: "nothing"; answers: number; reason: string }
       | { outcome: "failed"; answers: number; error: string },
   ): void => {
@@ -169,6 +170,7 @@ export async function runLosslessPass(
   // process gets in between. And a pass that others wait for never waits itself: it
   // has its run from here on, and nothing below looks for another one.
   const { token } = store.openRun({ session: sessionID });
+  let isReported = false;
   try {
     const outcome = await runCompaction(
       store.forRun(token),
@@ -188,11 +190,28 @@ export async function runLosslessPass(
         redact: makeRedactConfigAdapter({}),
         session: sessionID,
         stage,
+        refuseCuts: true,
         ...(opts.summarizer?.mechanicalTools === undefined
           ? {}
           : { mechanicalTools: opts.summarizer.mechanicalTools }),
       },
     );
+    if (outcome.kind === "stored" && outcome.isIncomplete === true) {
+      const [leaf, condensed] = [outcome.leafSummaryIds, outcome.condensedSummaryIds].map(
+        (ids) => ids.length,
+      ) as [number, number];
+      // They are paid for, and each one tells all of its messages.
+      if (leaf + condensed > 0) {
+        store.commitRun(token);
+        isReported = true;
+        record({ outcome: "incomplete", leaf, condensed, answers: tally.answers });
+      } else if (tally.answers === 0) {
+        throw new Error("lcm: the summarizer did not answer, so nothing was stored");
+      }
+      throw new Error(
+        "lcm: there is no complete summary, because the summarizer gave no answer for a part of the messages or the summaries are too long",
+      );
+    }
     if (outcome.kind === "stored") {
       // A stored outcome with no model answer is usually the ladder's
       // mechanical truncate. Committing it would report success for a
@@ -216,6 +235,7 @@ export async function runLosslessPass(
     return outcome;
   } catch (error) {
     if (store.isClosed) return endedByClose();
+    if (isReported) throw error;
     record({ outcome: "failed", answers: tally.answers, error: errorText(error) });
     const dropped = store.abandonRun(token);
     if (dropped > 0) {

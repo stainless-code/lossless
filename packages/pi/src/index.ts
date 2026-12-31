@@ -8,7 +8,7 @@ import {
   type SessionEntry,
   sessionEntryToContextMessages,
 } from "@earendil-works/pi-coding-agent";
-import { errorText, lcmFilePath, lcmHomePath, lcmStoreDirs } from "lossless-core";
+import { errorText, lcmFilePath, lcmHomePath, lcmStoreDirs, withRepairedCuts } from "lossless-core";
 import { LcmStore, normalizeRole } from "lossless-core";
 import {
   ingestHistory,
@@ -17,6 +17,7 @@ import {
   nextIngestWatermark,
   payloadOf,
   computeRawIngestDelta,
+  cutNotice,
   type IngestStats,
   type IngestWatermark,
   type IngestibleEntry,
@@ -363,6 +364,22 @@ function tellUnlinked(stats: IngestStats, ctx: ExtensionContext): void {
   else console.error(text);
 }
 
+function reportIncomplete(
+  stage: "blocking" | "async",
+  outcome: { leafSummaryIds: readonly number[]; condensedSummaryIds: readonly number[] },
+  span: MetricSpan,
+): void {
+  appendMetric({
+    event: "lcm",
+    kind: "compaction-incomplete",
+    stage,
+    session: sessionTag,
+    leaves: outcome.leafSummaryIds.length,
+    condensed: outcome.condensedSummaryIds.length,
+    span,
+  });
+}
+
 function messagePayloadOf(
   m: ReturnType<typeof sessionEntryToContextMessages>[number],
 ): string | undefined {
@@ -486,6 +503,8 @@ export default function (pi: ExtensionAPI) {
       if (abandoned.length > 0) opened.setRemoved(abandoned, Date.now());
     }
     if (ctx.hasUI) {
+      const cuts = opened && cutNotice(opened, "/lcm heal --apply", config.mechanicalTools);
+      if (cuts) ctx.ui.notify(cuts, "warning");
       for (const w of thresholdConflicts(config)) ctx.ui.notify(w, "warning");
       const mk = piModelKey(ctx);
       const z = config.zones?.[mk];
@@ -717,6 +736,9 @@ export default function (pi: ExtensionAPI) {
     if (!store) return;
     try {
       const { preparation, branchEntries } = event;
+      const db = store;
+      const previousSummary =
+        preparation.previousSummary && withRepairedCuts(db, preparation.previousSummary, redact);
       const previousCompaction = branchEntries.findLast((e) => e.type === "compaction");
       const branchMsgs = collectMessageEntries(branchEntries);
       const effectiveSpan = resolveCompactionSpan(branchMsgs, {
@@ -751,7 +773,7 @@ export default function (pi: ExtensionAPI) {
                 text: e.text,
                 ...(e.payload === undefined ? {} : { payload: e.payload }),
               })),
-              previousSummary: preparation.previousSummary,
+              previousSummary,
               targetTokens: scaledBudget(config.summaryTokens ?? 1500, charsPerToken),
               frontierFrom: branchMsgs[0]?.entryId,
             },
@@ -761,6 +783,7 @@ export default function (pi: ExtensionAPI) {
               redact,
               session: sessionTag,
               stage: "blocking",
+              refuseCuts: true,
               ...(config.mechanicalTools === undefined
                 ? {}
                 : { mechanicalTools: config.mechanicalTools }),
@@ -792,6 +815,16 @@ export default function (pi: ExtensionAPI) {
       })();
 
       commitState = null;
+      if (outcome.kind === "stored" && outcome.isIncomplete) {
+        reportIncomplete("blocking", outcome, [firstSpanEntry.entryId, lastSpanEntry.entryId]);
+        if (ctx.hasUI) {
+          ctx.ui.notify(
+            "LCM: there is no complete summary for this compaction, so Pi writes its own. Every message is still stored.",
+            "warning",
+          );
+        }
+        return;
+      }
       if (outcome.kind === "nothing") {
         appendMetric({
           event: "lcm",
@@ -813,7 +846,7 @@ export default function (pi: ExtensionAPI) {
           );
         }
       }
-      const summary = outcome.kind === "stored" ? outcome.summaryText : preparation.previousSummary;
+      const summary = outcome.kind === "stored" ? outcome.summaryText : previousSummary;
       if (!summary) return;
       return {
         compaction: {
@@ -919,6 +952,8 @@ export default function (pi: ExtensionAPI) {
         redact,
         session: sessionTag,
         stage: "async",
+        // Without a whole summary the messages stay in the context.
+        refuseCuts: true,
         ...(config.mechanicalTools === undefined
           ? {}
           : { mechanicalTools: config.mechanicalTools }),
@@ -953,6 +988,7 @@ export default function (pi: ExtensionAPI) {
               dropped: reaped + closed.dropped,
             });
           }
+          if (outcome.isIncomplete) reportIncomplete("async", outcome, span);
           return;
         }
         const dropped = db.abandonRun(runToken);
