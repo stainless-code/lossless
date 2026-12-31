@@ -42,6 +42,9 @@
         "@deepseek-ai/dsh-agent": "0.4.0-rc.2",
         "@deepseek-ai/dsh-agent-loop": "0.4.0-rc.2",
         "@deepseek-ai/dsh-agent-loop-testkit": "0.4.0-rc.2",
+        "@deepseek-ai/dsh-command-compact": "0.4.0-rc.2",
+        "@deepseek-ai/dsh-commands": "0.4.0-rc.2",
+        "@deepseek-ai/dsh-compaction": "0.4.0-rc.2",
         "@deepseek-ai/dsh-compaction-basic": "0.4.0-rc.2",
         "@deepseek-ai/dsh-llm": "0.4.0-rc.2",
         "@deepseek-ai/dsh-session": "0.4.0-rc.2",
@@ -303,6 +306,8 @@
     "@deepseek-ai/dsh-attachment": ["@deepseek-ai/dsh-attachment@0.4.0-rc.2", "", { "peerDependencies": { "@deepseek-ai/cordis": "~4.3.0", "@deepseek-ai/dsh-error": "0.4.0-rc.2" } }, "sha512-Vl+0I+sDiVkb044vOzXQgaCgvDeqrEau1Uw1q0IlcLRw9FXtZIRNIV79nXKOPnEKt6Ch12ACNydGn1b3CfNDdg=="],
 
     "@deepseek-ai/dsh-brand": ["@deepseek-ai/dsh-brand@0.4.0-rc.2", "", { "peerDependencies": { "@deepseek-ai/cordis": "~4.3.0" } }, "sha512-JeakXXe76WjttzWmjK+d/dokBsqrRZHvMzPwwQ9n70JNylaW3N3kEzVyvbKpTYXH8vNHfh9AO5Hv3gVptmWoWg=="],
+
+    "@deepseek-ai/dsh-command-compact": ["@deepseek-ai/dsh-command-compact@0.4.0-rc.2", "", { "dependencies": { "@deepseek-ai/dsh-brand": "0.4.0-rc.2" }, "peerDependencies": { "@deepseek-ai/cordis": "~4.3.0", "@deepseek-ai/dsh-commands": "0.4.0-rc.2", "@deepseek-ai/dsh-compaction": "0.4.0-rc.2" } }, "sha512-jkb3o4YDw8plwjhO1d6HeUeZUFBH0AMb2drEF9r849R5dDQkuw12D5lciyjYYp5mUA3lS5kCxjtZbElHoDkKrQ=="],
 
     "@deepseek-ai/dsh-commands": ["@deepseek-ai/dsh-commands@0.4.0-rc.2", "", { "dependencies": { "@deepseek-ai/dsh-brand": "0.4.0-rc.2", "@deepseek-ai/dsh-util-crypto": "0.4.0-rc.2", "zod": "4.6.6" }, "peerDependencies": { "@deepseek-ai/cordis": "~4.3.0", "@deepseek-ai/dsh-agent": "0.4.0-rc.2", "@deepseek-ai/dsh-attachment": "0.4.0-rc.2", "@deepseek-ai/dsh-llm": "0.4.0-rc.2", "@deepseek-ai/dsh-scope": "0.4.0-rc.2", "@deepseek-ai/dsh-session": "0.4.0-rc.2", "@deepseek-ai/dsh-typert-protocol": "0.4.0-rc.2" } }, "sha512-A68f34UGWeXRX+lDM+DXjQUZwlqrIF6qnvmJd5cb2+Geu6AudgXVaJZ/BMqTUsnAyzDR2Vj84Ft2ws/JTWfRPQ=="],
 

@@ -9,11 +9,15 @@ import { Context } from "@deepseek-ai/cordis";
 import type { Agent } from "@deepseek-ai/dsh-agent";
 import AgentLoop from "@deepseek-ai/dsh-agent-loop";
 import { mountAgentLoopTestDependencies } from "@deepseek-ai/dsh-agent-loop-testkit";
+import * as CompactCommand from "@deepseek-ai/dsh-command-compact";
+import CommandRuntime from "@deepseek-ai/dsh-commands";
+import BasicCompactionEngine from "@deepseek-ai/dsh-compaction-basic";
 import { createUserMessage, LlmAdapter } from "@deepseek-ai/dsh-llm";
 import type { ContentBlock, GenerateOptions, StreamChunk } from "@deepseek-ai/dsh-llm";
 import type { Session, SessionEvent, SessionId } from "@deepseek-ai/dsh-session";
 import type { SessionForkMeta } from "@deepseek-ai/dsh-session-data";
 import * as SessionFiles from "@deepseek-ai/dsh-session-persistence-jsonl";
+import TokenMeter from "@deepseek-ai/dsh-token-meter";
 import { defineTool } from "@deepseek-ai/dsh-tools";
 import { LcmStore, type StoredMessage } from "lossless-core";
 
@@ -55,20 +59,59 @@ function chunksOf(reply: Reply, callId: string): StreamChunk[] {
   ];
 }
 
+/** Marks like `<m12>` stand for what a message says. A summary of the stand-in names the
+ * marks that it was given and nothing else, so a test can count what the memory holds. */
+export function marksIn(text: string): string[] {
+  return text.match(/<m\d+>/g) ?? [];
+}
+
+const textOf = (options: GenerateOptions): string =>
+  options.messages.map((message) => JSON.stringify(message.content)).join("\n");
+
 /** A model that says what the test wants, or `answer N` when it was told nothing. */
 export class StandIn extends LlmAdapter {
   readonly replies: Reply[] = [];
   readonly requests: GenerateOptions[] = [];
+  contextWindow = 200_000;
+  /** What a request for a summary of the plugin ends with instead of a summary. */
+  failure: { code: string; message: string } | undefined;
+  /** What each of our summaries says beside its marks. */
+  padding = "";
+  onRequest: ((options: GenerateOptions) => Promise<void> | void) | undefined;
   #count = 0;
 
   override resolveModel(provider: string, model: string) {
-    return Promise.resolve({ provider, id: model, name: model });
+    if (model === "missing") return Promise.reject(new Error("no such model"));
+    const context = { contextWindow: this.contextWindow };
+    return Promise.resolve({ provider, id: model, name: model, context });
+  }
+
+  /** The requests that the plugin paid for. */
+  get ours(): GenerateOptions[] {
+    return this.requests.filter((request) => request.purpose === "lossless-summary");
+  }
+
+  /** The requests with which the harness wrote its own summary. */
+  get harness(): GenerateOptions[] {
+    return this.requests.filter((request) => request.purpose === "compaction");
   }
 
   override async *stream(options: GenerateOptions): AsyncIterable<StreamChunk> {
     this.requests.push(options);
-    this.#count += 1;
-    yield* chunksOf(this.replies.shift() ?? `answer ${this.#count}`, `call-${crypto.randomUUID()}`);
+    await this.onRequest?.(options);
+    if (options.purpose === "lossless-summary") {
+      if (this.failure !== undefined) {
+        yield { type: "finish", reason: { kind: "error", failure: this.failure } } as StreamChunk;
+        return;
+      }
+      yield* chunksOf(`ours: ${marksIn(textOf(options)).join(" ")} ${this.padding}`, "");
+    } else if (options.purpose === "compaction") {
+      yield* chunksOf(`the harness: ${marksIn(textOf(options)).join(" ")}`, "");
+    } else {
+      this.#count += 1;
+      const reply = this.replies.shift() ?? `answer ${this.#count}`;
+      yield* chunksOf(reply, `call-${crypto.randomUUID()}`);
+    }
   }
 }
 
@@ -98,6 +141,11 @@ export async function startHost(home: string): Promise<Host> {
   const dir = join(home, "lossless");
   await mountAgentLoopTestDependencies(ctx);
   await ctx.plugin(SessionFiles, { root: join(home, "sessions") });
+  await ctx.plugin(CommandRuntime);
+  await ctx.plugin(TokenMeter);
+  // Without its quote of recent messages, or everything would be there twice.
+  await ctx.plugin(BasicCompactionEngine, { quoteTokens: 0 });
+  await ctx.plugin(CompactCommand);
   await ctx.plugin(AgentLoop, {});
   ctx.effect(() => ctx.llm.registerAdapter([ROUTE.provider], model));
   ctx.effect(() =>
@@ -154,6 +202,27 @@ export async function say(agent: Agent, content: string | ContentBlock[]): Promi
 
 export function sidecarOf(dir: string, id: string): string {
   return join(dir, `${stemOf(id)}.sqlite`);
+}
+
+/** `/compact`, and what it answered. */
+export async function compact(host: Host, agent: Agent, signal?: AbortSignal): Promise<string> {
+  const done = await host.ctx.commands.execute(
+    agent,
+    "/compact",
+    [],
+    signal ?? new AbortController().signal,
+  );
+  return done?.result.text ?? "";
+}
+
+/** The conversation as the next request sends it, without the system prompt. */
+export async function visible(session: Session): Promise<string> {
+  const events = await session.readEvents();
+  return session.surface.nodes
+    .map((seq) => events[seq]!)
+    .filter((event) => event.type !== "system/message")
+    .map((event) => JSON.stringify(messageOf(event).content))
+    .join("\n");
 }
 
 /** The stored rows of one session, read from the file as another process would. */
