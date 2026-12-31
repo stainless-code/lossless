@@ -785,9 +785,9 @@ export function healCommand(deps: LifecycleDeps): CommandDefinition {
           ...(maxNodes === undefined ? {} : { maxNodes }),
         });
         const history = await deps.history?.(input.sessionID).catch(() => undefined);
-        const { hostCheckpoint, checkpoint } = storedEntries(input.sessionID, history ?? []);
-        const isLeftToHost = hostCheckpoint && checkpoint === undefined;
-        await deps.prompt(input.sessionID, healReport(outcome, isLeftToHost));
+        const { hostCheckpoint, summary } = storedEntries(input.sessionID, history ?? []);
+        const isNative = hostCheckpoint && summary === undefined;
+        await deps.prompt(input.sessionID, healReport(outcome, isNative));
       } catch (error) {
         await deps.prompt(
           input.sessionID,
@@ -854,11 +854,11 @@ export function dumpCommand(deps: LifecycleDeps): CommandDefinition {
   };
 }
 
-/** `isLeftToHost`: OpenCode has written its own summary, and Lossless leaves the
- * compactions of that session to it since then. */
-export function healReport(outcome: HealOutcome, isLeftToHost = false): string {
-  const instead = isLeftToHost
-    ? " OpenCode has written its own summary in this session, so Lossless leaves its compactions to OpenCode. The model does not get the repaired summaries by itself, but the search tools read them."
+/** `isNative`: the provider has compacted the session. There is no text of it, so Lossless
+ * leaves the later compactions alone. */
+export function healReport(outcome: HealOutcome, isNative = false): string {
+  const instead = isNative
+    ? " The provider of your model has compacted this session itself, so Lossless leaves its compactions alone. The model does not get the repaired summaries by itself, but the search tools read them."
     : undefined;
   if (outcome.dryRun) {
     const isNeeded = outcome.counts.candidates > 0;
