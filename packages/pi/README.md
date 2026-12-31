@@ -26,7 +26,7 @@ pi install npm:pi-lossless
 
 Then start Pi again. There is nothing to set.
 
-It works in sessions that you already have, too. Open an old one, and Lossless reads all of it.
+It works in sessions that you already have, too. Open an old one, and Lossless reads all of it. With 2,000 messages, that took less than a second.
 
 <!-- end -->
 
@@ -142,7 +142,7 @@ It still works, with `/compact` and by itself when the context is nearly full. P
 <!-- page: start/introduction#what-it-doesnt-do -->
 
 - **It doesn't make the context larger.** The model reads as much as before, and gets the rest when it asks.
-- **It doesn't promise a smaller bill.** Summaries are requests to a model. In a long chat that was measured, they saved a little. In a session with many tools, they cost more than they saved. [What it costs](https://stainless-code.com/lossless/start/cost) has the numbers.
+- **It doesn't promise a smaller bill.** Summaries are requests to a model. With many tools, a session cost more than without Lossless. A chat cost about the same. [What it costs](https://stainless-code.com/lossless/start/cost) has the numbers.
 - **It doesn't remember for you between sessions.** A new session starts empty. The model can [search earlier ones](https://stainless-code.com/lossless/guides/earlier-sessions), when you ask for it.
 
 <!-- end -->

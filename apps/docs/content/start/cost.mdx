@@ -2,7 +2,7 @@
 title: What it costs
 seo:
   title: "Lossless: extra tokens, model calls and disk space"
-description: Lossless is free, but the summaries are model calls. What one run cost next to Pi alone, and how you measure your own session.
+description: Lossless is free, but the summaries are model calls. With many tools they cost more than Pi alone, and how much depends on your provider's cache.
 search:
   boost: 2
   keywords: ["price", "cost", "tokens", "cache", "prompt caching", "summarizer", "free", "disk space"]
@@ -17,7 +17,7 @@ Lossless is free, with an MIT licence. But it asks a model to write summaries, a
 
 ## Two sessions, each played twice
 
-Both ran in Pi 1.12.0, once alone and once with `pi-lossless` 0.1.7. The context holds 128,000 tokens, and all settings are the ones that you get.
+Both ran in Pi 1.12.0, once alone and once with `pi-lossless` 0.1.13. The context holds 128,000 tokens, and all settings are the ones that you get.
 
 **Sent** is all the text of all requests together. Most of it is the same as in the request before, and many providers charge less for that, because they have it in a cache. **Fresh** is the rest, which they can't have there.
 
@@ -49,11 +49,26 @@ If text from the cache costs a tenth, the input cost about 4% **less** with Loss
 
 Counted in the same way, the input cost about 14% **more** with Lossless. It writes a summary for every few files, where Pi writes one for many.
 
+### Longer sessions, and another price for the cache
+
+A summary is a small request with other text each time, so it can't use the cache and is paid in full. The less your provider charges for text from the cache, the more the summaries weigh.
+
+This is what the input cost with Lossless next to Pi alone, also for sessions that were four times as long:
+
+| Session | Requests | For summaries | Cached text is free | It costs a tenth | It costs the same |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Chat | 100 | 22 | -7% | -4% | -3% |
+| Chat | 400 | 124 | +4% | -1% | -3% |
+| Many tools | 150 | 58 | +64% | +14% | -3% |
+| Many tools | 600 | 268 | +56% | +13% | -2% |
+
+So with many tools, expect to pay more, unless your provider has no cheaper price for the cache. A chat saves little, and the longer it gets, the less.
+
 ### Read that with care
 
 - Both were played in Pi. In OpenCode, the first summaries come [before the 70%](/agents/opencode#what-happens-at-70-percent), in place of the one that OpenCode would write then.
 - Both sessions are made up, and tokens are counted as four characters each.
-- A stand-in took the place of a paid model, with short summaries.
+- A stand-in took the place of a paid model, with short summaries. What the model writes isn't counted, and providers usually charge more for that than for what it reads.
 - How often the agent looks something up isn't in it, because nobody asked.
 - The stand-in always answers in the same order. With a real model, it also matters when a summary is ready: in an earlier run, the work with many tools needed 62 requests for summaries instead of 58.
 
@@ -63,7 +78,7 @@ What you get isn't a smaller bill. It is that nothing you wrote is out of reach.
 
 | Request | When | Whose model |
 | --- | --- | --- |
-| A summary of messages | From 70% on, one for about 3,000 tokens of messages | [The one you set](/settings/summary-model), or that of your session |
+| A summary of messages | From 70% on, one for about 3,000 tokens of messages, so a very long session needs hundreds. In OpenCode also [earlier](/agents/opencode#what-happens-at-70-percent) | [The one you set](/settings/summary-model), or that of your session |
 | A summary of summaries | When there are too many of them | The same |
 | Reading for an answer | When the agent asks a second reader, up to 6 requests in Pi | That of your session |
 | A command in OpenCode | Each time you type one | That of your session |

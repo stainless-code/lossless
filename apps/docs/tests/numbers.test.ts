@@ -80,7 +80,7 @@ const rowsOf = (text: string, apart: RegExp): string[] =>
     .map((line) =>
       line
         .split(apart)
-        .filter((cell) => /^\d[\d,]*$/u.test(cell))
+        .filter((cell) => /^[+-]?\d[\d,]*%?$/u.test(cell))
         .join(" "),
     )
     .filter(Boolean)
@@ -92,7 +92,7 @@ const tablesIn = (page: string): string[] =>
 
 test("tables have the recorded numbers", () => {
   for (const [page, recorded] of [
-    ["start/cost", ["cost-chat", "cost-tools"]],
+    ["start/cost", ["cost-chat", "cost-tools", "cost-share"]],
     ["settings/when-to-replace", ["settings/lines"]],
   ] as const) {
     assert.deepEqual(

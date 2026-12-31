@@ -118,7 +118,7 @@ const count = (value: number): string => value.toLocaleString("en-US");
 export const facts = ({ calls }: Recording) => [
   {
     title: "Summaries are model calls",
-    text: `The session above needed ${calls.count} of them, with ${count(calls.tokens)} tokens to read. Whether your bill goes up or down depends on your sessions.`,
+    text: `The session above needed ${calls.count} of them, with ${count(calls.tokens)} tokens to read. With many tools, your bill usually goes up.`,
     href: "/start/cost",
     link: "What it costs",
   },
