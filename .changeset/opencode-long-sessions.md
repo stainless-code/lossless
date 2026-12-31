@@ -28,14 +28,19 @@ What could happen:
 
 What is different now: each compaction makes its text new, from all summaries of the session, and
 merges them when they become too many. In a test of 30 compactions with shorter messages it stays
-between 700 and 3,400 tokens, and the model sees every message. A summary of OpenCode stays in
-front, whole, until Lossless has summaries of all of its messages. After a failure that was the case
-at the next compaction.
+between 700 and 3,400 tokens, and the model sees every message. When OpenCode writes its own summary
+from now on, for example after a failure, it stays in front, whole, until Lossless has summaries of
+all of its messages. In the tests that was the case at the next compaction.
 
 **What to do:** update, and start OpenCode again. There is no command to run. A session with such a
 long text gets a short one at its next compaction. That one needs more requests than usual, because
 it also summarizes the messages that were only carried along: 26 in the test with shorter messages,
 after 10 compactions.
+
+A session that Lossless had already left to OpenCode gets it back at the next compaction. But the
+last summary that OpenCode wrote there stays in front of the text for good. It does not grow. Lossless
+cannot tell afterwards whether it had stored everything that this summary tells of, so it does not
+throw it away.
 
 Lossless still leaves a session alone when the provider compacts it itself, because there is no text
 then. And when OpenCode has compacted a session while the plugin was switched off, its text stays, with

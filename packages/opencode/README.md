@@ -2,7 +2,7 @@
 
 **Lossless Context Management (LCM) for OpenCode v2. Long sessions keep working past the point where the model would forget, and every verbatim message stays searchable and readable.**
 
-Install it, and the adapter mirrors every prompt, assistant reply, and tool exchange into a per-session SQLite sidecar. The model reads that history back through `lcm_grep`, `lcm_describe`, and `lcm_expand`. With `assembly` true (the default) it also gets `lcm_expand_query`, which answers through a child session without pulling the originals into the parent. With assembly on, the adapter also owns the context boundary. Past the swap point the DAG projection replaces the aged history, and when the host compacts, the adapter hands it the frontier as the checkpoint instead of letting it summarize. When a summarizer gives no answer, OpenCode writes its own summary, and the adapter takes over again as soon as it has summaries of the same messages. Only a session that the provider compacts itself is left alone, because there is no text to go on from.
+Install it, and the adapter mirrors every prompt, assistant reply, and tool exchange into a per-session SQLite sidecar. The model reads that history back through `lcm_grep`, `lcm_describe`, and `lcm_expand`. With `assembly` true (the default) it also gets `lcm_expand_query`, which answers through a child session without pulling the originals into the parent. With assembly on, the adapter also owns the context boundary. Past the swap point the DAG projection replaces the aged history, and when the host compacts, the adapter hands it the frontier as the checkpoint instead of letting it summarize. When a summarizer gives no answer, OpenCode writes its own summary, and the adapter takes over again at a later compaction. The summary by OpenCode stays in front until the adapter has summaries of the same messages. When it cannot be sure of that, it stays for good. Only a session that the provider compacts itself is left alone, because there is no text to go on from.
 
 This package is the OpenCode v2 adapter over
 [`lossless-core`](https://npmx.dev/package/lossless-core), the engine that
@@ -67,7 +67,10 @@ originals never enter the parent's context).
 
 A summarizer gets 12,000 characters of a message: the first ones, or of a tool result the
 first 8,000 and the last 4,000. The summary names what is missing and the `lcm_expand_query`
-call that reads it. `/lossless-heal --apply` reads long messages whole, up to eight windows
+call that reads it. That call asks the model, usually two to six times. `lcm_expand` reads the same
+place without a request, with the same `entry_id` and `char_offset`. In a fork the first call is
+refused, and the answer names the `lcm_expand` call that reads the message in the session it was
+forked from. `/lossless-heal --apply` reads long messages whole, up to eight windows
 for one summary. A summary with more than that keeps the line.
 
 ## Config
