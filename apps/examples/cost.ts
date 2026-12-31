@@ -123,10 +123,8 @@ function sharesOf(name: string, { alone, lossless }: Pair): string {
     return `${percent > 0 ? "+" : ""}${percent}%`;
   });
   return [
-    name.padEnd(18),
-    ...[alone.requests, lossless.summaries, ...shares].map((cell) =>
-      String(cell).padStart(12),
-    ),
+    `${name}, ${alone.requests}`.padEnd(18),
+    ...[...shares, lossless.summaries].map((cell) => String(cell).padStart(12)),
   ].join("");
 }
 
@@ -146,7 +144,7 @@ export async function recordCost(
     "cost-share.txt",
     [
       "cached text costs".padEnd(18) +
-        ["requests", "summaries", "nothing", "a tenth", "the same"]
+        ["nothing", "a tenth", "the same", "summaries"]
           .map((cell) => cell.padStart(12))
           .join(""),
       sharesOf("chat", talk),
