@@ -75,6 +75,11 @@ export function dropSidecarFiles(path: string): void {
 export interface SidecarStoresOptions {
   readonly dir: string;
   readonly extension?: string;
+  /** The file stem for a session id. The default gives two ids that differ only in
+   * characters which it replaces the same file, so it needs a host whose ids have none. */
+  readonly stemOf?: (sessionId: string) => string;
+  /** How long a write waits for another process. The host stands still meanwhile. */
+  readonly busyTimeoutMs?: number;
 }
 
 /** One SQLite sidecar per session, opened on first use and held for reuse. */
@@ -85,24 +90,32 @@ export class SidecarStores {
   readonly dir: string;
   /** File extension naming sidecar databases, including the leading dot. */
   readonly extension: string;
+  private readonly stemOf: (sessionId: string) => string;
+  private readonly busyTimeoutMs: number | undefined;
 
   /** Open the cache, creating the dir (mode 0700) when missing; stores open lazily. */
   constructor(options: SidecarStoresOptions) {
     this.dir = options.dir;
     this.extension = options.extension ?? SIDECAR_EXTENSION;
+    this.stemOf = options.stemOf ?? sanitizeSidecarId;
+    this.busyTimeoutMs = options.busyTimeoutMs;
     ensureSidecarDir(this.dir);
   }
 
   /** File path for one session id under this cache's dir and extension. */
   pathFor(sessionId: string): string {
-    return sidecarPathFor(this.dir, sessionId, this.extension);
+    return join(this.dir, `${this.stemOf(sessionId)}${this.extension}`);
   }
 
   /** Open-once store for a session id, reused across calls until dropped or closed. */
   for(sessionId: string): LcmStore {
     let store = this.stores.get(sessionId);
     if (!store) {
-      store = new LcmStore(this.pathFor(sessionId));
+      const { busyTimeoutMs } = this;
+      store = new LcmStore(
+        this.pathFor(sessionId),
+        busyTimeoutMs === undefined ? {} : { busyTimeoutMs },
+      );
       this.stores.set(sessionId, store);
     }
     return store;

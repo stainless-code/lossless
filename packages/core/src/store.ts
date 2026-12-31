@@ -694,7 +694,10 @@ export class LcmStore {
     dropOrphanChildren: StatementSync;
   };
 
-  constructor(dbPath: string, opts?: { readOnly?: boolean; queryOnly?: boolean }) {
+  constructor(
+    dbPath: string,
+    opts?: { readOnly?: boolean; queryOnly?: boolean; busyTimeoutMs?: number },
+  ) {
     // Two ways to read a store. SQLite refuses a strict read-only open of a WAL
     // database whose shared memory file is gone, which is what a clean exit
     // leaves, so the fallback opens normally and bans writes with `query_only`.
@@ -719,7 +722,8 @@ export class LcmStore {
     if (!this.readOnly) {
       // What meets another connection waits rather than failing at once, and
       // that begins with the next line.
-      this.db.exec("PRAGMA busy_timeout = 5000;");
+      const busyTimeoutMs = Math.max(0, Math.trunc(opts?.busyTimeoutMs ?? 5000));
+      this.db.exec(`PRAGMA busy_timeout = ${busyTimeoutMs};`);
       useWriteAheadLog(this.db);
       this.db.exec("PRAGMA foreign_keys = ON;");
       // In one step: the schema replaces the triggers that feed the search index,

@@ -1,7 +1,7 @@
 /** The real services of the harness with a stand-in model: its session store, its
  * session files, its agent loop. Only the network is missing. */
 
-import { mkdtempSync } from "node:fs";
+import { existsSync, mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -15,9 +15,10 @@ import type { Session, SessionEvent, SessionId } from "@deepseek-ai/dsh-session"
 import type { SessionForkMeta } from "@deepseek-ai/dsh-session-data";
 import * as SessionFiles from "@deepseek-ai/dsh-session-persistence-jsonl";
 import { defineTool } from "@deepseek-ai/dsh-tools";
-import { LcmStore, sidecarPathFor, type StoredMessage } from "lossless-core";
+import { LcmStore, type StoredMessage } from "lossless-core";
 
 import * as lossless from "../../src/index.ts";
+import { stemOf } from "../../src/sidecar-name.ts";
 
 export type Reply =
   | string
@@ -151,9 +152,14 @@ export async function say(agent: Agent, content: string | ContentBlock[]): Promi
   await agent.whenIdle();
 }
 
+export function sidecarOf(dir: string, id: string): string {
+  return join(dir, `${stemOf(id)}.sqlite`);
+}
+
 /** The stored rows of one session, read from the file as another process would. */
 export function stored(dir: string, id: string): StoredMessage[] {
-  const store = new LcmStore(sidecarPathFor(dir, id), { readOnly: true });
+  if (!existsSync(sidecarOf(dir, id))) return [];
+  const store = new LcmStore(sidecarOf(dir, id), { readOnly: true });
   try {
     return store.allMessages();
   } finally {

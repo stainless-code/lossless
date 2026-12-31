@@ -3,7 +3,7 @@ import type { SessionEvent } from "@deepseek-ai/dsh-session";
 import { mechanicalToolNameOf } from "lossless-core";
 import { expect, test } from "vite-plus/test";
 
-import { entryOf } from "../src/entries.ts";
+import { entryOf, entryReader } from "../src/entries.ts";
 
 function event(type: string, message: object, surfaceOp: unknown = "append"): SessionEvent {
   const data = type === "user/message" ? message : { turn: 1, step: 1, message };
@@ -107,4 +107,47 @@ test("what repeats stored messages and what is no message gives no row", () => {
   };
   expect(entryOf(event("system/message", system), new Map())).toBeUndefined();
   expect(entryOf(event("turn/start", {}, undefined), new Map())).toBeUndefined();
+});
+
+test("one event that cannot be read costs only itself, and each kind of trouble is told once", () => {
+  const reader = entryReader();
+  let seq = 0;
+  const say = (id: unknown, more: object = {}): SessionEvent => {
+    const message = { id, role: "user", source: { kind: "user" }, content: [text("x")], ...more };
+    return Object.assign({}, event("user/message", message), { seq: (seq += 1) });
+  };
+  const first = say("a");
+  expect(reader.read(first)?.entryId).toBe("a");
+  // Again, because its page could not be stored.
+  expect(reader.read(first)?.entryId).toBe("a");
+  expect(reader.problems.size).toBe(0);
+  expect(reader.read(say("b", { content: undefined }))).toBeUndefined();
+  expect(reader.read(say(undefined))).toBeUndefined();
+  expect(reader.read(say("a"))).toBeUndefined();
+  expect(reader.read(say("c"))?.entryId).toBe("c");
+  const told = [...reader.problems].join("\n");
+  expect(told).toContain("has no id");
+  expect(told).toContain("same id");
+  expect(reader.problems.size).toBe(3);
+});
+
+/** An event without the field that says where a message belongs. */
+const without = (one: SessionEvent): SessionEvent =>
+  Object.assign({}, one, { surfaceOp: undefined });
+
+test("a harness that names things in another way is noticed", () => {
+  const message = { id: "a", role: "user", source: { kind: "user" }, content: [text("x")] };
+  const renamed = entryReader();
+  for (let n = 0; n < 3; n += 1) {
+    expect(renamed.read(without(event("user/message", message)))).toBeUndefined();
+  }
+  expect([...renamed.problems]).toHaveLength(1);
+  const added = entryReader();
+  expect(added.read(event("whisper/message", message))).toBeUndefined();
+  expect([...added.problems][0]).toContain("whisper/message");
+  const usual = entryReader();
+  usual.read(without(event("turn/start", {})));
+  usual.read(event("system/message", message));
+  usual.read(event("user/message", message, { op: "replace", startSeq: 1, endSeq: 2 }));
+  expect(usual.problems.size).toBe(0);
 });
