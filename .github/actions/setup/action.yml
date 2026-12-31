@@ -5,6 +5,9 @@ inputs:
   node-version:
     description: The Node that runs the scripts and the tests
     default: "22"
+  cache:
+    description: Whether to take downloads from the cache that all workflows share, and to put them there
+    default: "true"
 
 runs:
   using: composite
@@ -13,6 +16,7 @@ runs:
       uses: oven-sh/setup-bun@v2
       with:
         bun-version: 1.5.0
+        no-cache: ${{ inputs.cache != 'true' }}
 
     - name: Setup Node (the npm publish dry runs and the node-based scripts)
       uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
@@ -26,7 +30,7 @@ runs:
       with:
         node-manager: false
         package-manager: false
-        cache: true
+        cache: ${{ inputs.cache }}
         run-install: false
 
     - name: Install packages

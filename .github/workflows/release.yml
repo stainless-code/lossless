@@ -37,6 +37,10 @@ jobs:
       # (node:sqlite), so switching Node after install has no ABI consequences.
       - name: Setup Bun and install
         uses: ./.github/actions/setup
+        with:
+          # Another workflow can have put something into the shared cache. What gets published
+          # comes from the registry alone, checked against the lockfile.
+          cache: "false"
 
       - name: Setup Node + npm for trusted publishing
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
