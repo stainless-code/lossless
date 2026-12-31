@@ -11,6 +11,7 @@ import {
 import type { HealStore, LcmStore, SummaryNode, SummaryQuality, SummarySources } from "./store.ts";
 import { TRUNCATED_SUMMARY_PREFIX } from "./store.ts";
 import { CUT_MARK, endOfCut, summarizeWithEscalation, type LlmComplete } from "./summarize.ts";
+import { joinUnread, splitUnread, type Unread, type UnreadPart, withUnread } from "./unread.ts";
 import { mechanicalMessageIds, normalizeMechanicalTools } from "./util/summarizer-config.ts";
 
 /** The mechanical marker shared with the store migration and import fallback.
@@ -217,6 +218,8 @@ type HealSource =
       sourceChars: number;
       sourceTokens: number;
       sourceClipped: boolean;
+      /** What the new text will not tell, for a line at its end. */
+      unread: Unread;
       /** Present when a leaf source exceeds one window but fits the bounded
        * map-reduce plan. The items are then the exact full source. */
       windows?: HealWindow[];
@@ -603,9 +606,9 @@ export async function runHeal(
     if (answer.level === 3) {
       reject(candidate, current.tokens, levelBefore, calls, state.stopped ?? "level-3");
     } else {
-      const stored = redact(answer.text);
+      const stored = withUnread(redact(answer.text), source.unread);
       const afterTokens = estimateTokens(stored);
-      if (stored.trim().length === 0) {
+      if (answer.text.trim().length === 0) {
         reject(candidate, current.tokens, levelBefore, calls, "empty");
       } else if (afterTokens > targetTokens * 2) {
         reject(candidate, current.tokens, levelBefore, calls, "oversized");
@@ -993,6 +996,7 @@ function sourceFor(
 ): HealSource {
   const items: Array<{ role: string; text: string; entryId: string }> = [];
   let sourceQuality: SummaryQuality = "clean";
+  const below: Unread[] = [];
 
   if (node.kind === "condensed") {
     if (sources.summaries.length === 0) return { kind: "missing", reason: "no-source" };
@@ -1000,7 +1004,9 @@ function sourceFor(
       const child = store.getSummary(childId);
       if (!child) return { kind: "missing", reason: "source-missing" };
       if (opts.onPurpose.output.has(childId)) continue;
-      items.push({ role: "summary", text: opts.redact(child.text), entryId: child.firstEntryId });
+      const { text, unread } = splitUnread(child.text);
+      below.push(unread);
+      items.push({ role: "summary", text: opts.redact(text), entryId: child.firstEntryId });
       if (!isCleanSummary(child) && !opts.onPurpose.nodes.has(childId)) sourceQuality = "derived";
     }
   } else {
@@ -1036,6 +1042,7 @@ function sourceFor(
       sourceChars,
       sourceTokens: Math.ceil(sourceChars / CHARS_PER_TOKEN),
       sourceClipped: false,
+      unread: joinUnread(below),
     };
   }
 
@@ -1048,6 +1055,7 @@ function sourceFor(
       sourceChars,
       sourceTokens: Math.ceil(sourceChars / CHARS_PER_TOKEN),
       sourceClipped: false,
+      unread: joinUnread([]),
       windows,
     };
   }
@@ -1064,6 +1072,7 @@ function sourceFor(
     sourceChars,
     sourceTokens: Math.ceil(sourceChars / CHARS_PER_TOKEN),
     sourceClipped: clipped.sourceClipped,
+    unread: { ...joinUnread([]), parts: clipped.unread },
   };
 }
 
@@ -1138,12 +1147,17 @@ function clipSourceItems(
     emit: MetricsSink;
     session?: string;
   },
-): { items: Array<{ role: string; text: string; entryId: string }>; sourceClipped: boolean } {
+): {
+  items: Array<{ role: string; text: string; entryId: string }>;
+  sourceClipped: boolean;
+  unread: UnreadPart[];
+} {
   const shares = shareChars(
     items.map((item) => item.text.length),
     maxChars,
   );
   let sourceClipped = false;
+  const unread: UnreadPart[] = [];
   const clippedItems = items.map((item, index) => {
     const clipped = clipForHeal(item.text, item.entryId, shares[index] ?? 0);
     if (clipped.droppedChars <= 0) return item;
@@ -1156,9 +1170,14 @@ function clipSourceItems(
       keptChars: clipped.keptChars,
       droppedChars: clipped.droppedChars,
     });
+    unread.push({
+      entryId: item.entryId,
+      missing: clipped.droppedChars,
+      total: clipped.keptChars + clipped.droppedChars,
+    });
     return { ...item, text: clipped.text };
   });
-  return { items: clippedItems, sourceClipped };
+  return { items: clippedItems, sourceClipped, unread };
 }
 
 /** Distribute a whole-node character budget over its items. Every character of

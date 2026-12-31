@@ -28,6 +28,7 @@ import {
   type EscalationResult,
   type LlmComplete,
 } from "./summarize.ts";
+import { joinUnread, splitUnread, type Unread, type UnreadPart, withUnread } from "./unread.ts";
 import { mechanicalMessageIds, normalizeMechanicalTools } from "./util/summarizer-config.ts";
 
 const LEAF_CHUNK_TOKENS = 3000;
@@ -387,6 +388,7 @@ export async function runCompaction(
       // Contiguous spans stay intact for the span index and the frontier.
       // Skipped noisy bodies count as clipped source, so the leaf stays
       // healable and never reads as clean.
+      const unread: UnreadPart[] = [];
       const items = remaining.flatMap((m) => {
         if (mechanicalIds.has(m.id)) {
           mixedSkipped = true;
@@ -402,6 +404,13 @@ export async function runCompaction(
         const clipped = clipForSummary(redact(m.text), m.entryId, maxChunkChars);
         if (clipped.droppedChars > 0) {
           sourceClipped = true;
+          const isPlain = store.messagesByIds([m.id])[0]?.payload === undefined;
+          unread.push({
+            entryId: m.entryId,
+            missing: clipped.droppedChars,
+            total: clipped.keptChars + clipped.droppedChars,
+            ...(isPlain ? { offset: clipped.keptChars } : {}),
+          });
           emit({
             event: "lcm",
             kind: "summary-input-clipped",
@@ -436,7 +445,8 @@ export async function runCompaction(
         remaining = claimed;
         continue;
       }
-      const stored = storedSummaryText(text, level, redact);
+      const notes = { parts: unread, more: { messages: 0, missing: 0 } };
+      const stored = storedSummaryText(text, level, redact, notes);
       const tokens = estimateTokens(stored);
       const quality = leafQuality(level, sourceClipped || mixedSkipped);
       const inserted = store.insertSummary({
@@ -449,7 +459,9 @@ export async function runCompaction(
         lastEntryId: chunkTail.entryId,
         messageIds: remaining.map((m) => m.id),
         fileIds: [...new Set(refs.map((r) => r.fileId))],
-        ...(answer.thoroughText === undefined ? {} : { thoroughText: answer.thoroughText }),
+        ...(answer.thoroughText === undefined
+          ? {}
+          : { thoroughText: withUnread(answer.thoroughText, notes) }),
       });
       const durationMs = Date.now() - started;
       if (!inserted.created) {
@@ -593,7 +605,9 @@ export async function runCompaction(
     const sourceChars = group.reduce((n, s) => n + s.text.length, 0);
     // No clean source in mechanical-only groups, so truncate without a call;
     // heal repairs leaves first, as with any tainted ancestor.
-    const source = group.map((n) => ({ role: "summary", text: redact(n.text) }));
+    const children = group.map((n) => splitUnread(n.text));
+    const notes = joinUnread(children.map(({ unread }) => unread));
+    const source = children.map(({ text }) => ({ role: "summary", text: redact(text) }));
     const mechanicalGroup = mechanicalTools.length > 0 && group.every((n) => isMechanicalNode(n));
     const answer = mechanicalGroup
       ? null
@@ -605,7 +619,7 @@ export async function runCompaction(
         const plain = source.map((n) => `[summary]\n${n.text}`).join("\n\n");
         return { text: deterministicTruncate(plain, LEVEL3_TOKENS), level: 3 as const };
       })();
-    const stored = storedSummaryText(text, level, redact);
+    const stored = storedSummaryText(text, level, redact, notes);
     const tokens = estimateTokens(stored);
     const quality = condensedQuality(level, group);
     const inserted = store.insertSummary({
@@ -620,7 +634,9 @@ export async function runCompaction(
       // A parent inherits its children's handles, which is how a top-level
       // node answers "which files does this cover" without expanding.
       fileIds: store.fileIdsForSummaries(group.map((n) => n.id)),
-      ...(answer?.thoroughText === undefined ? {} : { thoroughText: answer.thoroughText }),
+      ...(answer?.thoroughText === undefined
+        ? {}
+        : { thoroughText: withUnread(answer.thoroughText, notes) }),
     });
     const durationMs = Date.now() - started;
     if (!inserted.created) {
@@ -717,13 +733,14 @@ export async function runCompaction(
   if (!hasRefused && lone && frontierTok > targetTokens * 2 && !loneMechanical) {
     const beforeTokens = lone.tokens;
     const started = Date.now();
+    const whole = splitUnread(lone.text);
     const answer = await summarizeTerse(
-      [{ role: "summary", text: redact(lone.text) }],
+      [{ role: "summary", text: redact(whole.text) }],
       targetTokens,
       llm,
       session,
     );
-    const stored = storedSummaryText(answer.text, answer.level, redact);
+    const stored = storedSummaryText(answer.text, answer.level, redact, whole.unread);
     const tokens = estimateTokens(stored);
     const quality = reducedQuality(answer.level, lone.quality);
     if (
@@ -962,8 +979,10 @@ function storedSummaryText(
   text: string,
   level: SummaryLevel,
   redact: (t: string) => string,
+  unread: Unread,
 ): string {
-  return level === 3 ? `${TRUNCATED_SUMMARY_PREFIX}\n${redact(text)}` : redact(text);
+  if (level === 3) return `${TRUNCATED_SUMMARY_PREFIX}\n${redact(text)}`;
+  return withUnread(redact(text), unread);
 }
 
 function reportFallbackStored(

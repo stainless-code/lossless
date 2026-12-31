@@ -882,7 +882,8 @@ test("compaction: a message over the chunk budget is clipped for the summarizer 
   );
   const leaf = s.getSummary(outcome.leafSummaryIds[0]!)!;
   assert.deepEqual([leaf.firstEntryId, leaf.lastEntryId], ["h0", "h0"]);
-  assert.equal(leaf.tokens, estimateTokens("short summary"));
+  assert.match(leaf.text, /^short summary\n\n\[lcm:not-read 188,000 of 200,000 characters: .*\]$/);
+  assert.equal(leaf.tokens, estimateTokens(leaf.text));
   const clipped = metricsSince(mark).filter((m) => m.kind === "summary-input-clipped");
   assert.equal(clipped.length, 1);
   assert.deepEqual(

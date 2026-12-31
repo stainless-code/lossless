@@ -65,6 +65,9 @@ the listing on one entry), and
 `lcm_expand_query` (a bounded child session reads and answers, so the
 originals never enter the parent's context).
 
+A summarizer reads the first 12,000 characters of a message. The summary names what is
+missing and the `lcm_expand` call that reads it.
+
 ## Config
 
 ```json
