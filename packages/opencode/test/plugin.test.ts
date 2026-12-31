@@ -386,7 +386,7 @@ describe("setupOpencodeLossless", () => {
       expect(host.prompts).toEqual([
         {
           sessionID,
-          text: "LCM heal dry-run: 1 candidate(s), 1 tainted, 12000 source tokens; run `/lossless-heal --apply` to repair.",
+          text: "LCM heal dry-run: 1 damaged summary(s) and 0 built on them. Writing them again takes about 1 request(s) to your model with 178 tokens of input. `/lossless-heal --apply` does it. One run can stop at its limit, and the next one goes on.",
         },
       ]);
     } finally {
@@ -432,7 +432,7 @@ describe("setupOpencodeLossless", () => {
       expect(host.prompts).toEqual([
         {
           sessionID,
-          text: "LCM heal: repaired 1 clean, improved 0, failed 0, blocked 0, remaining 0; 1 model call(s).",
+          text: "LCM heal: repaired 1 clean, improved 0, failed 0, blocked 0, remaining 0; 1 model call(s). The model sees them after the next compaction, for example with `/compact`. The search tools read them at once.",
         },
       ]);
     } finally {

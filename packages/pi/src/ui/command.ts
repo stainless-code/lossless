@@ -32,7 +32,15 @@ import { effectiveThresholds, mergeZone, type CommitState } from "lossless-core"
 import { describeSummarizerChain, resolveModels } from "lossless-core";
 import { fmtTokens } from "lossless-core";
 import { buildDiagnoseBundle, readSessionFormat } from "lossless-core";
-import { cutMessageCount, cutText, leftOutNote, makeLlm, runHeal } from "lossless-core";
+import {
+  cutMessageCount,
+  cutText,
+  healNext,
+  healPreview,
+  leftOutNote,
+  makeLlm,
+  runHeal,
+} from "lossless-core";
 import { makeRedact } from "lossless-core";
 import { storeGeneration } from "lossless-core";
 import { sessionFactLines } from "lossless-core";
@@ -184,17 +192,13 @@ function windowInUse(store: LcmStore, modelKey: string, believed: number): numbe
 }
 
 function healNotice(outcome: HealOutcome): string {
+  if (outcome.dryRun) return healPreview(outcome, "/lcm heal --apply");
   const left = leftOutNote(outcome.counts);
-  if (outcome.dryRun) {
-    return outcome.counts.candidates === 0
-      ? `LCM heal dry-run: no truncated summaries or stale ancestors; nothing to repair.${left}`
-      : `LCM heal dry-run: ${outcome.counts.candidates} candidate(s), ${outcome.counts.tainted} tainted, ${outcome.sourceTokens} source tokens; run \`/lcm heal --apply\` to repair.${left}`;
-  }
   const stop = outcome.stop === "done" ? "" : ` (stopped: ${outcome.stop})`;
   const changed = outcome.counts.changed === 0 ? "" : `, changed ${outcome.counts.changed}`;
   const blockedSource =
     outcome.counts.blockedSource === 0 ? "" : ` (${outcome.counts.blockedSource} source)`;
-  return `LCM heal: repaired ${outcome.counts.repaired} clean, improved ${outcome.counts.improved}, failed ${outcome.counts.failed}, blocked ${outcome.counts.blocked}${blockedSource}${changed}, remaining ${outcome.counts.notAttempted}; ${outcome.calls} model call(s)${stop}.${left}`;
+  return `LCM heal: repaired ${outcome.counts.repaired} clean, improved ${outcome.counts.improved}, failed ${outcome.counts.failed}, blocked ${outcome.counts.blocked}${blockedSource}${changed}, remaining ${outcome.counts.notAttempted}; ${outcome.calls} model call(s)${stop}.${healNext(outcome)}${left}`;
 }
 
 export function registerLcmCommand(

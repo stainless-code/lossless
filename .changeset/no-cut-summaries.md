@@ -33,6 +33,6 @@ OpenCode writes it once to the server output.
 
 **What to run:** `/lcm heal --apply` in Pi, `/lossless-heal --apply` in OpenCode. It writes the
 missing summaries again from the stored messages. This asks your model, so it costs money, and it
-only happens when you start it. A run has a budget, so a long session can need more than one. The
+only happens when you start it. Without `--apply` the command says about how many requests it takes. A run has a budget, so a long session can need more than one. The
 conversation itself still has the cut text until its next compaction, which then takes the
 repaired summaries along.
