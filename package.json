@@ -25,7 +25,8 @@
     "pack": "vp run --filter ./packages/core prepack && vp run --filter ./packages/pi prepack && vp run --filter ./packages/opencode prepack",
     "changeset": "changeset",
     "version": "changeset version && bun install && bun scripts/sync-skill-versions.ts && vp fmt packages/*/CHANGELOG.md",
-    "release": "changeset publish",
+    "release": "bun run release:check && changeset publish",
+    "release:check": "vp run --filter ./packages/core prepublishOnly && vp run --filter ./packages/pi prepublishOnly && vp run --filter ./packages/opencode prepublishOnly",
     "prepare": "vp config || true",
     "eval": "bun scripts/eval-long-context.ts"
   },

@@ -21,6 +21,9 @@ export default defineConfig({
   },
   test: {
     alias: { "lossless-core": engine },
+    // The real Pi loads the engine from `dist`. `npm publish` runs the tests from here,
+    // before anything is built.
+    globalSetup: ["../core/test/fresh-dist.ts"],
     setupFiles: ["../core/test/setup.ts"],
   },
 });
