@@ -1,7 +1,6 @@
 {
   "name": "deepseek-lossless",
   "version": "0.0.0",
-  "private": true,
   "description": "Lossless Context Management for the DeepSeek harness: long sessions keep working past the point where the model would forget, and every verbatim message stays searchable and readable.",
   "keywords": [
     "coding-agent",

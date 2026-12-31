@@ -6,7 +6,8 @@ It stores every message of every session, word for word, in one SQLite file per 
 gives the harness the summaries it compacts with, and the agent the tools to read again what a
 compaction took out of its context.
 
-This package is being built and is not published yet.
+The harness is a developer preview, and so is this plugin. It was not tried with a real model yet
+([limits](#limits)).
 
 ## What it costs
 

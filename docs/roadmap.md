@@ -127,8 +127,7 @@ Where this implementation departs from the paper, and what it does not claim:
 10. **A third consumer: DeepSeek.** OpenCode v2 shipped on its own adapter
     (`packages/opencode`); the live gate and the two host limits (a child-session
     reader, estimated summarizer usage) are recorded in that package's README.
-    The adapter for the DeepSeek harness is in `packages/deepseek` and not published
-    yet. Open are a run with a real model, how good the summaries are, and macOS and
+    The adapter for the DeepSeek harness is in `packages/deepseek`. Open are a run with a real model, how good the summaries are, and macOS and
     Windows. The comparison has an audited page for each shipping adapter,
     [Pi](../apps/docs/content/reference/pi/comparison.mdx) and
     [OpenCode v2](../apps/docs/content/reference/opencode/comparison.mdx).
