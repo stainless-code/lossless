@@ -29,7 +29,7 @@ const KEPT_PROBLEMS = 20;
 export interface Config {
   /** Folder for the sidecars, one SQLite file per session. */
   sidecarDir?: string;
-  /** Tokens that the summaries in one checkpoint may take together. */
+  /** Tokens that the summaries in one checkpoint should take together. */
   summaryTokens?: number;
   /** Share of the way to a compaction after which old messages are summarized ahead. */
   prepareAt?: number;
@@ -54,7 +54,9 @@ export const Config: z<Config> = z.object({
     .natural()
     .min(1)
     .default(DEFAULT_SUMMARY_TOKENS)
-    .description("Tokens that the summaries in one checkpoint may take together."),
+    .description(
+      "Tokens that the summaries in one checkpoint should take together. At most it is twice as many.",
+    ),
   prepareAt: z
     .number()
     .min(0)

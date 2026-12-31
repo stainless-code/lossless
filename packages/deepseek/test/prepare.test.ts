@@ -8,7 +8,10 @@ import { afterEach, beforeEach, expect, test, vi } from "vite-plus/test";
 import type { Config } from "../src/index.ts";
 import {
   compact,
+  failFrom,
   type Host,
+  large,
+  lostIn,
   marksIn,
   newHome,
   say,
@@ -119,6 +122,31 @@ test("a summarizer that fails is left alone after three tries, and is told of on
   await talk(agent, 12);
   await until(() => rows("pass").length > 3);
   expect(rows("pass")[3]).toMatchObject({ outcome: "stored" });
+});
+
+test("what is prepared is whole, or it is not there", async () => {
+  host.model.contextWindow = 200_000;
+  await install({ prepareAt: 0.2 });
+  const agent = await host.open("s");
+  failFrom(host, 4);
+  for (let turn = 0; turn < 24; turn += 1) await say(agent, large(`<m${(mark += 1)}>`));
+  await until(() => rows("pass").length > 0);
+  expect(rows("pass")[0]).toMatchObject({ stage: "async", outcome: "incomplete" });
+  expect(lostIn(host.dir, "s")).toEqual([]);
+  const paid = new Set(asked().slice(0, 3));
+
+  const before = host.model.ours.length;
+  host.model.onRequest = undefined;
+  await compact(host, agent);
+  expect(rows("checkpoint")[0]).toMatchObject({ action: "lossless" });
+  expect(marksIn(await visible(agent.session)).toSorted()).toEqual(allMarks().toSorted());
+  expect(lostIn(host.dir, "s")).toEqual([]);
+  // What it had before is not paid for again.
+  const again = host.model.ours
+    .slice(before)
+    .filter((one) => JSON.stringify(one.messages).includes("word"));
+  const marks = again.flatMap((one) => marksIn(JSON.stringify(one.messages)));
+  expect(marks.filter((one) => paid.has(one))).toEqual([]);
 });
 
 /** Holds our requests until it is told to go on. */

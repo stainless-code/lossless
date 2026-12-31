@@ -8,7 +8,10 @@ import { afterEach, beforeEach, expect, test } from "vite-plus/test";
 import type { Config } from "../src/index.ts";
 import {
   compact,
+  failFrom,
   type Host,
+  large,
+  lostIn,
   marksIn,
   newHome,
   say,
@@ -189,4 +192,21 @@ test("a sidecar that differs in one word, or did not write the checkpoint, is no
   await talk(child, 1);
   await untilReady("child");
   expect(summariesOf("child")).toEqual([]);
+});
+
+test("a fork takes over no half summaries when the summarizer gave up in the middle", async () => {
+  await install({ summaryTokens: 1_500 });
+  const parent = await host.open("s");
+  for (let turn = 0; turn < 12; turn += 1) await say(parent, large(`<m${(mark += 1)}>`));
+  failFrom(host, 5);
+  await compact(host, parent);
+  host.model.onRequest = undefined;
+  const child = await host.fork(parent.session, "child");
+  await say(child, large(`<m${(mark += 1)}>`));
+  await untilReady("child");
+  expect(lostIn(host.dir, "s")).toEqual([]);
+  expect(lostIn(host.dir, "child")).toEqual([]);
+  await compact(host, child);
+  const all = Array.from({ length: mark }, (_, index) => `<m${index + 1}>`);
+  expect(marksIn(await visible(child.session)).toSorted()).toEqual(all.toSorted());
 });

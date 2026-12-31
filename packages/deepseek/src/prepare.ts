@@ -183,7 +183,13 @@ export class Preparer {
         record,
       },
       entries,
-      { targetTokens: options.summaryTokens, summarizer: options, stage: "async", signal },
+      {
+        targetTokens: options.summaryTokens,
+        summarizer: options,
+        stage: "async",
+        signal,
+        refuseCuts: true,
+      },
     );
     return outcome.kind === "stored";
   }

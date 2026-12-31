@@ -217,6 +217,36 @@ export async function compact(host: Host, agent: Agent, signal?: AbortSignal): P
   return done?.result.text ?? "";
 }
 
+/** Let our requests fail from the nth on, as a provider does that has had enough. */
+export function failFrom(host: Host, nth: number): void {
+  const before = host.model.ours.length;
+  host.model.onRequest = (options) => {
+    if (options.purpose === "lossless-summary" && host.model.ours.length - before >= nth) {
+      throw new Error("429 too many requests");
+    }
+  };
+}
+
+/** A message of about 3,000 tokens with its mark in the middle, where a cut would lose it.
+ * Each one is a part of its own for the summarizer. */
+export function large(mark: string): string {
+  return `${"word ".repeat(1_200)} ${mark} ${"word ".repeat(1_200)}`;
+}
+
+/** The marks that the messages behind a summary have, but the summary has not. */
+export function lostIn(dir: string, id: string): string[] {
+  const store = new LcmStore(sidecarOf(dir, id), { readOnly: true });
+  try {
+    return store.allSummaries().flatMap((node) => {
+      const told = new Set(marksIn(node.text));
+      const texts = store.messagesByIds(store.coveredMessageIds(node.id)).map((row) => row.text);
+      return marksIn(texts.join(" ")).filter((one) => !told.has(one));
+    });
+  } finally {
+    store.close();
+  }
+}
+
 /** `/lcm` with these words, and what it answered. */
 export async function lcm(
   host: Host,

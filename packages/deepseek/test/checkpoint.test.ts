@@ -2,12 +2,15 @@ import { rmSync } from "node:fs";
 
 import type { GenerateOptions, StreamChunk } from "@deepseek-ai/dsh-llm";
 import { estimateTokens, LcmStore, readMetricRows } from "lossless-core";
-import { afterEach, beforeEach, expect, test } from "vite-plus/test";
+import { afterEach, beforeEach, expect, test, vi } from "vite-plus/test";
 
 import type { Config } from "../src/index.ts";
 import {
   compact,
+  failFrom,
   type Host,
+  large,
+  lostIn,
   marksIn,
   newHome,
   say,
@@ -139,6 +142,127 @@ test("a summarizer that fails, is silent or is unknown leaves the work to the ha
   store.close();
 });
 
+const talkLarge = async (agent: Parameters<typeof say>[0], turns: number): Promise<void> => {
+  for (let turn = 0; turn < turns; turn += 1) await say(agent, large(`<m${(mark += 1)}>`));
+};
+/** The marks of the requests for parts of the conversation, not for summaries of them. */
+const askedFor = (from = 0): string[] =>
+  host.model.ours
+    .slice(from)
+    .filter((one) => JSON.stringify(one.messages).includes("word"))
+    .flatMap((one) => marksIn(JSON.stringify(one.messages)));
+
+test("a summarizer that gives up in the middle costs the model no message", async () => {
+  await install({ summaryTokens: 1_500 });
+  const agent = await host.open("s");
+  await talkLarge(agent, 24);
+  failFrom(host, 6);
+  expect(await compact(host, agent)).toContain("Compacted");
+  expect(marksIn(await visible(agent.session)).toSorted()).toEqual(allMarks().toSorted());
+  expect(host.model.harness).toHaveLength(1);
+  // It is not asked for the other parts, each of them twice.
+  expect(host.model.ours.length).toBeLessThan(16);
+  expect(lostIn(host.dir, "s")).toEqual([]);
+
+  host.model.onRequest = undefined;
+  await talkLarge(agent, 8);
+  await compact(host, agent);
+  expect(marksIn(await visible(agent.session)).toSorted()).toEqual(allMarks().toSorted());
+  expect(decisions()).toEqual(["failed", "lossless"]);
+});
+
+test("what is paid for is kept when a compaction fails, or somebody cancels it", async () => {
+  await install({ summaryTokens: 1_500 });
+  const agent = await host.open("s");
+  await talkLarge(agent, 12);
+  const cancel = new AbortController();
+  host.model.onRequest = (options) => {
+    if (options.purpose === "lossless-summary" && host.model.ours.length > 6) cancel.abort();
+  };
+  expect(await compact(host, agent, cancel.signal).catch(String)).toMatch(/cancel|abort/i);
+  await until(() => decisions().length > 0);
+  expect(decisions()).toEqual(["aborted"]);
+  expect(lostIn(host.dir, "s")).toEqual([]);
+  const store = new LcmStore(sidecarOf(host.dir, "s"), { readOnly: true });
+  const kept = store.allSummaries().flatMap((node) => marksIn(node.text));
+  store.close();
+
+  host.model.onRequest = undefined;
+  const before = host.model.ours.length;
+  await agent.whenIdle();
+  expect(await compact(host, agent)).toContain("Compacted");
+  expect(marksIn(await visible(agent.session)).toSorted()).toEqual(allMarks().toSorted());
+  expect(kept.length).toBeGreaterThan(0);
+  expect(askedFor(before).filter((one) => kept.includes(one))).toEqual([]);
+  expect(decisions()).toEqual(["aborted", "lossless"]);
+});
+
+test("summaries that cannot be merged are not handed over in shreds", async () => {
+  await install({ summaryTokens: 400 });
+  const agent = await host.open("s");
+  host.model.padding = "detail ".repeat(200);
+  await talkLarge(agent, 8);
+  // The eight parts work, and merging them does not.
+  failFrom(host, 9);
+  await compact(host, agent);
+  expect(host.model.harness).toHaveLength(1);
+  const seen = await visible(agent.session);
+  expect(seen).not.toContain("lcm:stub");
+  expect(marksIn(seen).toSorted()).toEqual(allMarks().toSorted());
+});
+
+test("a summary a little over the budget is handed over whole", async () => {
+  await install({ summaryTokens: 400 });
+  const agent = await host.open("s");
+  host.model.padding = "detail ".repeat(300);
+  await talk(agent, 6);
+  await compact(host, agent);
+  const seen = await visible(agent.session);
+  expect(decisions()).toEqual(["lossless"]);
+  expect(seen).not.toContain("lcm:stub");
+  // The tests trim the space behind the last one.
+  expect(seen.match(/detail/g)).toHaveLength(300);
+});
+
+test("a tool that is only shortened, as the user wants it, is no reason to give up", async () => {
+  await install({ mechanicalTools: ["look"] });
+  const agent = await host.open("s");
+  await talk(agent, 3);
+  host.model.replies.push({ tool: "look", args: { what: `<m9> ${"word ".repeat(3_000)}` } });
+  await talk(agent, 3);
+  await compact(host, agent);
+  expect(decisions()).toEqual(["lossless"]);
+});
+
+test("a summarizer that was silent for minutes is not waited for again and again", async () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  try {
+    await install();
+    const agent = await host.open("s");
+    host.model.onRequest = (options) => {
+      if (options.purpose !== "lossless-summary") return;
+      vi.setSystemTime(Date.now() + 5 * 60_000);
+      throw new Error("TIMEOUT: stream idle timeout");
+    };
+    await talk(agent, 6);
+    await compact(host, agent);
+    const asked = host.model.ours.length;
+    await talk(agent, 6);
+    await compact(host, agent);
+    expect(host.model.ours).toHaveLength(asked);
+    expect(host.model.harness).toHaveLength(2);
+    expect(decisions()).toEqual(["failed", "resting"]);
+
+    vi.setSystemTime(Date.now() + 61 * 60_000);
+    host.model.onRequest = undefined;
+    await talk(agent, 6);
+    await compact(host, agent);
+    expect(decisions()).toEqual(["failed", "resting", "lossless"]);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 test("too little to be worth it, or more than the budget, is left to the harness", async () => {
   await install({ summarizerTokensPerPass: 2_000 });
   const agent = await host.open("s");
@@ -151,7 +275,7 @@ test("too little to be worth it, or more than the budget, is left to the harness
   expect(host.model.ours).toEqual([]);
 });
 
-test("a cancelled compaction stores nothing and changes nothing", async () => {
+test("a cancelled compaction changes nothing", async () => {
   await install();
   const agent = await host.open("s");
   await talk(agent, 6);
