@@ -93,7 +93,7 @@ async function complete(
       ...(call.sessionId === undefined ? {} : { sessionId: call.sessionId }),
       ...(call.signal === undefined ? {} : { signal: call.signal }),
     });
-    for await (const chunk of stream) {
+    for await (const chunk of untilAborted(stream, call.signal)) {
       if (chunk.type === "text-delta") {
         texts.set(chunk.index, (texts.get(chunk.index) ?? "") + chunk.text);
       } else if (chunk.type === "block-end" && chunk.block.type === "text") {
@@ -122,6 +122,33 @@ async function complete(
     }
     default:
       return failed(`the model ended with ${finish?.kind ?? "nothing"} instead of a summary`);
+  }
+}
+
+/** Ends with the signal, also when the provider does not look at it. Unloading the
+ * plugin and ending the harness wait for this. */
+async function* untilAborted<T>(
+  stream: AsyncIterable<T>,
+  signal: AbortSignal | undefined,
+): AsyncIterable<T> {
+  if (signal === undefined) return yield* stream;
+  signal.throwIfAborted();
+  const chunks = stream[Symbol.asyncIterator]();
+  let stop = (): void => {};
+  const aborted = new Promise<never>((_, reject) => {
+    stop = () => reject(signal.reason as Error);
+    signal.addEventListener("abort", stop, { once: true });
+  });
+  try {
+    for (;;) {
+      const next = await Promise.race([chunks.next(), aborted]);
+      if (next.done === true) return;
+      yield next.value;
+    }
+  } finally {
+    signal.removeEventListener("abort", stop);
+    // Not awaited: a provider that hangs would hang here as well.
+    void Promise.resolve(chunks.return?.()).catch(() => {});
   }
 }
 

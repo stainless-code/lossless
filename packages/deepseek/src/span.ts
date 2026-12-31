@@ -36,10 +36,40 @@ export function checkpointSpan(
     return "not-from-the-start";
   }
 
-  /** For each message of the log, the last event that it stands for. */
+  const { reach, foreign } = readLog(events, isOurs);
+  const end = reach.get(last);
+  if (end === undefined) return "unknown-message";
+  for (const message of asked) {
+    const id = idOf(message);
+    if (id !== undefined && !reach.has(id)) return "unknown-message";
+  }
+  return spanUpTo(events, end, foreign);
+}
+
+/** Everything that a session has said so far, for a look ahead. */
+export function wholeSpan(
+  events: readonly SessionEvent[],
+  isOurs: (summary: string) => boolean,
+): CheckpointSpan {
+  return spanUpTo(events, events.length, readLog(events, isOurs).foreign);
+}
+
+interface ForeignSummary {
+  readonly text: string;
+  /** The last event that it stands for. */
+  readonly end: number;
+}
+
+interface Log {
+  /** For each message, the last event that it stands for. */
+  readonly reach: ReadonlyMap<string, number>;
+  readonly foreign: ForeignSummary | undefined;
+}
+
+function readLog(events: readonly SessionEvent[], isOurs: (summary: string) => boolean): Log {
   const reach = new Map<string, number>();
   const summaries = new Map<number, string>();
-  let foreign: { text: string; end: number } | undefined;
+  let foreign: ForeignSummary | undefined;
   for (const event of events) {
     if (event.type === "compaction/summary") {
       const texts = event.data.summary.map((block) => (block.type === "text" ? block.text : ""));
@@ -60,13 +90,14 @@ export function checkpointSpan(
     reach.set(id, end);
     if (!isOurs(summary)) foreign = { text: summary, end };
   }
+  return { reach, foreign };
+}
 
-  const end = reach.get(last);
-  if (end === undefined) return "unknown-message";
-  for (const message of asked) {
-    const id = idOf(message);
-    if (id !== undefined && !reach.has(id)) return "unknown-message";
-  }
+function spanUpTo(
+  events: readonly SessionEvent[],
+  end: number,
+  foreign: ForeignSummary | undefined,
+): CheckpointSpan {
   const toolNames: ToolNames = new Map();
   const inForeign: IngestibleEntry[] = [];
   const entries: IngestibleEntry[] = [];

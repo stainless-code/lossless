@@ -5,13 +5,15 @@ import z from "@deepseek-ai/schemastery";
 import {
   appendMetricRow,
   DEFAULT_SUMMARY_TOKENS,
+  DEFAULT_SWAP_RATIO,
   SUMMARIZER_CALL_TOKENS,
   SUMMARIZER_PASS_TOKENS,
 } from "lossless-core";
 
-import { type CheckpointOptions, checkpoints } from "./checkpoint.ts";
+import { checkpoints } from "./checkpoint.ts";
 import { defaultSidecarDir, expandPath } from "./default-sidecar-dir.ts";
 import { Mirror } from "./mirror.ts";
+import { type PrepareOptions, Preparer } from "./prepare.ts";
 
 export const name = "deepseek-lossless";
 
@@ -22,6 +24,8 @@ export interface Config {
   sidecarDir?: string;
   /** Tokens that the summaries in one checkpoint may take together. */
   summaryTokens?: number;
+  /** Share of the way to a compaction after which old messages are summarized ahead. */
+  prepareAt?: number;
   /** Models that write the summaries, `provider/model`, the first one that answers.
    * `auto` is the one that the harness would ask. */
   summarizer?: string[];
@@ -44,6 +48,14 @@ export const Config: z<Config> = z.object({
     .min(1)
     .default(DEFAULT_SUMMARY_TOKENS)
     .description("Tokens that the summaries in one checkpoint may take together."),
+  prepareAt: z
+    .number()
+    .min(0)
+    .max(1)
+    .default(DEFAULT_SWAP_RATIO)
+    .description(
+      "How full a conversation has to be, as a share of the way to a compaction, before old messages are summarized ahead. At 1 nothing is summarized ahead.",
+    ),
   summarizer: z
     .array(z.string())
     .default(["auto"])
@@ -68,10 +80,11 @@ export const Config: z<Config> = z.object({
     .description("Tools whose calls and results are shortened instead of summarized."),
 });
 
-function optionsOf(config: Config): CheckpointOptions {
+function optionsOf(config: Config): PrepareOptions {
   const { summarizer, summarizerTokensPerCall, summarizerTokensPerPass, mechanicalTools } = config;
   return {
     summaryTokens: config.summaryTokens ?? DEFAULT_SUMMARY_TOKENS,
+    prepareAt: config.prepareAt ?? DEFAULT_SWAP_RATIO,
     ...(summarizer === undefined ? {} : { summarizer }),
     ...(summarizerTokensPerCall === undefined ? {} : { summarizerTokensPerCall }),
     ...(summarizerTokensPerPass === undefined ? {} : { summarizerTokensPerPass }),
@@ -99,28 +112,47 @@ export function apply(ctx: Context, config: Config): void {
     },
     warn,
   });
-  ctx.effect(() => () => mirror.close(), "deepseek-lossless.mirror");
+  const shared = {
+    ctx,
+    mirror,
+    options: optionsOf(config),
+    warn,
+    record: (row: Record<string, unknown>) => appendMetricRow(dir, row),
+  };
+  const preparer = new Preparer(shared);
+  ctx.effect(
+    () => async () => {
+      await preparer.stop();
+      await mirror.close();
+    },
+    "deepseek-lossless.stores",
+  );
   ctx.on("session/created", (session) => mirror.read(session), { global: true });
-  ctx.on("session/event", (session) => mirror.read(session), { global: true });
-  ctx.on("session/disposed", (session) => void mirror.release(session), { global: true });
   ctx.on(
-    "workspace/session-deleted",
-    async ({ sessionIds }) => {
-      for (const id of sessionIds) await mirror.forget(id);
+    "session/event",
+    (session, event) => {
+      mirror.read(session);
+      preparer.look(session, event);
     },
     { global: true },
   );
   ctx.on(
-    "llm/stream",
-    checkpoints({
-      ctx,
-      mirror,
-      options: optionsOf(config),
-      warn,
-      record: (row) => appendMetricRow(dir, row),
-    }),
+    "session/disposed",
+    // What is being summarized is paid for, and helps when the session is opened again.
+    (session) => void preparer.settled(session.id).then(() => mirror.release(session)),
     { global: true },
   );
+  ctx.on(
+    "workspace/session-deleted",
+    async ({ sessionIds }) => {
+      for (const id of sessionIds) {
+        await preparer.stop(id);
+        await mirror.forget(id);
+      }
+    },
+    { global: true },
+  );
+  ctx.on("llm/stream", checkpoints(shared), { global: true });
   // Mounted while the harness runs: the sessions that are open already.
   for (const session of ctx.sessions.list()) mirror.read(session);
 }

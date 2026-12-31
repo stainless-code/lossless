@@ -6,27 +6,32 @@
  * Whatever goes wrong here, the harness summarizes by itself as if the plugin were not
  * there. */
 
-import { createHash } from "node:crypto";
-
 import type { Context } from "@deepseek-ai/cordis";
 // Types only: they name the purpose of the harness's own request for a summary.
 import type {} from "@deepseek-ai/dsh-compaction-basic";
 import type { GenerateOptions, RequestMessage, StreamChunk } from "@deepseek-ai/dsh-llm";
 import type { Session } from "@deepseek-ai/dsh-session";
 import {
-  type AlignedEntry,
   errorText,
   estimateTokens,
   type LcmStore,
-  makeRedactConfigAdapter,
+  otherPassEnded,
   renderableFrontier,
   renderSummaries,
   runPass,
   type SummarizerOptions,
-  SUMMARIZER_PASS_TOKENS,
-  type SummaryNode,
 } from "lossless-core";
 
+import {
+  inputOfPass,
+  isOurs,
+  markAsOurs,
+  missing,
+  nodesOver,
+  redact,
+  tokensOf,
+  toTell,
+} from "./coverage.ts";
 import type { Mirror } from "./mirror.ts";
 import { modelHost } from "./model-host.ts";
 import { checkpointSpan } from "./span.ts";
@@ -43,11 +48,6 @@ export interface CheckpointDeps {
   readonly warn: (text: string) => void;
   readonly record: (row: Record<string, unknown>) => void;
 }
-
-/** Part of the budget of a pass that its input may take. The answers need the rest. */
-const INPUT_SHARE = 0.7;
-
-const redact = makeRedactConfigAdapter({});
 
 type Next = () => AsyncIterable<StreamChunk>;
 
@@ -124,23 +124,20 @@ async function writeFrom(
   );
   if (typeof span === "string") return { reason: span };
 
-  // The own summaries are better than one that somebody else wrote over the same
-  // messages. Without them that one stays, instead of being paid for a second time.
-  const { foreign } = span;
-  const all = foreign === undefined ? span.entries : [...foreign.entries, ...span.entries];
-  const isHeld = foreign !== undefined && missing(store, all, nodesOver(store, all)).length === 0;
-  const entries = foreign === undefined || isHeld ? all : span.entries;
-  const before = foreign === undefined || isHeld ? "" : redact(foreign.text);
+  // One that prepares ahead may be writing just what is missing.
+  await otherPassEnded(store, options.signal);
+  if (store.isClosed) throw new StoreClosed();
+  const { entries, before } = toTell(store, span);
   if (entries.length === 0) return { reason: "nothing-new" };
 
   const absent = missing(store, entries, nodesOver(store, entries));
   if (absent.length > 0) {
-    const { summaryTokens, summarizerTokensPerPass = SUMMARIZER_PASS_TOKENS } = deps.options;
+    const { summaryTokens } = deps.options;
     const size = tokensOf(entries);
     // One call of the harness costs less than several over so little.
     if (size < 2 * summaryTokens) return { reason: "small" };
     // Beyond its budget a pass cuts instead of summarizing. The harness can do better.
-    if (tokensOf(absent) > INPUT_SHARE * summarizerTokensPerPass) return { reason: "too-much" };
+    if (tokensOf(absent) > inputOfPass(deps.options)) return { reason: "too-much" };
     const { provider, model, reasoningEffort, sessionId, signal } = options;
     const route = {
       provider,
@@ -177,7 +174,7 @@ async function writeFrom(
   const text = [before, renderSummaries(applied)].filter((part) => part !== "").join("\n\n");
   // The harness refuses a checkpoint that saves nothing.
   if (estimateTokens(text) >= tokensIn(options.messages) / 2) return { reason: "not-smaller" };
-  store.setNote(noteOf(text), "1");
+  markAsOurs(store, text);
   return {
     text,
     messages: entries.length,
@@ -186,48 +183,12 @@ async function writeFrom(
   };
 }
 
-/** The summaries that tell of these messages, also those that reach beyond them. */
-function nodesOver(store: LcmStore, entries: readonly AlignedEntry[]): SummaryNode[] {
-  const [first, last] = [entries[0], entries.at(-1)];
-  if (first === undefined || last === undefined) return [];
-  return store.frontierAcross(first.entryId, last.entryId);
-}
-
-/** The messages that none of these summaries holds. The harness drops all of them, so a
- * single one is a hole in the memory. */
-function missing(
-  store: LcmStore,
-  entries: readonly AlignedEntry[],
-  nodes: readonly SummaryNode[],
-): AlignedEntry[] {
-  const held = store.holders(nodes);
-  const rows = store.rowsOf(entries.map((entry) => entry.entryId));
-  return entries.filter((entry) => {
-    const row = rows.get(entry.entryId);
-    return row === undefined || !held.has(row);
-  });
-}
-
-function tokensOf(entries: readonly AlignedEntry[]): number {
-  return entries.reduce((sum, entry) => sum + estimateTokens(entry.text), 0);
-}
-
 /** What the messages of a request take, without the prompt and the question at its end. */
 function tokensIn(messages: readonly RequestMessage[]): number {
   return messages
     .slice(0, -1)
     .filter((message) => message.role !== "system")
     .reduce((sum, message) => sum + estimateTokens(JSON.stringify(message.content)), 0);
-}
-
-/** Every text that was handed out is noted, so that its checkpoint is known again. The
- * text alone does not tell: a model can copy the marks of a summary into its own. */
-function isOurs(store: LcmStore, summary: string): boolean {
-  return store.note(noteOf(summary)) !== undefined;
-}
-
-function noteOf(summary: string): string {
-  return `checkpoint:${createHash("sha256").update(summary).digest("hex")}`;
 }
 
 function aborted(): StreamChunk {
