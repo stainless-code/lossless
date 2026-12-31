@@ -11,6 +11,8 @@ export const SCRATCH_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
  * its first answer, so the store of an open session can be there before it. */
 export const RECENT_USE_MS = 24 * 60 * 60 * 1000;
 
+export const USED_RECENTLY = "used in the last 24 hours";
+
 export interface DbFootprint {
   path: string;
   name: string;
@@ -139,7 +141,7 @@ export function sessionFate(session: SessionFileRecord, age: number): StoreFate 
       why: `${folder} is not known to be the folder it was: a disk may be missing, or the system does not say when a folder was made`,
     };
   }
-  if (age < RECENT_USE_MS) return { kind: "kept", why: "used in the last 24 hours" };
+  if (age < RECENT_USE_MS) return { kind: "kept", why: USED_RECENTLY };
   return {
     kind: "removable",
     reason: "session-gone",
