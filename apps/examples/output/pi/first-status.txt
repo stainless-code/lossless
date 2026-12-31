@@ -1,5 +1,5 @@
 // #region code
-LCM: 6 messages, 0 summaries, 212 KB
+LCM: 6 messages, 0 summaries, 220 KB
 projection: none
 context: 15% of 128.0k
 thresholds: swap 70% / recut 85%

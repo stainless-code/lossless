@@ -27,7 +27,7 @@ In Pi, the settings are in `~/.pi/agent/lcm.json`. You can also change them with
 
 <View title="OpenCode">
 
-In OpenCode, the settings are options of the plugin, in `opencode.json`.
+In OpenCode, the settings are options of the plugin. Each example here and on the next pages goes into the `opencode.json` that you have: give its entry for the plugin these `options`, and leave the rest of the file as it is.
 
 </View>
 
@@ -118,7 +118,7 @@ One number, and the old part is replaced when a request gets that long:
 {
   "zones": {
     "anthropic/claude-opus-5-6": { "smartZone": 200000 },
-    "openai/gpt-5-mini": { "swapAtRatio": 0.6 }
+    "openai/gpt-5.4-mini": { "swapAtRatio": 0.6 }
   }
 }
 ```
@@ -139,7 +139,7 @@ One number, and the old part is replaced when a request gets that long:
       "options": {
         "zones": {
           "anthropic/claude-opus-5-6": { "smartZone": 200000 },
-          "openai/gpt-5-mini": { "swapAtRatio": 0.6 }
+          "openai/gpt-5.4-mini": { "swapAtRatio": 0.6 }
         }
       }
     }

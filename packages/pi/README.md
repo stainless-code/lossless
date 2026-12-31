@@ -37,20 +37,20 @@ It works in sessions that you already have, too. Open an old one, and Lossless r
 Write something to your agent and wait for the answer. A line above your input now counts along: `lcm: 6 msgs · 0 summaries · 188 KB`. For more, type `/lcm status`:
 
 ```txt
-LCM: 6 messages, 0 summaries, 212 KB
+LCM: 6 messages, 0 summaries, 220 KB
 projection: none
 context: 15% of 128.0k
 thresholds: swap 70% / recut 85%
 window: 128.0k (Pi's belief, uncorrected)
 ```
 
-| Line               | What it says                                                                                                 |
-| ------------------ | ------------------------------------------------------------------------------------------------------------ |
-| `LCM`              | How much is kept so far. Before the first answer, it says that there is no store yet.                        |
-| `projection: none` | Nothing has been replaced. That is right until the context is 70% full.                                      |
-| `context`          | How full the context of your model is.                                                                       |
-| `thresholds`       | At 70%, the old part is replaced. At 85%, it is cut again, further on.                                       |
-| `window`           | The size of the context, as Pi knows it. When a provider names a smaller one, it stands here, and it counts. |
+| Line               | What it says                                                                                                                                                                    |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `LCM`              | How much is kept so far. Before the first answer, it says that there is no store yet.                                                                                           |
+| `projection: none` | Nothing has been replaced. That is right until the context is 70% full.                                                                                                         |
+| `context`          | How full the context of your model is.                                                                                                                                          |
+| `thresholds`       | At 70%, the old part is replaced. At 85%, it is cut again, further on.                                                                                                          |
+| `window`           | The size of the context, as Pi knows it. `Pi's belief, uncorrected` means that no provider has named another one. When one names a smaller size, it stands here, and it counts. |
 
 LCM is the short form of lossless context management. You meet it in the names of commands and tools.
 
@@ -119,10 +119,10 @@ It rounds now.
 
 The first lines tell the model that it can look things up. Each summary has a number, and the first and the last message that it stands for. `depth 1` means that it was made of smaller summaries.
 
-The conversation on your screen stays whole, and your session file isn't changed. `/lcm status` shows that it happened:
+The conversation on your screen stays as it is, and this changes nothing in Pi's session file. `/lcm status` shows that it happened:
 
 ```txt
-LCM: 40 messages, 19 summaries, 616 KB
+LCM: 40 messages, 19 summaries, 624 KB
 projection: pinned at cut 24 (applied at 79%)
 context: 28% of 128.0k
 thresholds: swap 70% / recut 85%
@@ -133,7 +133,7 @@ window: 128.0k (Pi's belief, uncorrected)
 
 ### And Pi's own compaction?
 
-It still works, with `/compact` and by itself when the context is nearly full. Pi then takes the summaries of Lossless instead of writing its own. If Lossless has none and can't write any, Pi does it the way it always did.
+It still works, with `/compact` and by itself when the context is nearly full. Pi then takes the summaries of Lossless instead of writing its own, and writes them into its session file. If Lossless has none and can't write any, Pi writes its own.
 
 <!-- end -->
 
@@ -155,7 +155,7 @@ It still works, with `/compact` and by itself when the context is nearly full. P
 pi remove npm:pi-lossless
 ```
 
-Your sessions stay as they are, and Pi writes its own summaries again. The files of Lossless stay, too, in case you come back. To remove them, delete the folder `~/.pi/agent/lcm`.
+Pi writes its own summaries again. If it has compacted a session with the ones of Lossless, those stay in that session. The files of Lossless stay, too, in case you come back. To remove them, delete the folder `~/.pi/agent/lcm`.
 
 <!-- end -->
 

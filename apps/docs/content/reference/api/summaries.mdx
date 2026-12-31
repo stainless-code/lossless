@@ -17,14 +17,17 @@ export declare function classifyFailure(text: string | undefined): SummarizerFai
 
 ### condensationGroup
 
-The next group to condense: the oldest run of adjacent same-depth nodes, at
-the shallowest depth with a run of two or more, capped at MAX_DAG_FANOUT.
-Shallowest first keeps the tree balanced and the depth cap unreachable, since
-a parent mixing depths grows the frontier instead of shrinking it.
+The next group to condense: the oldest one in the shallowest run of two or
+more, capped at MAX_DAG_FANOUT. Shallowest first keeps the tree balanced and
+the depth cap unreachable, since a parent mixing depths grows the frontier
+instead of shrinking it.
 
 ```ts
 export declare function condensationGroup(frontier: readonly SummaryNode[], opts?: {
   maxDepth?: number;
+  places?: Places;
+  /** False for a group whose parent the store would refuse. */
+  isFree?: (group: readonly SummaryNode[]) => boolean;
 }): SummaryNode[] | undefined;
 ```
 
@@ -75,10 +78,29 @@ export declare function isMechanicalToolMessage(message: {
 }, tools: readonly string[]): boolean;
 ```
 
+### leftOutNote
+
+The end of a sentence about a repair, for the summaries it did not count.
+
+```ts
+export declare function leftOutNote({ leftOut }: HealCounts): string;
+```
+
 ### makeLlm
 
 ```ts
 export declare function makeLlm<Model>(host: ModelHost<Model>, config: SummarizerConfig, opts: MakeLlmOptions): LlmComplete | null;
+```
+
+### mechanicalMessageIds
+
+A direct tool-name hit, or an unnamed toolResult right after a listed row,
+which is how Pi stores a result whose own text names no tool. A result that
+names another tool closes the scope, the same rule toolScopeMessageIds uses,
+so only a result with no tool of its own follows the listed row.
+
+```ts
+export declare function mechanicalMessageIds(messages: readonly StoredMessage[], tools: readonly string[], payloadByEntry?: ReadonlyMap<string, string | undefined>): Set<number>;
 ```
 
 ### mechanicalToolNameOf
@@ -556,6 +578,8 @@ export interface HealCounts {
   skipped: number;
   changed: number;
   notAttempted: number;
+  /** Short on purpose under `mechanicalTools`, so no candidates. */
+  leftOut: number;
 }
 ```
 
@@ -584,6 +608,9 @@ export interface HealInput {
   maxCalls?: number;
   /** Estimated tokens this run may spend. The provider's own budget still runs. */
   maxTokens?: number;
+  /** Tools whose output is cut by a rule on purpose. It never goes to the model,
+   * and a summary that is short only for that reason is left as it is. */
+  mechanicalTools?: readonly string[];
   /** Report the plan and make no model call. */
   dryRun?: boolean;
   /** Masks text on its way to the model and into the replacement node. */
@@ -678,6 +705,9 @@ export interface MakeLlmOptions {
   span: SummarizedSpan;
   /** Where every row this completer writes goes. Defaults to the metrics log. */
   sink?: MetricsSink;
+  /** Masks what is sent to the model. Every summarizer call leaves through this
+   * completer, so a caller that names nothing still sends no key. */
+  redact?: (text: string) => string;
 }
 ```
 
@@ -697,6 +727,8 @@ export type ModelAnswer = {
   outcome: "failed";
   reason: string;
   capped: boolean;
+  /** The host waited for the model until its own limit and gave up. */
+  unanswered?: boolean;
   stop: string;
   usage: Usage | undefined;
 };

@@ -13,7 +13,7 @@ export const FAQS: readonly Faq[] = [
   {
     question: "Why has nothing been replaced yet?",
     answer:
-      "The context isn’t full enough. Up to 70% of it, Lossless only writes along, and `/lcm status` says `projection: none`. It says so for one more request after that, because the summaries have to be written first. If you want it earlier, [move the line](/settings/when-to-replace).",
+      "The context isn’t full enough. Up to 70% of it, Lossless replaces nothing, and `/lcm status` in Pi says `projection: none`. It says so for one more request after that, because the summaries have to be written first. If you want it earlier, [move the line](/settings/when-to-replace).",
   },
   {
     question: "What does “no store for this session yet” mean?",
@@ -60,6 +60,12 @@ export const FAQS: readonly Faq[] = [
       "OpenCode gives a plugin no way to show you a text. So the answer goes to the model as a message, and the model repeats it. That costs one request for each command.",
   },
   {
+    question: "Why does OpenCode stand still for minutes?",
+    about: "OpenCode",
+    answer:
+      "Perhaps the model that writes the summaries doesn’t answer. OpenCode waits 5 minutes for it, with some models longer, and Lossless asks it once more. `/lossless-report` then has a line `no answer`. Name [another model](/settings/summary-model#name-a-small-one), or [make the wait shorter](/settings/summary-model#when-it-never-answers-in-opencode).",
+  },
+  {
     question: "Does it work in the first version of OpenCode?",
     notInSkills: true,
     about: "OpenCode",
@@ -69,7 +75,7 @@ export const FAQS: readonly Faq[] = [
   {
     question: "Does Lossless change my session?",
     answer:
-      "No. It keeps its own copy in a file of its own. Pi’s session file and OpenCode’s data stay as they are. Take Lossless out again, and your agent goes on as if it had never been there.",
+      "Not by itself. It keeps a copy in a file of its own. But when your agent compacts, by itself or because you say so, it takes the summaries of Lossless and writes them into its session, as it does with its own. Those stay there, also when you take Lossless out.",
   },
   {
     question: "Does anything leave my computer?",
@@ -79,7 +85,7 @@ export const FAQS: readonly Faq[] = [
   {
     question: "Can I delete the files of Lossless?",
     answer:
-      "In Pi, yes: it reads the session again when you open it, and only the summaries have to be written anew. In OpenCode, no: there, these files are the only place that Lossless can read from. What came before OpenCode’s last compaction when you installed Lossless isn’t in them either way.",
+      "In Pi, yes, except for what you brought in with `/lcm import`. Lossless reads the session again when you open it, and only the summaries have to be written anew. In OpenCode, no: there, these files are the only place that Lossless can read from. What came before OpenCode’s last compaction when you installed Lossless isn’t in them either way.",
   },
   {
     question: "What does `aged-unstored` in `metrics.jsonl` mean?",

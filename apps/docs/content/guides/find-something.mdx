@@ -13,7 +13,7 @@ related:
   - /reference/tools
 ---
 
-Nothing is lost. The model just doesn't have it in front of it. Tell it to look:
+The words are still in a file on your computer. The model just doesn't have them in front of it. Tell it to look:
 
 ```text
 Look it up in our session: which port did we give staging, and why?
@@ -69,7 +69,10 @@ refund*
 | `staging port` | Messages with both words, in any order |
 | `"old shop"` | These words next to each other |
 | `staging OR refund` | Messages with one of them, or both |
-| `refund*` | Everything that begins like this, such as "refunds" |
+| `refund*` | What begins like this, such as "refunds" |
+| `Guard` | The word, and then also longer ones that have it inside, such as `tokenRefreshGuard` |
+
+The best match comes first. This works in Chinese, Japanese, Korean and Thai, too, where words have no spaces between them.
 
 You don't have to search yourself. It helps to know this when you see your agent search for a whole sentence and find nothing.
 
@@ -89,7 +92,7 @@ This costs a few requests to your model. The pages it reads don't fill your cont
 
 <View title="Pi">
 
-When you go back in Pi and continue from an earlier message, what came after it is kept. A search leaves it out, and says so when there is something. Ask your agent to search again "with `include_removed`".
+When you go back in Pi and continue from an earlier message, what came after it is kept. Searches and summaries leave it out, and a search says so when there is something. Ask your agent to search again "with `include_removed`".
 
 Pi can also search by a pattern, for signs that aren't words, such as `->` or `foo.bar(`: "Use `lcm_grep` with the pattern `foo\.bar\(`."
 
@@ -97,7 +100,11 @@ Pi can also search by a pattern, for signs that aren't words, such as `->` or `f
 
 <View title="OpenCode">
 
-When you undo messages in OpenCode, Lossless doesn't notice. They stay in its file, and a search still finds them. So if your agent comes back with a plan that you gave up, say that it doesn't count.
+When you undo messages in OpenCode and go on, they are kept, and a search leaves them out. Summaries leave them out, too. Ask your agent to search again "with `include_removed`".
+
+Messages that you took back before version 0.1.6 have no mark. A search still finds them, so if your agent comes back with a plan that you gave up, say that it doesn't count.
+
+The mark is set when you go on. So if you undo something and start OpenCode again, write a message before you use `/compact`. Otherwise it stays without a mark.
 
 </View>
 

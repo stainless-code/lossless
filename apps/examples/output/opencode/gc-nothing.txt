@@ -1,3 +1,3 @@
 // #region code
-LCM gc: nothing eligible. 0 other sidecar(s), none older than 30 day(s).
+LCM gc: nothing eligible. 0 other sidecar(s), none older than 30 day(s) whose session is gone.
 // #endregion

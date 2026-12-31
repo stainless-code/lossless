@@ -329,6 +329,8 @@ export interface AlignedEntry {
   fileHint?: {
     path: string;
   };
+  /** When the message was written, in ms. */
+  timestamp?: number;
 }
 ```
 
@@ -413,6 +415,10 @@ export interface ContextPolicyDeps {
   cutIndexFor: (msgs: readonly AssemblyMsg[], keepRecentTokens: number) => number | null;
   cutMayReplace: (previous: CommitState | null, newCutCount: number) => boolean;
   frontier: (firstEntryId: string, lastEntryId: string) => SummaryNode[];
+  /** For each stored row that these summaries hold, the place of the first one that
+   * does. A span is not enough: a summary can lie around a message it does not
+   * hold, and that message must not be replaced by it. */
+  holders: (nodes: readonly SummaryNode[]) => ReadonlyMap<number, number>;
   /** Where the store holds each entry, without the ones it does not hold. Pi's
    * context array is not branch order (it hoists the newest compaction entry to
    * the front), so what a summary's span covers is decided by these rows. */

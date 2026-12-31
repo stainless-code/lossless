@@ -2,7 +2,7 @@
 title: All limits
 description: Every number that ends a search, a read or a pass, what happens when it is reached, and whether you can change it.
 search:
-  keywords: ["limit", "maximum", "timeout", "budget", "cap", "100,000 characters", "max tokens", "20 sessions", "numbers"]
+  keywords: ["limit", "maximum", "timeout", "budget", "cap", "100,000 characters", "max tokens", "number of sessions", "numbers"]
 related:
   - /reference/pi-settings
   - /reference/opencode-settings
@@ -10,7 +10,7 @@ related:
   - /concepts/what-is-kept
 ---
 
-When one of these is reached, the answer says so. A part never looks like the whole.
+When one of these ends a search or a read, the answer says how far it came.
 
 ## Searching and reading
 
@@ -18,10 +18,12 @@ When one of these is reached, the answer says so. A part never looks like the wh
 | --- | --- | --- |
 | Matches on one page | 20, up to 50 with `limit` | The next page with `offset`, in Pi |
 | Characters of a match that are shown | 400 | The rest can be read by its number |
-| Characters of a message that words are searched in | 100,000 | The rest is kept, but not found by words |
+| Characters of a message in the index of words | 100,000 | After that, the text itself is read |
+| Time for reading the text itself | 1 second | It says that older messages can hold more, and how to go on |
 | Characters of a message that a `pattern` is searched in | 200,000 | It says that the message was longer |
 | Matches of a `pattern` in one message | 100 | It goes on with the next message |
-| Time for a `pattern` | 1 second | It says where to go on. A slow pattern can take longer |
+| Characters of one answer | About 30,000 | It says how to go on |
+| Time for a `pattern` | 1 second | It stops, also in the middle of a message, and says where to go on |
 | Characters read at once | 20,000 | The answer says from where to go on |
 | Tokens that the second reader may read | 10,000, from 500 to 40,000 with `max_tokens` | It answers with what it has |
 | Requests of the second reader in Pi | 6 | It answers with what it has |
@@ -31,10 +33,10 @@ When one of these is reached, the answer says so. A part never looks like the wh
 
 | What | Limit | Then |
 | --- | --- | --- |
-| Sessions in one search | The 20 newest | Older ones aren't looked at. The answer says how many were |
-| Matches | 40 | It stops |
-| Time | 1.5 seconds | It stops |
-| Session files that Pi looks through for that | 200 | With more, the newest can be missing |
+| Sessions in one search | The 300 newest | It says how many older ones there are |
+| Sessions whose text is read, too | The 20 newest | It goes on only if nothing was found, or in a language such as Chinese or Japanese |
+| Matches | 40 | It stops, and says how many sessions are left |
+| Time | 1.5 seconds | It stops, and says how many sessions are left |
 
 ## Writing summaries
 
@@ -50,6 +52,9 @@ When one of these is reached, the answer says so. A part never looks like the wh
 | Tokens for one pass | 250,000 | `summarizerTokensPerPass` |
 | Failures in a row until a pass asks no model any more | 3 | |
 | Length of a text that was cut by a rule | 512 tokens | |
+| Wait in OpenCode until an answer begins | 5 minutes, or 10 with Gemini and DeepSeek | `headerTimeout`, [of the provider](/settings/summary-model#when-it-never-answers-in-opencode) |
+| Wait in OpenCode when an answer stops in the middle | 15 minutes | `chunkTimeout`, of the provider |
+| Wait in OpenCode for another pass that writes nothing | 30 seconds | |
 
 A request that would be too large isn't sent. When a limit for tokens is reached, the rest of the pass is cut by a rule.
 
@@ -83,5 +88,6 @@ A request that would be too large isn't sent. When a limit for tokens is reached
 | Older parts of the log that are kept | 12 in Pi, 3 in OpenCode |
 | Age for a clean-up in OpenCode | 30 days, `--older-than` |
 | Time without use before a clean-up in OpenCode takes a session | 60 minutes |
+| Time that a clean-up waits for an answer of OpenCode | 5 seconds |
 | Age for a clean-up of sessions without a file in Pi | 30 days |
 | Time without use before a clean-up in Pi takes a session | 24 hours |

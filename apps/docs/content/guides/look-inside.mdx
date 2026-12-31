@@ -13,11 +13,11 @@ related:
   - /start/cost
 ---
 
-Lossless works in the background, and you don't have to look. If you want to, four commands show you everything: how full the context is, what the model gets, what it cost, and whether something is wrong.
+Lossless works in the background, and you don't have to look. If you want to, four commands show you: how full the context is, what the model gets, what it cost, and whether something is wrong.
 
 They only read. No summary is written or changed by them.
 
-The outputs on this page come from one session, played in both programs: somebody moves the checkout of a tea shop to another payment service. A stand-in on the same computer took the place of a paid model. Where you see `…`, lines are left out that you don't need.
+The outputs on this page come from one session, played in both programs: somebody moves the checkout of a tea shop to another payment service. A stand-in on the same computer took the place of a paid model. Where you see `…`, lines are left out that you don't need. Where an output begins a path with `~/`, the program prints the whole path.
 
 <Frameworks />
 
@@ -29,7 +29,7 @@ In Pi with `pi-lossless` 0.1.13, they are parts of one command, `/lcm`. The answ
 
 <View title="OpenCode">
 
-In OpenCode v2 with `opencode-lossless` 0.1.5, their names start with `/lossless-`. OpenCode gives a plugin no way to show you a text, so the answer goes to the model as a message. **Each command costs a request.**
+In OpenCode v2 with `opencode-lossless` 0.1.10, their names start with `/lossless-`. OpenCode gives a plugin no way to show you a text, so the answer goes to the model as a message. **Each command costs a request.**
 
 </View>
 
@@ -42,7 +42,7 @@ Type `/lcm status`:
 {/* example: output/pi/status.txt */}
 
 ```txt
-LCM: 40 messages, 19 summaries, 616 KB
+LCM: 40 messages, 19 summaries, 624 KB
 projection: pinned at cut 24 (applied at 79%)
 context: 28% of 128.0k
 thresholds: swap 70% / recut 85%
@@ -51,11 +51,11 @@ window: 128.0k (Pi's belief, uncorrected)
 
 {/* end */}
 
-- **`LCM`**: 40 messages are kept, and 19 summaries have been written for them, in a file of 616 KB.
+- **`LCM`**: 40 messages are kept, and 19 summaries have been written for them, in a file of 624 KB.
 - **`projection`**: the first 24 messages are replaced. That happened when the context was 79% full. While it says `none`, nothing has been replaced yet.
 - **`context`**: it is 28% full now.
 - **`thresholds`**: the old part is replaced at 70%, and cut again at 85%. `(clamped)` behind it means that your numbers didn't fit the context, so Lossless moved them.
-- **`window`**: how much fits into the context.
+- **`window`**: how much fits into the context. `Pi's belief, uncorrected` means that no provider has named another size. When one names a smaller size, that one counts.
 
 </View>
 
@@ -88,7 +88,7 @@ Type `/lcm dump`:
 
 ```txt
 LCM sidecar dump: 327fbcafc916e187.db
-store: 327fbcafc916e187.db, generation 2, 40 messages, 19 summaries, 616 KB
+store: 327fbcafc916e187.db, generation 2, 40 messages, 19 summaries, 624 KB
 history:
 3 top-level summaries cover messages cd3d4eb4 .. cb4aec88:
 #17 leaf depth 0, 4 tokens, source 10, 3310c60f .. 3310c60f
@@ -117,7 +117,7 @@ Type `/lossless-dump`:
 
 ```txt
 LCM sidecar dump: ses_teashop
-store: ses_teashop.sqlite, generation 2, 32 messages, 12 summaries, 760 KB
+store: ses_teashop.sqlite, generation 2, 32 messages, 12 summaries, 768 KB
 history:
 4 top-level summaries cover messages ses_teashop:prompt:msg_cd3d4eb485fd .. ses_teashop:text:msg_cb4aec889ac8:0:
 #11 leaf depth 0, 11 tokens, source 38, ses_teashop:compaction:327fbcafc916 .. ses_teashop:text:msg_3310c60fd7f1:0
@@ -169,7 +169,7 @@ Here are the numbers of one session. What they mean for your bill is on the page
 
 <View title="Pi">
 
-Type `/lcm report`. The answer is long, and these are the lines to look for:
+Type `/lcm report`. With `--all` behind it, it counts every session in the log and not only this one. The answer is long, and these are the lines to look for:
 
 {/* example: output/pi/report.txt */}
 
@@ -214,9 +214,10 @@ last decision: reapply at 0.488 occupancy (62483 tokens)
 {/* end */}
 
 - **`projections`**: what happened before each request. `quiet` left it alone, `swap` replaced the old part, `reapply` used the same summaries again, and `kick` started to write new ones.
-- **`checkpoints`**: how often OpenCode made room by itself and took the summaries of Lossless for it.
+- **`checkpoints`**: how often OpenCode asked Lossless for the text of its own compaction. It can do that long before the context is full.
 - **`summary nodes`**: 12 summaries were written. `level-3 fallback` counts those that were cut by a rule, because the model failed.
 - **`recall`**: how often the agent looked something up, and whether it found something.
+- **`no answer`**: isn't in this one. It appears when OpenCode has waited in vain for the model that writes the summaries, and [you can make that shorter](/settings/summary-model#when-it-never-answers-in-opencode).
 - **`last decision`**: how full the context was at the last request, here 48.8%.
 
 </View>
@@ -232,7 +233,7 @@ Type `/lcm doctor`:
 ```txt
 LCM doctor: ~/.pi/agent/lcm/327fbcafc916e187.db
 …
-integrity: 11 checks, 1 finding(s)
+integrity: 10 checks, 1 finding(s)
   coverage (info): 16 x 16 of 40 message(s) have no leaf yet
 …
 summarizer: stand-in/model · config: auto
@@ -254,7 +255,7 @@ Type `/lossless-diagnose`. The checks are at the top:
 
 ```txt
 …
-  integrity: 11 checks, 1 finding(s)
+  integrity: 10 checks, 1 finding(s)
     coverage (info): 23 x 23 of 36 message(s) have no leaf yet
 …
   summarizer: auto

@@ -20,7 +20,6 @@ const llm = makeLlm(
 await runCompaction(store.forRun(token), { span: messages }, llm);
 store.commitRun(token);
 
-// #region code
 const call = (
   name: string,
   session: string,
@@ -44,5 +43,4 @@ call("lcm_grep", "tuesday", {
   query: "staging port",
   scope: "sessions",
 });
-// #endregion
 sessions.close();

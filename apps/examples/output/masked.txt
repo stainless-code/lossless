@@ -1,17 +1,23 @@
 // #region code
 masked      OpenAI, Anthropic, OpenRouter
 masked      GitHub
-not masked  GitLab
+masked      GitLab
 masked      AWS access key
 masked      Slack
 masked      Google
-not masked  Stripe
+masked      Stripe
 masked      npm
 masked      Bearer token
-not masked  Basic login
+masked      Basic login
 masked      JSON web token
-not masked  Password in an address
+masked      Password in an address
 masked      Variable in an .env file
+not masked  Variable with fewer than 8 characters
+not masked  Variable with spaces in quotes
+not masked  Variable with a dot near its beginning
+not masked  Variable with another name
+masked      YAML with a digit
+not masked  YAML without a digit
 not masked  Password in a sentence
 not masked  Password in a setting, without a digit
 not masked  Card number

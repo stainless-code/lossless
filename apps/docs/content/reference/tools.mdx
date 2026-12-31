@@ -37,20 +37,24 @@ In front stands the number of the message, then who wrote it, and then the summa
 
 | Parameter | What it does | Pi | OpenCode |
 | --- | --- | --- | --- |
-| `query` | Words. All of them have to be in the message. Also `"a phrase"`, `OR`, and `begin*` | Yes | Yes |
-| `scope` | `session` is this one, and what you get without it. `sessions` and `all_sessions` are [earlier ones](/guides/earlier-sessions) | Yes | Yes |
+| `query` | Words, or parts of them. All of them have to be in the message. Also `"a phrase"`, `OR`, and `begin*`. With `NOT`, `NEAR` and brackets, it finds only whole words | Yes | Yes |
+| `scope` | `session` is this one, and what you get without it. `sessions` are the [earlier ones](/guides/earlier-sessions) of this project, and `all_sessions` those of all projects | Yes | Yes |
 | `role` | Only messages from `user`, `assistant`, `toolResult` or `custom` | Yes | Yes |
 | `tool_name` | Only what this tool gave back | Yes | Yes |
 | `date_start`, `date_end` | Only messages from this time, as a number in milliseconds | Yes | Yes |
 | `limit` | How many at once. 20 if it isn't given | Yes, up to 50 | Yes |
 | `offset` | Leaves out so many, for the next page | Yes | |
 | `summary_id` | Only messages that this summary covers | Yes | |
-| `include_removed` | Also messages of a branch that you left | Yes | |
-| `pattern` | A regular expression instead of `query`, for signs that aren't words | Yes | |
+| `include_removed` | Also messages that you went back from, or took back | Yes | Yes |
+| `pattern` | A regular expression instead of `query`, for signs that aren't words. `\p{L}` works, too | Yes | |
 | `case_sensitive` | Capital letters count in a `pattern` | Yes | |
 | `after` | Goes on with a `pattern` search that ran out of time | Yes | |
 
-In Pi, messages from before the install carry the day on which Lossless read them, so `date_start` and `date_end` don't find them by their real one.
+A `query` lists the best match first, and then what only the text itself has. A `pattern` lists the oldest first.
+
+Both look only at what isn't [masked](/guides/secrets). That makes a `pattern` slower in a long session, because all of it is masked first. `NEAR` leaves out messages with something masked in them.
+
+The time of a message is the one at which it was written, also for messages from before the install. An answer holds about 30,000 characters, and says how to go on when there is more.
 
 ## lcm_describe
 
@@ -117,7 +121,7 @@ Reads messages directly into the session, so what it reads takes up room there. 
 
 | Parameter | What it does |
 | --- | --- |
-| `id` | Lists the messages of this summary |
+| `id` | Lists the messages of this summary, about 30,000 characters at once |
 | `entry_id` | Reads this one message |
 | `anchor` | Together with `id`: begins around this message |
 | `offset`, `limit` | From which message on, and how many |

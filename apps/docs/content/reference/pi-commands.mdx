@@ -30,7 +30,7 @@ All of them are parts of one command, `/lcm`. The answer appears in Pi and doesn
 | [`/lcm gc`](#lcm-gc) | Shows stores whose session is gone | Deletes with `--apply` | No |
 | [`/lcm migrate`](#lcm-migrate) | Shows stores of an older version | Upgrades with `--apply` | No |
 
-`/lcm` alone prints one line of numbers. What changes or deletes something only shows it first, until you add `--apply`.
+`/lcm` alone is `/lcm status`, and a word that it doesn't know gets you the list. What changes or deletes something only shows it first, until you add `--apply`.
 
 ## /lcm settings
 
@@ -41,7 +41,7 @@ Opens the panel. The arrow keys choose and change, and each change is written in
 {/* example: output/pi/status.txt */}
 
 ```txt
-LCM: 40 messages, 19 summaries, 616 KB
+LCM: 40 messages, 19 summaries, 624 KB
 projection: pinned at cut 24 (applied at 79%)
 context: 28% of 128.0k
 thresholds: swap 70% / recut 85%
@@ -59,7 +59,7 @@ window: 128.0k (Pi's belief, uncorrected)
 ```txt
 LCM doctor: ~/.pi/agent/lcm/327fbcafc916e187.db
 …
-integrity: 11 checks, 1 finding(s)
+integrity: 10 checks, 1 finding(s)
   coverage (info): 16 x 16 of 40 message(s) have no leaf yet
 …
 summarizer: stand-in/model · config: auto
@@ -79,7 +79,11 @@ effective for this model: swap 70% · recut 85%
 
 ## /lcm report
 
-Takes the numbers from the log and prints a table. It counts all sessions that are in the log, not only this one. [See what it does](/guides/look-inside#what-did-it-cost) shows the parts that matter.
+Takes the numbers of this session from the log and prints a table. [See what it does](/guides/look-inside#what-did-it-cost) shows the parts that matter.
+
+| Flag | What it does |
+| --- | --- |
+| `--all` | Counts every session in the log |
 
 ## /lcm dump
 
@@ -87,7 +91,7 @@ Takes the numbers from the log and prints a table. It counts all sessions that a
 
 ```txt
 LCM sidecar dump: 327fbcafc916e187.db
-store: 327fbcafc916e187.db, generation 2, 40 messages, 19 summaries, 616 KB
+store: 327fbcafc916e187.db, generation 2, 40 messages, 19 summaries, 624 KB
 history:
 3 top-level summaries cover messages cd3d4eb4 .. cb4aec88:
 #17 leaf depth 0, 4 tokens, source 10, 3310c60f .. 3310c60f
@@ -181,13 +185,13 @@ LCM heal dry-run: 19 candidate(s), 19 tainted, 12000 source tokens; run `/lcm he
 
 ```txt
 LCM gc dry-run: 1 removable DB(s):
-  327fbcafc916e187.db: 292 KB, its session file is gone: ~/.pi/agent/sessions/--Users-ada-tea-shop--/2026-12-30T14-05-00-000Z_cd3d4eb485fd.jsonl
+  327fbcafc916e187.db: 300 KB, its session file is gone: ~/.pi/agent/sessions/--Users-ada-tea-shop--/2026-12-30T14-05-00-000Z_cd3d4eb485fd.jsonl
 Run `/lcm gc --apply` to export-then-delete (backups are never touched).
 ```
 
 {/* end */}
 
-With `--apply`, it writes everything that was said into a file, and deletes the stores after that. A store stays when it isn't certain that its session is gone. [Clean up old sessions](/guides/clean-up#what-it-keeps-in-doubt) has the reasons.
+With `--apply`, it writes everything that was said into a file for each session, and deletes the stores after that. A store also counts as left over when you moved its session file to another folder. When something else explains why the file isn't there, the store stays. [Clean up old sessions](/guides/clean-up#what-it-keeps-in-doubt) has the reasons.
 
 ## /lcm migrate
 

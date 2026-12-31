@@ -13,7 +13,7 @@ related:
   - /settings/when-to-replace
 ---
 
-There are two things that are usually one: **what was said**, and **what the model gets**. Lossless keeps the first whole, and makes the second as short as it has to be.
+There are two things that are usually one: **what was said**, and **what the model gets**. Lossless keeps the text of the first, and makes the second as short as it has to be.
 
 ## The store
 
@@ -25,7 +25,7 @@ No model is asked for that, and nothing that the model gets has changed.
 
 Your agent puts a request together and shows it to Lossless. That looks how full the context is, and does one of three things:
 
-1. **Below 70%: nothing.** The model gets everything, as without Lossless.
+1. **Below 70%, it replaces nothing.** The model gets what it would get without Lossless.
 2. **From 70% on: it has summaries written**, in the background, while you go on. When they are ready, the next request has them in place of the old part. About 20,000 tokens at the end stay as they are.
 3. **After that: the same again.** The request begins with the same summaries each time, until the context is 85% full. Then the old part is cut anew.
 
@@ -52,7 +52,7 @@ In OpenCode, the first summaries are written before 70%, at the moment when Open
 
 ## When your agent compacts by itself
 
-That still works, with a command or when the context is full. Your agent then gets the summaries of Lossless. If that fails, it writes its own, as it always did.
+That still works, with a command or when the context is full. Your agent then takes the summaries of Lossless and writes them into its own session. There they stay, also when you take Lossless out. If Lossless has none, your agent writes its own.
 
 ## If something goes wrong
 

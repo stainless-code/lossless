@@ -13,6 +13,16 @@ Refusal text when an address names no stored summary or message, else undefined.
 export declare function addressProblem(store: LcmStore, address: Address): string | undefined;
 ```
 
+### canBeSlow
+
+Whether a pattern can keep a text busy for long. One that repeats nothing goes
+through itself once for each way to choose at its `?` and `|`, so the number of
+steps has a bound. Whatever else has these signs in it only looks slower.
+
+```ts
+export declare function canBeSlow(source: string): boolean;
+```
+
 ### compilePattern
 
 Compile a caller's pattern, with `g` for iteration and `i` unless the caller
@@ -70,6 +80,17 @@ export declare function filesView(store: LcmStore, redact: (text: string) => str
 }): ViewResult;
 ```
 
+### fold
+
+One spelling for what a reader takes as the same: upper and lower case, letters
+with and without accents as in the index, and one code or two for a letter. The
+upper case comes first because it writes `ß` as `SS`. A Greek word ends in another
+sigma than it has inside. A stroke through a sign, as in `≠`, is no accent.
+
+```ts
+export declare function fold(text: string): string;
+```
+
 ### formatSessionHits
 
 The cross-session hits as one labelled block, plus what the scan did not read.
@@ -112,6 +133,11 @@ export declare function grepView(store: LcmStore, redact: (text: string) => stri
    * names. A page cannot express where a clock ran out. */
   after?: string;
   now?: () => number;
+  /** Where to look for a query: in the index, in the text, or in both. */
+  look?: QueryParams["look"];
+  textDeadlineAt?: number;
+  /** Characters that are read to rank the matches. See `READ_CHARS`. */
+  readChars?: number;
   /** Tool the continuation marker names. Defaults to `lcm_expand_query`. */
   expandTool?: string;
   role?: GrepFilter["role"];
@@ -122,24 +148,66 @@ export declare function grepView(store: LcmStore, redact: (text: string) => stri
 }): ViewResult;
 ```
 
+### hasPieces
+
+Whether every word of a query is long enough for a piece that is no word itself.
+
+```ts
+export declare function hasPieces(query: string): boolean;
+```
+
 ### historyManifest
 
 ```ts
 export declare function historyManifest(store: LcmStore, limit: number, query?: string): string;
 ```
 
+### hitOf
+
+```ts
+export declare function hitOf(store: LcmStore, row: ScannedRow): GrepHit;
+```
+
+### isEarlierSearch
+
+Whether a hit is only an earlier search or reading in the history. Its call and
+its result repeat the words, which says nothing about where else they are. In
+OpenCode one row holds both. In Pi a result does not name its tool, so with
+several calls at once all of their results count as ours.
+
+```ts
+export declare function isEarlierSearch(store: LcmStore, hit: GrepHit, redact: (text: string) => string): boolean;
+```
+
+### isStuckTogether
+
+Whether the index is likely to miss a word of the query: in a language without
+spaces, and in Korean, where a word has its particles attached, it knows a word only
+where it happens to stand alone.
+
+```ts
+export declare function isStuckTogether(query: string): boolean;
+```
+
 ### listSessions
 
 ```ts
-export declare function listSessions(opts: {
-  sessionsRoot: string;
-  storesDir: StoreFolders;
-  cwd?: string;
-  limit?: number;
-  /** How deep to walk. Pi nests one directory per project cwd, so 4 is slack. */
-  maxDepth?: number;
-  excludeHash?: string;
-}): SessionRef[];
+export declare function listSessions(opts: SessionListOptions): SessionRef[];
+```
+
+### matchingOpenText
+
+The open text of a message as far as the index has it, when the index would find a
+query in it.
+
+```ts
+export declare function matchingOpenText(pattern: string, text: string, masked: string): string | undefined;
+```
+
+### needsOwnProcess
+
+```ts
+export declare function needsOwnProcess(pattern: CompiledPattern): boolean;
 ```
 
 ### openSessionStore
@@ -154,6 +222,16 @@ export declare function openSessionStore(ref: SessionRef): {
 };
 ```
 
+### openText
+
+The text with the sign in place of each secret. The word `REDACTED` is not in the
+message, so a query must not find it either. A word that touches a secret grows
+together with the sign, because the index can have the two as one word.
+
+```ts
+export declare function openText(masked: string, sign: string): string;
+```
+
 ### orderSummariesByOverlap
 
 Sort headers the caller already holds, so FTS plus regex stay the recall
@@ -163,6 +241,20 @@ path and no score is stored. Ties keep input order.
 export declare function orderSummariesByOverlap<T extends {
   text: string;
 }>(query: string, nodes: readonly T[]): T[];
+```
+
+### phrasesOf
+
+The phrases of a query, with a star behind those that are a beginning.
+
+```ts
+export declare function phrasesOf(query: string): string[];
+```
+
+### rankMatches
+
+```ts
+export declare function rankMatches(store: LcmStore, query: string, candidates: ReadonlySet<number>, lookAt: (row: ScannedRow) => Sight, readChars?: number): Ranking;
 ```
 
 ### readAddress
@@ -190,6 +282,17 @@ export declare function readAddressed(store: LcmStore, redact: (text: string) =>
 export declare function readSessionHeader(sessionFile: string): Omit<Static<typeof HEADER_LINE>, "type"> | undefined;
 ```
 
+### runQuery
+
+One list from two places: every match of the index in its order, then the
+messages that only the text has, the newest first. An offset counts through both.
+Reading the text takes longer, so that waits until the index cannot fill a page.
+Undefined for a query that is refused, or that FTS5 rejects also as a phrase.
+
+```ts
+export declare function runQuery(store: LcmStore, params: QueryParams): QueryResult | undefined;
+```
+
 ### runRetrieval
 
 ```ts
@@ -202,25 +305,6 @@ export declare function runRetrieval(store: LcmStore, request: RetrievalRequest,
 export declare function scanRows(rows: Iterable<ScannedRow>, opts: PatternScanOptions): PatternScanOutcome;
 ```
 
-### scopedGrepAll
-
-A scoped FTS search that stays complete. `store.grep` applies its SQL
-LIMIT before it intersects the id set, so one bounded call can miss rows
-that rank past the window. The unscoped count bounds the rank order, so one
-fetch of that size holds every in-scope match and the caller pages the
-filtered set. Rank order is preserved. Throws on invalid FTS5 syntax, like
-`store.grep`, so callers keep their quoted-phrase fallback.
-
-```ts
-export declare function scopedGrepAll(store: LcmStore, pattern: string, opts: {
-  includeRemoved: boolean;
-  role?: GrepFilter["role"];
-  dateStart?: number;
-  dateEnd?: number;
-  scoped: ReadonlySet<number>;
-}): ReturnType<LcmStore["grep"]>;
-```
-
 ### searchSessions
 
 ```ts
@@ -228,12 +312,27 @@ export declare function searchSessions(refs: readonly SessionRef[], query: strin
   limit?: number;
   deadlineMs?: number;
   perSession?: number;
+  /** Sessions that are not in `refs`, because listing them took too long. */
+  unread?: number;
   now?: () => number;
+  /** The mask of the caller. Without one only the index is searched, since a match
+   * in the text itself could tell a part of a secret. */
+  redact?: (text: string) => string;
   role?: "user" | "assistant" | "toolResult" | "custom";
   dateStart?: number;
   dateEnd?: number;
   toolName?: string;
+  includeRemoved?: boolean;
 }): SessionSearchResult;
+```
+
+### searchText
+
+The messages that hold the words, the newest first. The words count only outside
+a masked secret, or the answer would tell whether a guess at one is right.
+
+```ts
+export declare function searchText(store: LcmStore, words: WordGroups, opts: TextSearchOptions): TextSearch;
 ```
 
 ### sessionsForScope
@@ -246,13 +345,34 @@ export declare function sessionsForScope(opts: {
   cwd: string;
   excludeHash?: string;
   limit?: number;
-}): SessionRef[];
+  deadlineAt?: number;
+}): {
+  refs: SessionRef[];
+  unread: number;
+};
 ```
 
 ### sessionStorePath
 
 ```ts
 export declare function sessionStorePath(folders: StoreFolders, sessionFile: string): string;
+```
+
+### sessionWalkNotes
+
+Said to the model, so that "no match" is never claimed for what was not read.
+
+```ts
+export declare function sessionWalkNotes(walk: SessionWalk): string[];
+```
+
+### signFor
+
+A letter that the query does not have, so that no word of it matches the place
+of a secret, and no phrase reaches across. The index takes these as letters.
+
+```ts
+export declare function signFor(query: string): string;
 ```
 
 ### storeGeneration
@@ -301,6 +421,37 @@ export declare function toolScopeMessageIds(store: LcmStore, toolName: string, o
 }): Set<number>;
 ```
 
+### walkSessions
+
+Walk the past sessions from the newest on, for Pi and OpenCode alike: first the
+index of each one, then the text. That is much to read, so it goes on behind the
+newest ones only if the index found nothing but earlier searches, or if it is likely
+to miss the word.
+
+```ts
+export declare function walkSessions<Ref>(refs: readonly Ref[], opts: {
+  query: string;
+  limit: number;
+  perSession: number;
+  deadline: number;
+  now: () => number;
+  /** Sessions that are not in `refs`, because listing them took too long. */
+  unread?: number;
+  withText: boolean;
+  visit: (ref: Ref, look: "index" | "text", room: number) => SessionVisit;
+}): SessionWalk;
+```
+
+### withoutNot
+
+A query that matches everything this one does, and also what only a NOT leaves
+out. Without brackets that is each part between ORs up to its first NOT. With them
+each NOT becomes an OR, which matches more than it needs to.
+
+```ts
+export declare function withoutNot(query: string): string;
+```
+
 ### withToolScope
 
 Rewrite an FTS5 query to its tool-scoped form. The marker passes as a quoted
@@ -312,6 +463,15 @@ match and callers read the hit to confirm the tool.
 
 ```ts
 export declare function withToolScope(query: string, toolName: string): string;
+```
+
+### wordsOf
+
+The words of a query that FTS5 accepts. A query that needs more than AND and OR
+has none: only the index can answer it.
+
+```ts
+export declare function wordsOf(query: string): WordGroups | undefined;
 ```
 
 ## Constants
@@ -395,6 +555,15 @@ export declare const PATTERN_DEADLINE_MS = 1000;
 export declare const PATTERN_PAGE_ROWS = 200;
 ```
 
+### PATTERN_PROCESS_CHARS
+
+Text that one process gets to match, after a first small page. Its start costs
+as much as megabytes of text, and more at once only costs memory.
+
+```ts
+export declare const PATTERN_PROCESS_CHARS = 16000000;
+```
+
 ### PATTERN_ROW_CHARS
 
 The characters a caller can hand a regular expression. A row longer than this
@@ -405,12 +574,30 @@ is the same defect as an index that stops at 100,000 characters.
 export declare const PATTERN_ROW_CHARS = 200000;
 ```
 
+### READ_CHARS
+
+Characters of the newest matches that are read to rank all of them, and once more
+for the words of the query together. Only visible matches count. So neither the
+limit nor what lies within it tells about a secret.
+
+```ts
+export declare const READ_CHARS = 1000000;
+```
+
 ### RECALL_SCOPES
 
 Search scopes `lcm_grep` accepts: this session only, plus the past-session scopes.
 
 ```ts
 export declare const RECALL_SCOPES: readonly ["session", "sessions", "all_sessions"];
+```
+
+### RESULT_BUDGET_CHARS
+
+What one answer to the model holds at most, about.
+
+```ts
+export declare const RESULT_BUDGET_CHARS = 30000;
 ```
 
 ### RETRIEVAL_STEPS
@@ -425,15 +612,6 @@ export declare const RETRIEVAL_STEPS = 6;
 export declare const SEARCH_SCOPE_HELP = "session (default) searches this session. sessions searches past sessions in this project's working directory. all_sessions searches past sessions in every project. A cross-session hit is a pointer labelled [lcm:session <hash>] that lcm_expand_query({session, entry_id}) reads, so a past session's text is never injected into the context on its own.";
 ```
 
-### SESSION_HEADER_CAP
-
-Session headers one listing reads before it picks the newest `SESSION_SCAN_LIMIT`.
-A header is one small read, so a few hundred sessions cost one syscall each.
-
-```ts
-export declare const SESSION_HEADER_CAP = 200;
-```
-
 ### SESSION_HITS_LIMIT
 
 ```ts
@@ -442,20 +620,30 @@ export declare const SESSION_HITS_LIMIT = 40;
 
 ### SESSION_SCAN_LIMIT
 
-Most recent past sessions one scan considers. A cap, not a promise: the
-deadline below is what bounds the work.
+How many past sessions one search looks at, the newest ones. The deadline below
+is what bounds the work: the indexes of 300 stores of 600 messages take about
+0.3 s, and one that reads them from the disk for the first time reaches 100 to 200.
 
 ```ts
-export declare const SESSION_SCAN_LIMIT = 20;
+export declare const SESSION_SCAN_LIMIT = 300;
 ```
 
 ### SESSION_SEARCH_DEADLINE_MS
 
 Wall-clock budget for one cross-session search. A scan that runs out returns
-what it found and says it was truncated.
+what it found and says how many sessions it did not reach.
 
 ```ts
 export declare const SESSION_SEARCH_DEADLINE_MS = 1500;
+```
+
+### SESSION_TEXT_LIMIT
+
+How many of them, the newest ones, get their text read even when the index had a
+match somewhere.
+
+```ts
+export declare const SESSION_TEXT_LIMIT = 20;
 ```
 
 ## Types
@@ -502,6 +690,9 @@ export type ExpandParams = {
   offset: number;
   limit: number;
   maxChars: number;
+  /** Characters of all listed messages together. The first one is always
+   * listed. */
+  totalChars?: number;
   anchor?: string;
 } | {
   mode: "message";
@@ -524,6 +715,7 @@ export interface GrepFilterArgs {
   dateStart?: number;
   dateEnd?: number;
   toolName?: string;
+  includeRemoved?: boolean;
 }
 ```
 
@@ -581,6 +773,9 @@ export interface PatternScanOptions {
   perRowChars: number;
   deadlineAt: number;
   now: () => number;
+  /** Match in a process of its own. Bun needs that for some patterns, and does it
+   * by default. */
+  ownProcess?: boolean;
 }
 ```
 
@@ -590,9 +785,14 @@ export interface PatternScanOptions {
 export interface PatternScanOutcome {
   hits: PatternHit[];
   rows: number;
+  /** Matching rows in front of the offset. */
+  skipped: number;
+  /** The row the time ran out in, before it had a match. It is not among `rows`. */
+  cutEntryId?: string;
   partialRows: number;
   more: boolean;
   stopped: PatternStop;
+  /** The last row that was searched. */
   lastRowId?: number;
   lastEntryId?: string;
 }
@@ -602,6 +802,63 @@ export interface PatternScanOutcome {
 
 ```ts
 export type PatternStop = "end" | "deadline" | "page";
+```
+
+### QueryParams
+
+```ts
+export interface QueryParams {
+  query: string;
+  /** Only the rows of this tool: its calls and the results after them. */
+  toolName?: string;
+  filter: RecallFilter;
+  limit: number;
+  offset: number;
+  redact: (text: string) => string;
+  now: () => number;
+  /** Only one of the two places. Both by default. */
+  look?: "index" | "text";
+  /** When to stop reading the text. One second from now by default. */
+  textDeadlineAt?: number;
+  /** Characters that are read to rank the matches. See `READ_CHARS`. */
+  readChars?: number;
+}
+```
+
+### QueryResult
+
+```ts
+export interface QueryResult {
+  /** This page: what the index has, then what only the text has. */
+  indexed: GrepHit[];
+  inText: GrepHit[];
+  /** Matches in the index, on all pages. Undefined when they were not all looked at. */
+  total?: number;
+  /** The matches that were read to rank all of them, when there are more. */
+  read?: number;
+  text?: TextSearch;
+  /** The query as FTS5 took it. */
+  pattern: string;
+  filter: RecallFilter;
+  /** The text was not read, since only the index knows NOT, NEAR and brackets. */
+  onlyWords: boolean;
+}
+```
+
+### Ranking
+
+```ts
+export interface Ranking {
+  /** The rows, the best first. */
+  best: number[];
+  /** The matches that were read. The other rows can be no match, or one with a secret,
+   * whose place then means nothing. A row that was read only because a word is in its
+   * secret is not here, or its place would tell that. */
+  ranked: ReadonlySet<number>;
+  /** The newest matches, which tell what each word is worth. */
+  read: number;
+  isAll: boolean;
+}
 ```
 
 ### RecallPastSearchResult
@@ -619,7 +876,7 @@ export interface RecallPastSearchResult {
 
 ### RecallScope
 
-One of `RECALL_SCOPES`; `sessions` and `all_sessions` are equivalent and both read past sidecars.
+One of `RECALL_SCOPES`; `sessions` reads the past ones of this project, `all_sessions` those of every project.
 
 ```ts
 export type RecallScope = (typeof RECALL_SCOPES)[number];
@@ -651,8 +908,8 @@ export interface RetrievalRequest {
   prompt: string;
   budgetTokens: number;
   maxSteps: number;
-  /** Masks stored text on its way to the reader and on its way back. Applied
-   * inside this module so a reader cannot be wired without one. */
+  /** Masks everything on its way to the reader and on its way back. Applied
+   * around the whole run, so a reader cannot be wired without one. */
   redact: (text: string) => string;
   scope?: RetrievalScope;
 }
@@ -700,14 +957,46 @@ export interface ScannedRow {
 }
 ```
 
+### SearchStop
+
+What ended a search over past sessions, and how many it left out. They are the
+oldest ones.
+
+```ts
+export interface SearchStop {
+  by: "sessions" | "hits" | "deadline";
+  notReached: number;
+}
+```
+
 ### SessionHit
 
 ```ts
 export interface SessionHit extends GrepHit {
+  /** The index of its session does not have it. */
+  inText?: true;
   session: string;
   sessionId: string;
   cwd: string;
   when: number;
+}
+```
+
+### SessionListOptions
+
+```ts
+export interface SessionListOptions {
+  sessionsRoot: string;
+  storesDir: StoreFolders;
+  cwd?: string;
+  /** Only the newest ones. Without it, every session. */
+  limit?: number;
+  /** How deep to walk. Pi nests one directory per project cwd, so 4 is slack. */
+  maxDepth?: number;
+  excludeHash?: string;
+  /** When to stop reading, for a folder with very many sessions. */
+  deadlineAt?: number;
+  now?: () => number;
 }
 ```
 
@@ -728,12 +1017,9 @@ export interface SessionRef {
 ### SessionSearchResult
 
 ```ts
-export interface SessionSearchResult {
+export interface SessionSearchResult extends SessionWalk {
   hits: SessionHit[];
-  scanned: number;
   skipped: Record<SessionSkip, number>;
-  /** True when the deadline or the hit cap ended the scan early. */
-  truncated: boolean;
   elapsedMs: number;
 }
 ```
@@ -748,12 +1034,91 @@ skipped, not migrated.
 export type SessionSkip = "missing" | "unreadable" | "older-generation";
 ```
 
+### SessionVisit
+
+What one session gave.
+
+```ts
+export interface SessionVisit {
+  found: number;
+  /** Those among them that are only an earlier search. */
+  earlierSearches?: number;
+  /** The place was searched to its end. */
+  isDone: boolean;
+  /** It was not, because it has more matches than there was room for. */
+  hasMore?: boolean;
+  /** The time is over, or another session would say no more. */
+  isLast?: boolean;
+}
+```
+
+### SessionWalk
+
+```ts
+export interface SessionWalk {
+  /** Sessions whose index was asked. */
+  scanned: number;
+  /** Those of them whose text was read to its end as well. */
+  readInFull: number;
+  /** Those whose text was read only up to the matches that one session may have. */
+  readInPart?: number;
+  /** Absent when the index of every session was asked. */
+  stopped?: SearchStop;
+  /** What kept the text of the others from being read. */
+  textStopped?: "enough" | "hits" | "deadline";
+  /** A search for pieces of the words would read further. Not so for words of one or
+   * two letters, whose pieces are words somewhere. */
+  hasPieces?: true;
+}
+```
+
+### Sight
+
+A match with its visible length, and its open text if it has a masked secret.
+Undefined for a message that is no match.
+
+```ts
+export type Sight = {
+  chars: number;
+  open?: string;
+} | undefined;
+```
+
 ### StoreFolders
 
 One folder with stores, or several in the order they are looked at.
 
 ```ts
 export type StoreFolders = string | readonly string[];
+```
+
+### TextSearch
+
+```ts
+export interface TextSearch {
+  hits: GrepHit[];
+  /** Messages looked at. */
+  rows: number;
+  more: boolean;
+  /** The time ran out before the end. */
+  late: boolean;
+  /** The row of the last message looked at. */
+  lastRowId?: number;
+}
+```
+
+### TextSearchOptions
+
+```ts
+export interface TextSearchOptions extends RecallFilter {
+  limit: number;
+  offset?: number;
+  /** Whether a caller has this row already. */
+  isKnown?: (row: ScannedRow) => boolean;
+  redact: (text: string) => string;
+  deadlineAt: number;
+  now: () => number;
+}
 ```
 
 ### ViewResult
@@ -767,4 +1132,12 @@ export type ViewResult = {
   ok: false;
   text: string;
 };
+```
+
+### WordGroups
+
+Words that must all be in a message, in one group or another.
+
+```ts
+export type WordGroups = string[][];
 ```

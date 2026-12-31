@@ -1,6 +1,6 @@
 // #region code
 LCM sidecar dump: ses_teashop
-store: ses_teashop.sqlite, generation 2, 32 messages, 12 summaries, 760 KB
+store: ses_teashop.sqlite, generation 2, 32 messages, 12 summaries, 768 KB
 history:
 4 top-level summaries cover messages ses_teashop:prompt:msg_cd3d4eb485fd .. ses_teashop:text:msg_cb4aec889ac8:0:
 #11 leaf depth 0, 11 tokens, source 38, ses_teashop:compaction:327fbcafc916 .. ses_teashop:text:msg_3310c60fd7f1:0

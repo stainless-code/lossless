@@ -36,9 +36,24 @@ If OpenCode runs in the background, type `opencode reload`.
 
 </View>
 
+## Pi, from before 0.1.8
+
+- **Don't use `/lcm gc --apply` before you update.** It could delete the stores of sessions that you still have, for example when Pi keeps them in another folder.
+- **`/lcm report` counts only this session.** For all of them, type `/lcm report --all`.
+
+## OpenCode, from before 0.1.9
+
+- **A search with `sessions` finds only sessions of the same project.** Before, it found those of all projects. For these, there is `all_sessions`: say "in all projects" to your agent.
+
+## OpenCode, from before 0.1.6
+
+- **If you have set `summarizer`, it works from this version on.** Before, the model of your session wrote the summaries, whatever you had set. So the requests go to the model that you named, and so does the bill.
+- **Don't use `/lossless-gc --apply` before you update.** It deleted every store that nothing was written to for 30 days, also when you still had the session.
+- If Lossless was installed in the middle of a session, its messages can be in the wrong order. The next request puts them right, and that can cost a few summaries, once.
+
 ## OpenCode, from before 0.1.3
 
-Up to 0.1.2, the files were in a folder `.lossless` in each project. Since 0.1.3 they are in [one folder for all projects](/settings/where-it-is-kept). Lossless doesn't move the old ones, and says so when it starts.
+Up to 0.1.2, the files were in a folder `.lossless`, where the server of OpenCode was started: in a project, or in your home folder. Since 0.1.3 they are in [one folder for all projects](/settings/where-it-is-kept). Lossless doesn't move the old ones, and says so when it starts.
 
 - **To keep the old folder**, set `"sidecarDir": "./.lossless"`.
 - **To take the sessions along**, stop OpenCode, and copy the files that end in `.sqlite`, `.sqlite-wal` and `.sqlite-shm` into the new folder.
@@ -67,8 +82,8 @@ Until then, a search in earlier sessions skips it. This upgrades all at once:
 
 ## Your own agent
 
-Versions before 1.0 can change functions of `lossless-core`. Write the exact version into your `package.json`, and read the [changelog](/changelog) before you raise it.
+Versions before 1.0 can change functions of `lossless-core`. Write the exact version into your `package.json`, and read the [changelog](/changelog) before you raise it. Version 0.2.0 [has a few of these](/changelog/0-2-0#look-at-this-before-you-update).
 
 ## Going back
 
-An older version can't be relied on to read a store that a newer one has upgraded. Make a [backup](/guides/another-computer#make-a-backup) first if you want to be able to go back.
+An older version can't be relied on to read a store that a newer one has upgraded. Make a [copy](/guides/another-computer) first if you want to be able to go back.

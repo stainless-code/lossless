@@ -26,7 +26,7 @@ OpenCode gives a plugin no way to show you a text. So the answer goes to the mod
 | [`/lossless-backup`](#lossless-backup) | Copies the store | A file beside the store |
 | [`/lossless-export`](#lossless-export) | Writes the session out as text | A file |
 | [`/lossless-import`](#lossless-import) | Reads such a file in | The store |
-| [`/lossless-gc`](#lossless-gc) | Shows old stores | Deletes with `--apply` |
+| [`/lossless-gc`](#lossless-gc) | Shows old stores whose session is gone | Deletes with `--apply` |
 | [`/lossless-migrate`](#lossless-migrate) | Shows stores of an older version | Upgrades with `--apply` |
 
 `/lossless-pass` and `/lossless-heal --apply` ask a model for summaries as well. What changes or deletes something only shows it first, until you add `--apply`.
@@ -64,7 +64,7 @@ last decision: reapply at 0.488 occupancy (62483 tokens)
 
 {/* end */}
 
-`…` stands for lines that are left out here. [See what it does](/guides/look-inside) goes through them.
+`…` stands for lines that are left out here. [See what it does](/guides/look-inside) goes through them. A line `no answer` is there only when a model [didn't answer](/settings/summary-model#when-it-never-answers-in-opencode).
 
 ## /lossless-diagnose
 
@@ -72,7 +72,7 @@ last decision: reapply at 0.488 occupancy (62483 tokens)
 
 ```txt
 …
-  integrity: 11 checks, 1 finding(s)
+  integrity: 10 checks, 1 finding(s)
     coverage (info): 23 x 23 of 36 message(s) have no leaf yet
 …
   summarizer: auto
@@ -97,7 +97,7 @@ It has no text of your session. Numbers of your sessions and names of your model
 
 ```txt
 LCM sidecar dump: ses_teashop
-store: ses_teashop.sqlite, generation 2, 32 messages, 12 summaries, 760 KB
+store: ses_teashop.sqlite, generation 2, 32 messages, 12 summaries, 768 KB
 history:
 4 top-level summaries cover messages ses_teashop:prompt:msg_cd3d4eb485fd .. ses_teashop:text:msg_cb4aec889ac8:0:
 #11 leaf depth 0, 11 tokens, source 38, ses_teashop:compaction:327fbcafc916 .. ses_teashop:text:msg_3310c60fd7f1:0
@@ -135,7 +135,7 @@ LCM pass: 0 messages ingested; 7 leaf + 1 condensed summaries stored; summary 41
 
 {/* end */}
 
-Lossless does this by itself, [at some point before 70%](/agents/opencode#what-happens-at-70-percent) and again from there on. Use it before a break, for example, or before you compact by hand. It isn't there with [`assembly: false`](/settings/search-only).
+Lossless does this by itself, [at some point before 70%](/agents/opencode#what-happens-at-70-percent) and again from there on. Use it before a break, for example, or before you compact by hand. When Lossless is writing summaries already, it waits for them, and then writes only what is missing. It isn't there with [`assembly: false`](/settings/search-only).
 
 ## /lossless-heal
 
@@ -164,6 +164,8 @@ LCM backup written: ~/.local/share/opencode/lossless/ses_teashop.sqlite.backup-2
 
 {/* end */}
 
+It copies the store into the same folder, or to the whole path that you write behind it.
+
 ## /lossless-export
 
 {/* example: output/opencode/export.txt */}
@@ -185,19 +187,19 @@ With the whole path of a file behind it, it reads in what `/lossless-export` wro
 {/* example: output/opencode/gc-nothing.txt */}
 
 ```txt
-LCM gc: nothing eligible. 0 other sidecar(s), none older than 30 day(s).
+LCM gc: nothing eligible. 0 other sidecar(s), none older than 30 day(s) whose session is gone.
 ```
 
 {/* end */}
 
 | Flag | What it does |
 | --- | --- |
-| `--apply` | Writes everything that was said into a file, and deletes the stores after that |
+| `--apply` | Writes everything that was said into a file for each session, and deletes the stores after that |
 | `--older-than <days>` | Another age than 30 days. `0` only works together with `--session` |
 | `--session <id>` | Only this session |
-| `--force` | Together with `--session`: also if it was used in the last 60 minutes |
+| `--force` | Together with `--session`: also if it was used in the last 60 minutes, or if nothing shows that the store belongs to this OpenCode |
 
-The session that you type it in is never deleted. If one of the others was used in the last 24 hours, the answer warns you: close every other OpenCode before you go on. [Clean up old sessions](/guides/clean-up) has the whole way.
+The session that you type it in is never deleted, and neither is one that OpenCode still has. If one of the others was used in the last 24 hours, the answer warns you: close every other OpenCode before you go on. [Clean up old sessions](/guides/clean-up) has the whole way.
 
 ## /lossless-migrate
 

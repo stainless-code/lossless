@@ -5,6 +5,17 @@ description: One file for each session, writing a session out, reading it in, an
 
 ## Functions
 
+### closeUnused
+
+Close a store that was only looked into, without making it look used. After a
+crash its log is still beside it, and whoever closes the store next folds the log
+in, which sets the time of the file. The time is read last, so that what another
+process wrote meanwhile counts. One that has it open keeps the log.
+
+```ts
+export declare function closeUnused(path: string, store: LcmStore): void;
+```
+
 ### dbFootprint
 
 ```ts
@@ -46,7 +57,7 @@ export declare function hashSessionPath(sessionFilePath: string): string;
 ### importTranscript
 
 ```ts
-export declare function importTranscript(store: LcmStore, rows: readonly ExportRow[]): ImportResult;
+export declare function importTranscript(store: LcmStore, rows: readonly ExportRow[], hostSays?: (entryId: string) => HostSays): ImportResult;
 ```
 
 ### isUnderTempDir
@@ -144,6 +155,23 @@ export declare function sidecarPathFor(dir: string, sessionId: string, extension
 
 ```ts
 export declare function storeFate(store: DbFootprint, now: number): StoreFate;
+```
+
+### undoneNote
+
+What the answer of an import says about undone messages, in every host.
+
+```ts
+export declare function undoneNote({ undone, marksMissing }: ImportResult): string;
+```
+
+### writeWholeFile
+
+Under another name until all of it is there, so that a full disk leaves nothing
+that looks like an export.
+
+```ts
+export declare function writeWholeFile(path: string, text: string): void;
 ```
 
 ## Classes
@@ -275,6 +303,9 @@ export interface ExportMessageRow {
   tokens: number;
   timestamp: number;
   payload?: string;
+  /** When it was undone, or null if it was not. Files of 0.3.0 and older do not say,
+   * and those versions read a file that does. */
+  removedAt?: number | null;
 }
 ```
 
@@ -321,6 +352,15 @@ export interface GcCandidate extends DbFootprint {
 }
 ```
 
+### HostSays
+
+What the host knows about a message of the file. It is "undone" only when the host
+proves that, since hiding a message that nobody took back is the worse mistake.
+
+```ts
+export type HostSays = "live" | "undone" | "unknown";
+```
+
 ### ImportResult
 
 ```ts
@@ -329,6 +369,11 @@ export interface ImportResult {
   messagesSkipped: number;
   summariesInserted: number;
   summariesSkipped: number;
+  /** Messages of the file that are marked as undone in the store now. */
+  undone?: number;
+  /** The file does not say which messages were undone, and neither does the host for
+   * all of them. So some can look as if nobody had undone them. */
+  marksMissing?: true;
   /** Set when the import was refused, with the text naming the reason. The
    * counters say what landed before it was: a refusal ahead of the summary loop
    * writes nothing, and one inside it names the rows that did land. */
@@ -351,8 +396,10 @@ export type ParsedExport = {
 ```ts
 export interface RetentionPlan {
   removable: GcCandidate[];
-  /** Why stores were kept in doubt, with how many each reason holds. */
-  kept: Map<string, number>;
+  /** Stores nobody can be sure about, and why. */
+  kept: Array<DbFootprint & {
+    why: string;
+  }>;
 }
 ```
 

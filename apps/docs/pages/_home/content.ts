@@ -48,7 +48,7 @@ export const choices = [
   },
   {
     title: "Who writes the summaries",
-    text: "The model of your session, or in Pi a list of cheaper ones, tried in order.",
+    text: "The model of your session, or a list of cheaper ones, tried in order.",
     start: "The model you work with",
     href: "/settings/summary-model",
     link: "Choose a model",
@@ -108,7 +108,7 @@ export const asks = [
   {
     question: "Can I have the search only?",
     code: "assemblyEnabled: false",
-    text: "keeps every message searchable, and your agent goes on as it always did.",
+    text: "keeps what was said searchable, and your agent makes room by itself.",
     href: "/settings/search-only",
   },
 ];
@@ -123,8 +123,8 @@ export const facts = ({ calls }: Recording) => [
     link: "What it costs",
   },
   {
-    title: "Every word, not every picture",
-    text: "All text is kept as it was. In OpenCode, pictures, thinking and attached files are kept by name only.",
+    title: "The words, not every picture",
+    text: "What was said is kept as it was. In OpenCode, pictures and attached files are kept by name only, and thinking isn’t kept.",
     href: "/concepts/what-is-kept",
     link: "What is kept, and what isn’t",
   },

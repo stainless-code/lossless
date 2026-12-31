@@ -5,6 +5,16 @@ description: What replaces known kinds of keys on the way to a model, and how to
 
 ## Functions
 
+### errorText
+
+The text of an error, short enough for a log or an answer. Providers quote
+what they were sent, and a key that is cut before the mask is one no pattern
+knows.
+
+```ts
+export declare function errorText(error: unknown, limit?: number, redact?: typeof redactSecrets): string;
+```
+
 ### makeRedact
 
 Redactor that re-reads the flag on every call, so a cockpit toggle takes
@@ -28,8 +38,23 @@ export declare function makeRedactConfigAdapter(config: RedactConfig | (() => Re
 
 ### redactSecrets
 
+What 0.1.6 masked comes first and in its order, so that no newer rule takes the
+beginning of a key away from an older one. Every step reads the text a fixed
+number of times, whatever it holds: tool results of a megabyte come through here
+while the agent waits.
+
 ```ts
 export declare function redactSecrets(text: string): string;
+```
+
+## Constants
+
+### MASK
+
+What stands in place of a secret.
+
+```ts
+export declare const MASK = "[REDACTED]";
 ```
 
 ## Types

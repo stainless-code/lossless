@@ -159,9 +159,9 @@ const RULES: {
   {
     what: "scopes in OpenCode",
     page: "guides/earlier-sessions",
-    says: /`sessions` and `all_sessions` do the same here/u,
+    says: /`sessions` searches those of the same project/u,
     file: "opencode/src/tools.ts",
-    does: /sessions and all_sessions are equivalent today/u,
+    does: /sessions reads the past sessions of this project, and all_sessions those of every project/u,
   },
   {
     what: "nothing comes in by itself",
@@ -190,6 +190,27 @@ const RULES: {
     says: /neither is one that was used in the last 60 minutes/u,
     file: "opencode/src/lifecycle.ts",
     does: /Skipped \$\{ids\.length\} sidecar\(s\) active within the last 60 minute/u,
+  },
+  {
+    what: "gc in OpenCode never takes a session that is there",
+    page: "guides/clean-up",
+    says: /Not even that takes the store of a session that OpenCode still has/u,
+    file: "opencode/src/lifecycle.ts",
+    does: /states\.includes\("exists"\)\) return STILL_THERE;/u,
+  },
+  {
+    what: "gc in Pi goes by the place of the session file",
+    page: "guides/clean-up",
+    says: /If you moved a session file to another folder, its store is on the list/u,
+    file: "core/src/retention.ts",
+    does: /if \(entryExists\(session\.path\)\) return \{ kind: "in-use" \};/u,
+  },
+  {
+    what: "undone messages in OpenCode",
+    page: "guides/find-something",
+    says: /they are kept, and a search leaves them out/u,
+    file: "opencode/src/tools.ts",
+    does: /Messages that were undone are left out unless include_removed is set/u,
   },
   {
     what: "gc warns below 24 hours",
@@ -291,12 +312,17 @@ const LIMITS: [file: string, name: string, row: string][] = [
   [
     "core/src/store.ts",
     "FTS_PREFIX_CHARS",
-    "Characters of a message that words",
+    "Characters of a message in the index",
   ],
   [
     "core/src/pattern-scan.ts",
     "PATTERN_ROW_CHARS",
     "Characters of a message that a `pattern`",
+  ],
+  [
+    "core/src/recall-view.ts",
+    "RESULT_BUDGET_CHARS",
+    "Characters of one answer",
   ],
   [
     "core/src/pattern-scan.ts",
@@ -321,14 +347,8 @@ const LIMITS: [file: string, name: string, row: string][] = [
   ],
   ["core/src/retrieval.ts", "RETRIEVAL_STEPS", "Requests of the second reader"],
   ["core/src/sessions.ts", "SESSION_SCAN_LIMIT", "Sessions in one search"],
-  [
-    "opencode/src/cross-session.ts",
-    "CROSS_SESSION_STORE_LIMIT",
-    "Sessions in one search",
-  ],
+  ["core/src/sessions.ts", "SESSION_TEXT_LIMIT", "Sessions whose text is read"],
   ["core/src/sessions.ts", "SESSION_HITS_LIMIT", "Matches | 40"],
-  ["opencode/src/cross-session.ts", "CROSS_SESSION_HITS_LIMIT", "Matches | 40"],
-  ["core/src/sessions.ts", "SESSION_HEADER_CAP", "Session files that Pi"],
   [
     "core/src/compaction-engine.ts",
     "LEAF_CHUNK_TOKENS",

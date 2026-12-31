@@ -1,7 +1,7 @@
 // #region code
 LCM doctor: ~/.pi/agent/lcm/327fbcafc916e187.db
 …
-integrity: 11 checks, 1 finding(s)
+integrity: 10 checks, 1 finding(s)
   coverage (info): 16 x 16 of 40 message(s) have no leaf yet
 …
 summarizer: stand-in/model · config: auto

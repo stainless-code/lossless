@@ -68,7 +68,7 @@ Where this implementation departs from the paper, and what it does not claim:
 ([#57](https://github.com/stainless-code/lossless/issues/57)). Messages and answers
 are still summarized by one. It becomes the default only if
 [a test with a real model](https://github.com/stainless-code/lossless/issues/56) shows
-that an agent finds its way as well as with summaries. Item 3 is the wider question
+that an agent finds its way as well as with summaries. Item 2 is the wider question
 behind both.
 
 1. **The long-context evaluation is the evidence generator, and it measures
@@ -76,13 +76,7 @@ behind both.
    a paraphrase-based needle (rather than a key-value line) is a different
    generator. This is the first item to build, because it is the only source of
    measured evidence for the rest of this list.
-2. **Search more than the 20 newest sessions**
-   ([#55](https://github.com/stainless-code/lossless/issues/55)). It needs no
-   index. Measured on an idle Mac mini with stores of 600 messages and 3.1 MB each:
-   100 sessions take 0.1 to 0.3 seconds, 300 take 0.3 to 0.5. So only the number goes
-   up, and the deadline of 1.5 seconds stays what bounds a search. A search with
-   nothing in the disk cache is still to be measured.
-3. **C2: deterministic briefs against LLM summaries.** No published peer
+2. **C2: deterministic briefs against LLM summaries.** No published peer
    benchmark establishes that runtime-written deterministic briefs match LLM DAG
    summaries (the one that exists has 1 to 4 runs per condition, author-built and
    author-scored; see [`compare.mdx`](../apps/docs/content/compare.mdx)). Protocol:
@@ -92,20 +86,20 @@ behind both.
    early-session questions, fresh against cached input tokens, wall clock, and
    summarizer spend; the bar is to replace LLM summaries only if recall is
    indistinguishable across multiple sessions and cost is meaningfully lower.
-4. **C3: overflow rollback.** A cleaner overflow recovery than falling back to
+3. **C3: overflow rollback.** A cleaner overflow recovery than falling back to
    the host's default compaction: branch the session leaf back to the last
    transmissible message, compact, then retry. Adopt only if overflow frequency
    matters, and note that the rollback rewrites the window, so it belongs at a
    commit boundary.
-5. **Token estimation.** A model that reports no usage keeps the constant ratio,
+4. **Token estimation.** A model that reports no usage keeps the constant ratio,
    and a model switch mid-session keeps the previous session's ratio until the
    store reopens.
-6. **The believed window.** A corrected window still reads whatever
+5. **The believed window.** A corrected window still reads whatever
    `ctx.getContextUsage()` reports, so the open question is whether the host
    should report a figure it has not measured. Separating a resume from a model
    switch as the trigger still needs a reproduction; the guard covers both
    because it reads the context rather than the triggers.
-7. **Summarizer spend.** Both caps rest on one session's measurements, and a
+6. **Summarizer spend.** Both caps rest on one session's measurements, and a
    per-turn cap is a different decision from a per-pass one. A provider that
    alternates failure and success is never capped by the per-pass failure
    counter, because a usable answer resets it, and a span remembered for a
@@ -124,35 +118,35 @@ behind both.
    mechanical node gets one improvement. The next evidence gate is whether
    eight windows remain enough after the next real compaction, or whether the
    window count itself needs a setting.
-8. **The stub floor.** A 20-node frontier costs about 1,650 tokens at any budget,
+7. **The stub floor.** A 20-node frontier costs about 1,650 tokens at any budget,
    because a stub is about 79 tokens (a 200-character preview, the elision
    marker, and the header). Condensing further or a cheaper stub both move a
    paper property rather than a number.
-9. **A claimed range.** A range another live run claimed is still paid for
+8. **A claimed range.** A range another live run claimed is still paid for
    before the claim is known.
-10. **A third consumer: DeepSeek.** OpenCode v2 shipped on its own adapter
-    (`packages/opencode`); the live gate and the two host limits (a child-session
-    reader, estimated summarizer usage) are in
-    [the tools](../apps/docs/content/reference/tools.mdx) and
-    [the settings](../apps/docs/content/reference/opencode-settings.mdx).
-    The adapter for the DeepSeek harness is in `packages/deepseek`. It had one run with a real
-    model. Open are a comparison in which the harness alone compacts too, how good the
-    summaries are, and macOS and Windows. [The comparison](../apps/docs/content/compare.mdx)
-    covers Pi and OpenCode on one audited page.
-    **Claude Code and Codex**, read on 30 December 2026. The hooks of
-    [Codex](https://learn.chatgpt.com/docs/hooks) can add context and stop a
-    compaction, and can't replace older messages or give the summary. The
-    [hooks of Claude Code](https://code.claude.com/docs/en/hooks) can't either, but
-    its mods can: the event `session.compact` in
-    [their types](https://github.com/anthropics/claude-code/blob/main/mods/types/claude-code.d.ts)
-    takes messages of a plugin as its answer, and `$.session.compact()` starts one
-    between turns. Before each request (`turn.step`), the messages stay the engine's.
-    So an adapter could work at compactions. Nobody has tried it.
-11. **The gallery asset.** A `video` (mp4, hover-autoplay) or
+9. **A third consumer: DeepSeek.** OpenCode v2 shipped on its own adapter
+   (`packages/opencode`); the live gate and the two host limits (a child-session
+   reader, estimated summarizer usage) are in
+   [the tools](../apps/docs/content/reference/tools.mdx) and
+   [the settings](../apps/docs/content/reference/opencode-settings.mdx).
+   The adapter for the DeepSeek harness is in `packages/deepseek`. It had one run with a real
+   model. Open are a comparison in which the harness alone compacts too, how good the
+   summaries are, and macOS and Windows. [The comparison](../apps/docs/content/compare.mdx)
+   covers Pi and OpenCode on one audited page.
+   **Claude Code and Codex**, read on 30 December 2026. The hooks of
+   [Codex](https://learn.chatgpt.com/docs/hooks) can add context and stop a
+   compaction, and can't replace older messages or give the summary. The
+   [hooks of Claude Code](https://code.claude.com/docs/en/hooks) can't either, but
+   its mods can: the event `session.compact` in
+   [their types](https://github.com/anthropics/claude-code/blob/main/mods/types/claude-code.d.ts)
+   takes messages of a plugin as its answer, and `$.session.compact()` starts one
+   between turns. Before each request (`turn.step`), the messages stay the engine's.
+   So an adapter could work at compactions. Nobody has tried it.
+10. **The gallery asset.** A `video` (mp4, hover-autoplay) or
     `image` field per the Pi packages documentation: a long session, context
     filling, the swap notification, then `lcm_expand_query` recovering verbatim
     content. Highest-leverage item for adoption, zero functional ROI.
-12. **An OpenCode cockpit (deferred, wont-fix for V2).** The host exposes a
+11. **An OpenCode cockpit (deferred, wont-fix for V2).** The host exposes a
     TUI extension point with slot mounts (including `session.panel`), so the
     earlier no-surface gate is stale; the lifecycle commands still cover
     backup, export, import, diagnose, migrate, and gc, but not the editable
@@ -160,7 +154,7 @@ behind both.
     in [the comparison](../apps/docs/content/compare.mdx).
     A separate TUI plugin could reuse the same command core. Evidence gate: a
     live session changes one option through a TUI and persists it without a restart.
-13. **A human DAG visualizer plus console (`packages/viz`, opt-in).** A side
+12. **A human DAG visualizer plus console (`packages/viz`, opt-in).** A side
     package that reads stores read only and shows the DAG a human can click,
     plus a console that runs the same views the recall tools run. Base shape:
     zero runtime dep CLI with `dump` (one self contained HTML file, inline
@@ -281,8 +275,8 @@ Each of these was verified in peer source and is worth doing only with a reason.
 **All three packages are unscoped.** `pi-lossless` is the Pi adapter,
 `opencode-lossless` is the OpenCode v2 adapter, and `lossless-core`
 is the engine. A `@stainless-code/` scope arrives only on a real collision, and
-then it arrives once, for every package at the same time. `pi-lossless` 0.1.0 and `lossless-core` 0.1.0 are
-published; `opencode-lossless` is pending its first release. The unscoped `lossless` on npm is an unrelated published
+then it arrives once, for every package at the same time. All three are
+published. The unscoped `lossless` on npm is an unrelated published
 package, which is what the harness prefix is for; and the docs app is already
 scoped and private (`@stainless-code/lossless-docs`), so scoping stays a
 decision available rather than one made by accident. What would force the scope

@@ -1,6 +1,6 @@
 // #region code
 …
-  integrity: 11 checks, 1 finding(s)
+  integrity: 10 checks, 1 finding(s)
     coverage (info): 23 x 23 of 36 message(s) have no leaf yet
 …
   summarizer: auto

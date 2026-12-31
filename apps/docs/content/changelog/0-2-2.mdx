@@ -1,0 +1,25 @@
+---
+title: Lossless 0.2.2
+seo:
+  title: Lossless 0.2.2, what changed
+description: "Old messages are replaced again on Node 22.19, on Node 23, and on Node 24.0 to 24.6. With any other version, nothing changes."
+type: changelog
+slug: changelog/0-2-2
+date: 2026-12-30
+changelog:
+  version: 0.2.2
+---
+
+## Fixed
+
+- **Old messages are replaced again on some versions of Node:** 22.19, 23, and 24.0 to 24.6. With Lossless 0.2.0 and 0.2.1, Pi paid for summaries there and never used them, and showed `column index out of range`. `node --version` says which one you have.
+
+The program `opencode` wasn't affected, because it brings along what it runs on. Only an OpenCode that runs from its SDK, on Node 24.0 to 24.6, had the fault.
+
+## Packages
+
+| For | Package | Version |
+| --- | --- | --- |
+| Pi | `pi-lossless` | [0.1.10](https://github.com/stainless-code/lossless/releases/tag/pi-lossless%400.1.10) |
+| OpenCode | `opencode-lossless` | [0.1.8](https://github.com/stainless-code/lossless/releases/tag/opencode-lossless%400.1.8) |
+| Your own agent | `lossless-core` | [0.2.2](https://github.com/stainless-code/lossless/releases/tag/lossless-core%400.2.2) |

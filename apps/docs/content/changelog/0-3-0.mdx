@@ -1,0 +1,38 @@
+---
+title: Lossless 0.3.0
+seo:
+  title: Lossless 0.3.0, what changed
+description: "A search reaches 300 earlier sessions, finds parts of words, and works in Chinese, Japanese, Korean and Thai."
+type: changelog
+slug: changelog/0-3-0
+date: 2026-12-31
+changelog:
+  version: 0.3.0
+---
+
+## Improved
+
+- **A search over earlier sessions reaches the 300 newest,** and before it was 20. It still ends after 1.5 seconds, and says [what it didn't read](/guides/earlier-sessions#where-it-stops).
+- **A search finds parts of words,** such as `RefreshGuard` in `tokenRefreshGuard`. It works in Chinese, Japanese, Korean and Thai, too, and in the part of a very long message that it left out before.
+- **OpenCode tells projects apart.** The scope `sessions` searches the same project, and `all_sessions` searches all of them, [as in Pi](/guides/earlier-sessions#which-sessions-are-searched).
+- **Patterns know letters of all languages,** with `\p{L}` or `\p{Script=Han}`.
+
+## Fixed
+
+- **What you took back doesn't reach the model in a summary any more.** That could happen after an undo in OpenCode, and after `/tree` in Pi, when the summary was written already. If you take back only the last messages, no new summary is needed.
+- **A search doesn't confirm a guess at a masked key.** What it finds, the order and the count come from the text outside of the mask. That helps against accidents. [It isn't a lock](/guides/secrets#what-lossless-does-with-it).
+- **`/lossless-gc` doesn't wait without end.** When OpenCode gives no answer for five seconds, the stores stay, and it says so.
+
+## Look at this before you update
+
+- **OpenCode: `sessions` finds less than before,** because it leaves out other projects. If you miss something, ask for `all_sessions`.
+- **A `pattern` can take longer in a long session,** because all of it is masked first. And `NEAR` leaves out messages with something masked in them.
+- **If you use `lossless-core` in your own agent,** `searchSessions` answers with `stopped`, `readInFull` and `textStopped` in place of `truncated`. It looks into the text only when you give it `redact`. `listSessions` lists all sessions, unless you give it a `limit`.
+
+## Packages
+
+| For | Package | Version |
+| --- | --- | --- |
+| Pi | `pi-lossless` | [0.1.11](https://github.com/stainless-code/lossless/releases/tag/pi-lossless%400.1.11) |
+| OpenCode | `opencode-lossless` | [0.1.9](https://github.com/stainless-code/lossless/releases/tag/opencode-lossless%400.1.9) |
+| Your own agent | `lossless-core` | [0.3.0](https://github.com/stainless-code/lossless/releases/tag/lossless-core%400.3.0) |

@@ -6,7 +6,7 @@
 
 **Long sessions in OpenCode v2: the old part becomes short summaries, and your agent can still look up the exact words.**
 
-A model can only read so much at once. When a session gets too long, OpenCode writes a summary and goes on with that, and what the summary leaves out is gone for the model. Lossless keeps every message in a file on your computer. The model gets summaries with numbers, and a search that leads back to the original.
+A model can only read so much at once. When a session gets too long, OpenCode writes a summary and goes on with that, and what the summary leaves out is gone for the model. Lossless keeps the text of the session in a file on your computer. The model gets summaries with numbers, and a search that leads back to the original.
 
 **It asks models on your account.** Once a conversation comes near the swap point, its older
 messages go to a summarizer, in many small requests that OpenCode alone would not make: about one
@@ -18,6 +18,8 @@ input. We have not measured it with a real model. Name a cheaper model in `summa
 ## Install
 
 <!-- page: agents/opencode#install-it -->
+
+It needs OpenCode v2. `opencode --version` says which one you have.
 
 ```sh
 opencode plugin add opencode-lossless
@@ -80,13 +82,13 @@ OpenCode prepares a summary before the context is full. With a context of 128,00
 
 They can still cost more than the one request of OpenCode: they are several small ones, and those can't use the cache of your provider. To pay less, [name a smaller model](https://stainless-code.com/lossless/settings/summary-model).
 
-Then it writes summaries in the background, while you go on. When they are ready, the next request has them in place of the old part. About 20,000 tokens at the end stay as they are. The model gets a number for each summary, and a note that it can look things up.
+From 70 percent on, Lossless writes them in the background, while you go on. When they are ready, the next request has them in place of the old part. About 20,000 tokens at the end stay as they are. The model gets a number for each summary, and a note that it can look things up.
 
 Lossless compares with the size that OpenCode knows for your model. If OpenCode knows none, it takes 128,000 tokens, and you can [set the right number](https://stainless-code.com/lossless/settings/when-to-replace#when-the-size-is-unknown).
 
 ### And OpenCode's own compaction?
 
-It still works. When it comes first, OpenCode takes the summaries of Lossless instead of writing its own. If there are none, it does it the way it always did.
+It still works. When it comes first, OpenCode takes the summaries of Lossless instead of writing its own. If Lossless is still writing them, it waits for that. If there are none and none can be written, OpenCode writes its own.
 
 You can also have the summaries written now, and not at 70 percent, with `/lossless-pass`.
 
@@ -99,7 +101,7 @@ You can also have the summaries written now, and not at 70 percent, with `/lossl
 - **It doesn't make the context larger.** The model reads as much as before, and gets the rest when it asks.
 - **It doesn't promise a smaller bill.** Summaries are requests to a model. With many tools, a session cost more than without Lossless. A chat cost about the same. [What it costs](https://stainless-code.com/lossless/start/cost) has the numbers.
 - **It doesn't remember for you between sessions.** A new session starts empty. The model can [search earlier ones](https://stainless-code.com/lossless/guides/earlier-sessions), when you ask for it.
-- **It doesn't keep everything in OpenCode.** All text is there, but pictures and thinking aren't. [What is kept, and what isn't](https://stainless-code.com/lossless/concepts/what-is-kept) is the whole list.
+- **It doesn't keep everything in OpenCode.** Pictures and thinking aren't there, and neither is what OpenCode had compacted before you installed Lossless. [What is kept, and what isn't](https://stainless-code.com/lossless/concepts/what-is-kept) is the whole list.
 
 <!-- end -->
 
@@ -111,7 +113,7 @@ You can also have the summaries written now, and not at 70 percent, with `/lossl
 opencode plugin remove opencode-lossless
 ```
 
-Your sessions stay as they are, and OpenCode writes its own summaries again. The files of Lossless stay in `~/.local/share/opencode/lossless` until you delete this folder. On Windows, it is in `%LOCALAPPDATA%\opencode\lossless`.
+OpenCode writes its own summaries again. If it has compacted a session with the ones of Lossless, those stay in that session. The files of Lossless stay in `~/.local/share/opencode/lossless` until you delete this folder. On Windows, it is in `%LOCALAPPDATA%\opencode\lossless`.
 
 <!-- end -->
 

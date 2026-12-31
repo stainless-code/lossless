@@ -29,7 +29,7 @@ The text in them is **not encrypted**. Whoever can read your files can read your
 
 ## What is in it
 
-Everything that was said: your messages, the answers, and what tools gave back, such as files that were read. A key that a tool printed is in there as well. [A key ended up in the session](/guides/secrets) says what to do then.
+What was said: your messages, the answers, and what tools gave back, such as files that were read. A key that a tool printed is in there as well. [A key ended up in the session](/guides/secrets) says what to do then.
 
 It is a normal SQLite file. Any program for SQLite opens it. Please only read: Lossless checks what it finds, and a change from outside can break that.
 
@@ -57,7 +57,7 @@ For `lcm.json` and the log, it depends: if they are in `~/.pi/agent` already and
 
 <View title="OpenCode">
 
-Set `sidecarDir` to a folder of your choice, with its whole path:
+Set `sidecarDir` to a folder of your choice. Put its whole path in place of `/Users/ada/lossless`:
 
 {/* example: output/settings/opencode/folder/opencode.json */}
 
@@ -74,8 +74,10 @@ Set `sidecarDir` to a folder of your choice, with its whole path:
 
 {/* end */}
 
-Without it, the folder follows `XDG_DATA_HOME`, if you have set that.
+You have to be allowed to write there. Otherwise the plugin doesn't load, its commands are missing, and only the output of the OpenCode server says why.
 
-A path that starts with `./` is a folder in your project. Then add it to `.gitignore`: your whole conversation is in there.
+Without this option, the folder follows `XDG_DATA_HOME`, if you have set that.
+
+A path that starts with `./` or `~` doesn't do what you may expect. `./` begins where the server of OpenCode was started, and for the one in the background that is your home folder. If it ends up in a project, add it to `.gitignore`: your conversation is in there.
 
 </View>

@@ -1,0 +1,13 @@
+{
+  "plugins": [
+    {
+      "package": "opencode-lossless",
+      "options": { "summarizer": "anthropic/claude-haiku-5-5" }
+    }
+  ],
+  "providers": {
+    "anthropic": {
+      "settings": { "headerTimeout": 120000, "chunkTimeout": 300000 }
+    }
+  }
+}
