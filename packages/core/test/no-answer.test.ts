@@ -19,6 +19,8 @@ const refused = (reason: string): ModelAnswer => ({ ...NOTHING, reason, unanswer
 const summary: ModelAnswer = { outcome: "answer", text: "summary", stop: "stop", usage: undefined };
 const soon = (ms = 5) => new Promise((resolve) => setTimeout(resolve, ms));
 
+const PARTS = ["a", "b", "c", "d"].map((part) => `a/one part-${part}`);
+
 type Reply = (part: string, nth: number) => ModelAnswer | Promise<ModelAnswer>;
 
 /** The models by name, in the order of the list, and what each one replies to a part. */
@@ -75,12 +77,33 @@ test("no answer: a model that answered nothing is asked once, and the pass is ov
   );
 });
 
-test("no answer: calls side by side wait once, and nothing is asked after them", async () => {
+test("no answer: calls side by side are followed by a lone one, and by nothing more", async () => {
   const { asked, ask, capped } = pass({ "a/one": () => NOTHING });
   await ask("a", "b", "c", "d");
   await ask("a", "e");
-  assert.deepEqual(asked, ["a/one part-a", "a/one part-b", "a/one part-c", "a/one part-d"]);
-  assert.equal(capped().length, 1);
+  assert.deepEqual(asked.slice(0, 4), PARTS.slice(0, 4));
+  assert.deepEqual(asked.slice(4), ["a/one part-a"], "the second wait is the last one");
+  assert.deepEqual(
+    capped().map((row) => row.category),
+    ["no-answer"],
+  );
+});
+
+test("no answer: a model that is still loading loses nothing", async () => {
+  // Nothing is answered while it loads, so all calls side by side wait in vain.
+  let isLoaded = false;
+  const { asked, ask, capped } = pass({
+    "a/one": async () => {
+      if (isLoaded) return summary;
+      await soon(20);
+      isLoaded = true;
+      return NOTHING;
+    },
+    "b/two": () => summary,
+  });
+  assert.deepEqual(await ask("a", "b", "c", "d"), ["summary", "summary", "summary", "summary"]);
+  assert.deepEqual(asked, [...PARTS.slice(0, 4), ...PARTS.slice(0, 4)], "and by the same model");
+  assert.equal(capped().length, 0);
 });
 
 test("no answer: when others were answered, the missing one is asked once more", async () => {
@@ -164,10 +187,17 @@ test("no answer: the next summarizer of the list gets its turn, and keeps it", a
   assert.deepEqual(await ask("c", "d"), ["summary", "summary"]);
   assert.deepEqual(
     asked.filter((call) => call.startsWith("a/one")),
-    ["a/one part-a", "a/one part-b"],
-    "only the calls that were on their way already",
+    ["a/one part-a", "a/one part-b", "a/one part-a"],
+    "side by side, and once alone",
   );
   assert.equal(capped().length, 0);
+});
+
+test("no answer: a silent list, asked side by side, waits once more for each model", async () => {
+  const { asked, ask } = pass({ "a/one": () => NOTHING, "b/two": () => NOTHING });
+  await ask("a", "b");
+  await ask("c");
+  assert.deepEqual(asked, ["a/one part-a", "a/one part-b", "a/one part-a", "b/two part-a"]);
 });
 
 test("no answer: a list of silent models ends the pass after one wait for each", async () => {
