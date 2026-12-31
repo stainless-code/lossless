@@ -99,6 +99,8 @@ One case remains: two installs of OpenCode share this folder, and both have the 
 
 ## Then delete
 
+`--apply` deletes only what the last list has shown. If you haven't looked, it deletes nothing. A list is good for one `--apply`, and a restart forgets it. In Pi, `/new` does, too. What comes up later has to be on a list first.
+
 <View title="Pi">
 
 ```text
@@ -114,6 +116,16 @@ Each one is exported to ~/.pi/agent/lcm/lcm-export-gc-2026-12-30T14-05-00-000Z-<
 
 {/* end */}
 
+Without a list, the answer is:
+
+{/* example: output/pi/gc-no-list.txt */}
+
+```txt
+LCM gc: nothing was deleted. Run `/lcm gc` first and look at its list: `--apply` deletes only what stands there.
+```
+
+{/* end */}
+
 </View>
 
 <View title="OpenCode">
@@ -121,6 +133,8 @@ Each one is exported to ~/.pi/agent/lcm/lcm-export-gc-2026-12-30T14-05-00-000Z-<
 ```text
 /lossless-gc --apply
 ```
+
+If you looked with `--older-than` or `--session`, take the command from the last line of the list: it has the same flags. With `--session` and its number, it needs no list, because you name the session yourself.
 
 The session that you type this in is never deleted, and neither is one that was used in the last 60 minutes.
 

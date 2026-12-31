@@ -1,0 +1,33 @@
+---
+title: Lossless 0.3.5
+seo:
+  title: Lossless 0.3.5, what changed
+description: "A clean-up deletes only what its last list has shown, and the report doesn't call a short message a failure any more."
+type: changelog
+slug: changelog/0-3-5
+date: 2026-12-31
+changelog:
+  version: 0.3.5
+---
+
+## Look at this before you update
+
+- **`/lcm gc --apply` and `/lossless-gc --apply` delete nothing until you have looked.** Type the command without `--apply` first. A list is good for one `--apply`, and a restart forgets it, in Pi also `/new`. `/lossless-gc --session` with a number needs no list.
+
+## Improved
+
+- **A clean-up deletes only what its last list has shown.** Before, it searched again, and took a session, too, that you had deleted after you looked. It still checks each one again, and says how many others there are. [Clean up old sessions](/guides/clean-up#then-delete) has the whole way.
+- **OpenCode: the list ends with the command to type,** with the flags that you used, such as `--older-than`.
+- **The report doesn't count a short message as a failure.** When no summary is shorter than the message, it stays there whole, and [has words of its own](/guides/look-inside#what-did-it-cost).
+
+## For your own agent
+
+- **`runPass` in `lossless-core`** runs a pass as the packages for Pi and OpenCode do. [Writing summaries](/reference/api/summaries) has it, with `PassIncomplete`.
+
+## Packages
+
+| For | Package | Version |
+| --- | --- | --- |
+| Pi | `pi-lossless` | [0.1.16](https://github.com/stainless-code/lossless/releases/tag/pi-lossless%400.1.16) |
+| OpenCode | `opencode-lossless` | [0.1.15](https://github.com/stainless-code/lossless/releases/tag/opencode-lossless%400.1.15) |
+| Your own agent | `lossless-core` | [0.3.5](https://github.com/stainless-code/lossless/releases/tag/lossless-core%400.3.5) |

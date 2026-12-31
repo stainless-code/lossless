@@ -23,13 +23,13 @@ The outputs on this page come from one session, played in both programs: somebod
 
 <View title="Pi">
 
-In Pi with `pi-lossless` 0.1.15, they are parts of one command, `/lcm`. The answer appears in Pi and doesn't go to the model.
+In Pi with `pi-lossless` 0.1.16, they are parts of one command, `/lcm`. The answer appears in Pi and doesn't go to the model.
 
 </View>
 
 <View title="OpenCode">
 
-In OpenCode v2 with `opencode-lossless` 0.1.14, their names start with `/lossless-`. OpenCode gives a plugin no way to show you a text, so the answer goes to the model as a message. **Each command costs a request.**
+In OpenCode v2 with `opencode-lossless` 0.1.15, their names start with `/lossless-`. OpenCode gives a plugin no way to show you a text, so the answer goes to the model as a message. **Each command costs a request.**
 
 </View>
 
@@ -204,7 +204,7 @@ Type `/lossless-report`:
 projections: 21 (quiet 15, swap 1, reapply 4, kick 1); kick: summary-missing 1
 checkpoints: 1 written, 0 skipped, 0 failed; last #1,#2,#3,#4 (4631 chars)
 …
-summary nodes: 12 stored (11 leaf, 1 condensed), 0 replaced, 0 skipped-existing; level-3 fallback 1 of 12 stored-node writes (8.3%)
+summary nodes: 12 stored (11 leaf, 1 condensed), 0 replaced, 0 skipped-existing; level-3 fallback 0 of 12 stored-node writes (0.0%); 1 short text kept whole, because no summary was shorter
 …
 recall: lcm_grep 1 (hit 1)
 …
@@ -215,7 +215,7 @@ last decision: reapply at 0.491 occupancy (62882 tokens)
 
 - **`projections`**: what happened before each request. `quiet` left it alone, `swap` replaced the old part, `reapply` used the same summaries again, and `kick` started to write new ones.
 - **`checkpoints`**: how often OpenCode asked Lossless for the text of its own compaction. It can do that long before the context is full.
-- **`summary nodes`**: 12 summaries were written. `level-3 fallback` counts those that no model wrote. Here it is one short message that stands there as it is.
+- **`summary nodes`**: 12 summaries were written. `level-3 fallback` counts texts that were cut because the model failed. A `short text kept whole` is no failure: no summary was shorter than the message, so it stands there itself. Lines from before 0.1.15 still count it as a fallback.
 - **`recall`**: how often the agent looked something up, and whether it found something.
 - **`no answer`**: isn't in this one. It appears when OpenCode has waited in vain for the model that writes the summaries, and [you can make that shorter](/settings/summary-model#when-it-never-answers-in-opencode).
 - **`last decision`**: how full the context was at the last request, here 49.1%.

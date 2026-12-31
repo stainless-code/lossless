@@ -104,6 +104,28 @@ The host package's version, resolved from the caller's own module
 export declare function hostVersion(hostPackage: string, from: string | URL): string;
 ```
 
+### isFallback
+
+A summary that is only a cut text. A short text that stands there whole is none.
+
+```ts
+export declare function isFallback(row: {
+  readonly kind?: unknown;
+  readonly isWhole?: unknown;
+}): boolean;
+```
+
+### keptWholeLine
+
+Says what the fallbacks do not count, or nothing.
+
+```ts
+export declare function keptWholeLine(rows: ReadonlyArray<{
+  readonly kind?: unknown;
+  readonly isWhole?: unknown;
+}>): string;
+```
+
 ### metricsFilePath
 
 The live metrics file inside a sidecar directory.
@@ -1162,6 +1184,9 @@ export type SummaryFallbackStoredRow = LcmRowBase & {
   sourceChars: number;
   /** Absent on rows written before the node id rode along. */
   summaryId?: number;
+  /** Nothing was cut: the source is so short that no summary of it was shorter. Then this
+   * is no failure. Absent otherwise, and on rows from before this was recorded. */
+  isWhole?: true;
 };
 ```
 
