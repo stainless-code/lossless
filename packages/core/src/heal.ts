@@ -136,8 +136,15 @@ export interface HealCounts {
   leftOut: number;
 }
 
+export interface HealEstimate {
+  requests: number;
+  inputTokens: number;
+}
+
 export interface HealOutcome {
   dryRun: boolean;
+  /** What repairing everything would cost. Only of a dry run. */
+  estimate?: HealEstimate;
   stop: HealStopReason;
   /** The effective map window for this run, in estimated tokens. */
   sourceTokens: number;
@@ -270,6 +277,7 @@ export async function runHeal(
   if (dryRun) {
     const outcome: HealOutcome = {
       dryRun: true,
+      estimate: estimateOf(store, plan.candidates, sourceTokens),
       stop: "dry-run",
       sourceTokens,
       callBudgetTokens,
@@ -751,6 +759,44 @@ function isMechanicalText(node: SummaryNode, prefix: string): boolean {
   return node.quality === "mechanical" || (prefix.length > 0 && node.text.startsWith(prefix));
 }
 
+/** What a repair of everything would ask a model, before anybody pays for it. A long
+ * source goes in several windows, and their answers are put together in one more. */
+function estimateOf(
+  store: HealStore,
+  candidates: readonly HealCandidate[],
+  windowTokens: number,
+): HealEstimate {
+  let requests = 0;
+  let inputTokens = 0;
+  for (const { id } of candidates) {
+    const { messages, summaries } = store.summarySources(id);
+    const size =
+      store.messagesByIds(messages).reduce((sum, message) => sum + message.tokens, 0) +
+      summaries.reduce((sum, child) => sum + (store.getSummary(child)?.tokens ?? 0), 0);
+    const windows = Math.max(1, Math.ceil(size / windowTokens));
+    requests += windows + (windows > 1 ? 1 : 0);
+    inputTokens += size;
+  }
+  return { requests, inputTokens };
+}
+
+/** The same words in every host. */
+export function healPreview({ counts, estimate }: HealOutcome, command: string): string {
+  const left = leftOutNote(counts);
+  if (counts.candidates === 0 || estimate === undefined) {
+    return `LCM heal dry-run: no truncated summaries or stale ancestors; nothing to repair.${left}`;
+  }
+  const number = (value: number): string => value.toLocaleString("en-US");
+  return `LCM heal dry-run: ${counts.tainted} damaged summary(s) and ${counts.candidates - counts.tainted} built on them. Writing them again takes about ${number(estimate.requests)} request(s) to your model with ${number(estimate.inputTokens)} tokens of input. \`${command}\` does it. One run can stop at its limit, and the next one goes on.${left}`;
+}
+
+/** Behind the result of a repair. */
+export function healNext({ counts }: HealOutcome): string {
+  return counts.repaired + counts.improved === 0
+    ? ""
+    : " The model sees them after the next compaction, for example with `/compact`. The search tools read them at once.";
+}
+
 /** Messages of which the model sees only cut text, because no summarizer answered. A tool
  * whose results the user wants shortened does not count, and neither does a cut that
  * left nothing out. */
@@ -823,7 +869,8 @@ export function cutText(count: number, command: string): string {
   return (
     `LCM: the summary of ${messages} in this session is only cut text, because the summarizer did not answer. ` +
     `The model does not see most of ${them}. Nothing is lost: every message is stored, and the model can search and read ${them}. ` +
-    `\`${command}\` writes the missing summaries. It asks your model, which can cost money.`
+    `\`${command}\` writes the missing summaries, and the next compaction puts them into the conversation. ` +
+    `It asks your model, which can cost money. Without \`--apply\` it only says how many requests that takes.`
   );
 }
 

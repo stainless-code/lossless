@@ -153,7 +153,7 @@ async function writeCuts(path: string, entries: Entry[]): Promise<void> {
 }
 
 test("cuts: a session that has some says so once, and heal repairs them", async () => {
-  const { compact, start, lcm, told, path } = pi();
+  const { compact, start, lcm, told, path, model } = pi();
   const entries = range(1, 25);
   await writeCuts(path, entries.slice(0, 24));
   await start(entries);
@@ -166,7 +166,14 @@ test("cuts: a session that has some says so once, and heal repairs them", async 
   await lcm(entries, "status");
   assert.equal(about().length, 2, "but whenever somebody asks");
 
+  // Before anybody pays, it says how much that is about.
+  await lcm(entries, "heal");
+  const [, promised] = /about (\d+) request\(s\)/.exec(told.at(-1)!)!;
+  const before = model.asked.length;
   for (let run = 0; run < 4; run += 1) await lcm(entries, "heal --apply");
+  const paid = model.asked.length - before;
+  assert.ok(Math.abs(paid - Number(promised)) <= 2, `${promised} promised, ${paid} paid`);
+  assert.ok(told.some((text) => /repaired [1-9].* after the next compaction/.test(text)));
   told.length = 0;
   await lcm(entries, "status");
   assert.deepEqual(about(), []);

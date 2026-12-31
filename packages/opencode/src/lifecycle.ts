@@ -11,6 +11,8 @@ import { basename, dirname, join, resolve } from "node:path";
 
 import {
   errorText,
+  healNext,
+  healPreview,
   leftOutNote,
   LcmStore,
   makeRedactConfigAdapter,
@@ -849,15 +851,11 @@ export function dumpCommand(deps: LifecycleDeps): CommandDefinition {
 }
 
 export function healReport(outcome: HealOutcome): string {
+  if (outcome.dryRun) return healPreview(outcome, "/lossless-heal --apply");
   const left = leftOutNote(outcome.counts);
-  if (outcome.dryRun) {
-    return outcome.counts.candidates === 0
-      ? `LCM heal dry-run: no truncated summaries or stale ancestors; nothing to repair.${left}`
-      : `LCM heal dry-run: ${outcome.counts.candidates} candidate(s), ${outcome.counts.tainted} tainted, ${outcome.sourceTokens} source tokens; run \`/lossless-heal --apply\` to repair.${left}`;
-  }
   const stop = outcome.stop === "done" ? "" : ` (stopped: ${outcome.stop})`;
   const changed = outcome.counts.changed === 0 ? "" : `, changed ${outcome.counts.changed}`;
   const blockedSource =
     outcome.counts.blockedSource === 0 ? "" : ` (${outcome.counts.blockedSource} source)`;
-  return `LCM heal: repaired ${outcome.counts.repaired} clean, improved ${outcome.counts.improved}, failed ${outcome.counts.failed}, blocked ${outcome.counts.blocked}${blockedSource}${changed}, remaining ${outcome.counts.notAttempted}; ${outcome.calls} model call(s)${stop}.${left}`;
+  return `LCM heal: repaired ${outcome.counts.repaired} clean, improved ${outcome.counts.improved}, failed ${outcome.counts.failed}, blocked ${outcome.counts.blocked}${blockedSource}${changed}, remaining ${outcome.counts.notAttempted}; ${outcome.calls} model call(s)${stop}.${healNext(outcome)}${left}`;
 }
