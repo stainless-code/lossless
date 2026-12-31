@@ -1,0 +1,5 @@
+# Installing the bundle mounts the plugin. The harness keeps its own compaction:
+# nothing here replaces or disables one of its rows.
+- insert:
+    - id: deepseek-lossless
+      name: deepseek-lossless

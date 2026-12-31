@@ -1,0 +1,182 @@
+/** The real services of the harness with a stand-in model: its session store, its
+ * session files, its agent loop. Only the network is missing. */
+
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { Context } from "@deepseek-ai/cordis";
+import type { Agent } from "@deepseek-ai/dsh-agent";
+import AgentLoop from "@deepseek-ai/dsh-agent-loop";
+import { mountAgentLoopTestDependencies } from "@deepseek-ai/dsh-agent-loop-testkit";
+import { createUserMessage, LlmAdapter } from "@deepseek-ai/dsh-llm";
+import type { ContentBlock, GenerateOptions, StreamChunk } from "@deepseek-ai/dsh-llm";
+import type { Session, SessionEvent, SessionId } from "@deepseek-ai/dsh-session";
+import type { SessionForkMeta } from "@deepseek-ai/dsh-session-data";
+import * as SessionFiles from "@deepseek-ai/dsh-session-persistence-jsonl";
+import { defineTool } from "@deepseek-ai/dsh-tools";
+import { LcmStore, sidecarPathFor, type StoredMessage } from "lossless-core";
+
+import * as lossless from "../../src/index.ts";
+
+export type Reply =
+  | string
+  | { readonly tool: string; readonly args: object; readonly say?: string };
+
+function chunksOf(reply: Reply, callId: string): StreamChunk[] {
+  const blocks: ContentBlock[] = [];
+  if (typeof reply === "string") blocks.push({ type: "text", text: reply });
+  else {
+    if (reply.say !== undefined) blocks.push({ type: "text", text: reply.say });
+    blocks.push({
+      type: "tool-call",
+      id: callId as never,
+      name: reply.tool,
+      arguments: JSON.stringify(reply.args),
+    });
+  }
+  return [
+    ...blocks.flatMap((block, index): StreamChunk[] => [
+      { type: "block-start", index, blockType: block.type } as StreamChunk,
+      block.type === "text"
+        ? { type: "text-delta", index, text: block.text }
+        : ({
+            type: "tool-call-delta",
+            index,
+            id: callId,
+            name: (block as { name: string }).name,
+            argumentsDelta: (block as { arguments: string }).arguments,
+          } as unknown as StreamChunk),
+      { type: "block-end", index, block } as StreamChunk,
+    ]),
+    { type: "usage", usage: { inputTokens: 10, outputTokens: 10 } },
+    { type: "finish", reason: { kind: typeof reply === "string" ? "stop" : "tool-calls" } },
+  ];
+}
+
+/** A model that says what the test wants, or `answer N` when it was told nothing. */
+export class StandIn extends LlmAdapter {
+  readonly replies: Reply[] = [];
+  readonly requests: GenerateOptions[] = [];
+  #count = 0;
+
+  override resolveModel(provider: string, model: string) {
+    return Promise.resolve({ provider, id: model, name: model });
+  }
+
+  override async *stream(options: GenerateOptions): AsyncIterable<StreamChunk> {
+    this.requests.push(options);
+    this.#count += 1;
+    yield* chunksOf(this.replies.shift() ?? `answer ${this.#count}`, `call-${crypto.randomUUID()}`);
+  }
+}
+
+export interface Host {
+  readonly ctx: Context;
+  readonly model: StandIn;
+  readonly dir: string;
+  readonly warnings: string[];
+  install(config?: lossless.Config): Promise<{ dispose(): Promise<void> }>;
+  open(id: string): Promise<Agent>;
+  resume(id: string): Promise<Agent>;
+  fork(source: Session, id: string, at?: number, meta?: SessionForkMeta): Promise<Agent>;
+  stop(): Promise<void>;
+}
+
+/** Folders that one test keeps over several starts of the harness. */
+export function newHome(): string {
+  return mkdtempSync(join(tmpdir(), "lossless-dsh-"));
+}
+
+const ROUTE = { provider: "stand-in", model: "m" };
+
+export async function startHost(home: string): Promise<Host> {
+  const ctx = new Context();
+  const warnings: string[] = [];
+  const model = new StandIn();
+  const dir = join(home, "lossless");
+  await mountAgentLoopTestDependencies(ctx);
+  await ctx.plugin(SessionFiles, { root: join(home, "sessions") });
+  await ctx.plugin(AgentLoop, {});
+  ctx.effect(() => ctx.llm.registerAdapter([ROUTE.provider], model));
+  ctx.effect(() =>
+    ctx.tools.register(
+      defineTool({
+        name: "look",
+        description: "Look something up",
+        parameters: { what: { type: "string", required: true, description: "What" } },
+        output: {
+          schema: { type: "string" },
+          render: (_args, value) => [{ type: "text", text: value }],
+        },
+        execute: async ({ what }) => {
+          if (what === "nothing") throw new Error("there is nothing");
+          return `found ${what}`;
+        },
+      }),
+    ),
+  );
+  const warn = ctx.logger.warn.bind(ctx.logger);
+  ctx.logger.warn = ((...args: Parameters<typeof warn>) => {
+    warnings.push(args.map(String).join(" "));
+  }) as typeof warn;
+  return {
+    ctx,
+    model,
+    dir,
+    warnings,
+    install: async (config = { sidecarDir: dir }) => {
+      const fiber = await ctx.plugin(lossless, config);
+      return { dispose: () => fiber.dispose() };
+    },
+    open: async (id) =>
+      (await ctx.agents.create({ sessionId: id as SessionId, agentOptions: ROUTE })).agent,
+    resume: async (id) =>
+      (await ctx.agents.resume({ resumeSessionId: id as SessionId, agentOptions: ROUTE })).agent,
+    fork: async (source, id, at = source.seq - 1, meta = {}) => {
+      const data = await source.readonlyView().fork(id as SessionId, { at: at as never, meta });
+      return (await ctx.agents.createFromData(data, { agentOptions: ROUTE })).agent;
+    },
+    stop: () => ctx.fiber.dispose(),
+  };
+}
+
+export async function say(agent: Agent, content: string | ContentBlock[]): Promise<void> {
+  agent.followup(
+    createUserMessage({
+      content: typeof content === "string" ? [{ type: "text", text: content }] : content,
+      source: { kind: "user" },
+    }),
+  );
+  await agent.whenIdle();
+}
+
+/** The stored rows of one session, read from the file as another process would. */
+export function stored(dir: string, id: string): StoredMessage[] {
+  const store = new LcmStore(sidecarPathFor(dir, id), { readOnly: true });
+  try {
+    return store.allMessages();
+  } finally {
+    store.close();
+  }
+}
+
+/** What the sidecar must hold, told by the log alone and without the code under test:
+ * each message that joined at the end, except the system prompt. */
+export async function expectedIds(session: Session): Promise<string[]> {
+  return (await session.readEvents())
+    .filter((event) => (event as { surfaceOp?: unknown }).surfaceOp === "append")
+    .filter((event) => event.type !== "system/message")
+    .map(messageOf)
+    .filter((message) => message.content.length > 0)
+    .map((message) => message.id);
+}
+
+export function messageOf(event: SessionEvent): { id: string; content: ContentBlock[] } {
+  const data = event.data as { message?: unknown };
+  return (data.message ?? data) as { id: string; content: ContentBlock[] };
+}
+
+export async function until(isTrue: () => boolean): Promise<void> {
+  while (!isTrue()) await new Promise((resolve) => setTimeout(resolve, 2));
+}
