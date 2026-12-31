@@ -35,7 +35,7 @@
   },
   "scripts": {
     "pack:watch": "vp pack --watch",
-    "prepack": "vp pack",
+    "prepack": "vp pack && node ../../scripts/check-bundle.mjs",
     "prepublishOnly": "vp check && vp test && intent validate"
   },
   "devDependencies": {
