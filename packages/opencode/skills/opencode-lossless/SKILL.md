@@ -5,7 +5,7 @@ license: MIT
 metadata:
   type: composition
   library: "opencode-lossless"
-  library_version: "0.1.13"
+  library_version: "0.1.14"
 requires:
   - lossless
 sources:
