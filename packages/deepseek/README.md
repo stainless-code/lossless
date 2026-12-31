@@ -194,6 +194,11 @@ A session with an empty or damaged log stays, and so does a copy that you made o
 says how many files it keeps, and why. The export files lie beside the stored sessions and are not
 masked. `/lcm import` reads one into a new session. Delete them yourself if nothing should be left.
 
+Some files stay for good, because nobody can be sure about them any more: when the folder of the
+project was deleted too, or another machine had the session, also this one under an older host name.
+`/lcm gc` lists them by name. If you do not need one, end `dsh` and delete `<name>.sqlite` yourself,
+with `<name>.sqlite-wal` and `<name>.sqlite-shm` if they are there.
+
 They are there wherever the harness takes slash commands, such as in the web client. `dsh headless`
 and `dsh acp` take none. The harness has no place where a plugin can
 show a problem by itself, so in the web client `/lcm status` is where you see it.

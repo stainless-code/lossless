@@ -2,9 +2,10 @@
  * show what a new version changes before somebody meets it. Changes only the working
  * copy: `bun scripts/newest-dsh.ts [version]`, then `bun install`.
  *
- * In CI it also hands on `version` (the newest one), and `missed`: a version that the
- * npm tag `latest` or `next` leads to, and that `engines.dsh` does not accept. `dsh`
- * skips the plugin there until a release accepts it. */
+ * The newest one is what the npm tag `latest` or `next` leads to, so a version that people
+ * get. An alpha has to be named. In CI it also hands on `version`, and `missed`: such a
+ * version that `engines.dsh` does not accept. `dsh` skips the plugin there until a release
+ * accepts it. */
 
 import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
 
@@ -18,9 +19,8 @@ declare const Bun: {
 
 const MANIFEST = "packages/deepseek/package.json";
 const REGISTRY = "https://registry.npmjs.org";
-/** The tags that people install from, and the one for early versions. */
+/** The tags that people install from. */
 const TAGS = ["latest", "next"] as const;
-const EARLY = "alpha";
 
 async function fromRegistry(path: string): Promise<Record<string, unknown>> {
   const response = await fetch(`${REGISTRY}/${path}`);
@@ -34,7 +34,7 @@ const manifest = JSON.parse(text) as {
   devDependencies: Record<string, string>;
 };
 const tags = (await fromRegistry("-/package/@deepseek-ai/dsh/dist-tags")) as Record<string, string>;
-const offered = [...TAGS, EARLY].flatMap((tag) => tags[tag] ?? []);
+const offered = TAGS.flatMap((tag) => tags[tag] ?? []);
 const newest = offered.toSorted((a, b) => Bun.semver.order(a, b)).at(-1);
 const version = process.argv[2] ?? newest;
 if (version === undefined) throw new Error("the registry names no version of dsh");

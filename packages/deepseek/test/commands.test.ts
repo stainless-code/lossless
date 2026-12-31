@@ -193,7 +193,7 @@ test("gc deletes the files of deleted sessions, and only when it is told to", as
   expect(text).toContain("1 file of deleted sessions");
   expect(text).toContain("- gone,");
   expect(text).toContain("Kept: 1 file, because the session still exists.");
-  expect(text).toContain("Kept: 1 file, because the machine another had the session too.");
+  expect(text).toContain("Kept: 1 file, because the machine another had the session too: machine.");
   expect(text).toContain("Kept: 1 file, because used in the last 24 hours.");
   expect(sidecars().toSorted()).toEqual(
     ["exists", "gone", "machine", "young"].map((id) => `${id}.sqlite`),
@@ -254,6 +254,8 @@ test("a copy that somebody made of a sidecar stays, and so does any other file",
   for (const name of sidecars()) utimesSync(join(host.dir, name), old, old);
   const { list, applied } = await collect();
   expect(list).toContain("1 file of deleted sessions");
+  expect(list).toMatch(/because it is a copy: s\S+, s\S+\./);
+  expect(list).toContain("end dsh and delete <name>.sqlite in ");
   expect(applied).toContain("1 file deleted");
   expect(sidecars().toSorted()).toEqual(["notes.sqlite", "s-2026-12-01.sqlite", "s.backup.sqlite"]);
 });

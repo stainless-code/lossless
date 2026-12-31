@@ -1,7 +1,8 @@
 # The DeepSeek harness is a developer preview and changes often. This tries the adapter with
-# the newest version every morning. It is a workflow of its own, so it never blocks a merge.
+# the newest version that people get (the npm tags `latest` and `next`, no alpha) every morning.
+# It is a workflow of its own, so it never blocks a merge.
 #
-# It opens one issue for each version that people get and that the plugin does not work with:
+# It opens one issue for each of these versions that the plugin does not work with:
 # either `engines.dsh` leaves it out, or the tests fail with it.
 name: Newest dsh
 

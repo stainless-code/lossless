@@ -21,6 +21,7 @@ import {
   type StoreFate,
   undoneNote,
   UnreadablePlace,
+  USED_RECENTLY,
   writeWholeFile,
 } from "lossless-core";
 
@@ -194,16 +195,22 @@ async function gc(deps: CommandDeps, listed: Set<string>, rest: string): Promise
     return failed("The harness does not say which sessions it has, so nothing can be deleted.");
   }
   const gone: Array<{ id: string; path: string; size: number }> = [];
-  const kept = new Map<string, number>();
+  const kept = new Map<string, string[]>();
   for (const { id: stem, path } of listSidecarRefs(deps.dir)) {
     const fate = await fateOf(deps.mirror, files, stem, path);
     if (fate.why === undefined) {
       gone.push({ id: fate.id, path, size: dbFootprint(path)?.sizeBytes ?? 0 });
-    } else kept.set(fate.why, (kept.get(fate.why) ?? 0) + 1);
+    } else kept.set(fate.why, [...(kept.get(fate.why) ?? []), stem]);
   }
   const others = [...kept].map(
-    ([why, count]) => `Kept: ${countOf(count, "file")}, because ${why}.`,
+    ([why, stems]) =>
+      `Kept: ${countOf(stems.length, "file")}, because ${why}${NEEDED.has(why) ? "" : `: ${stems.join(", ")}`}.`,
   );
+  if ([...kept.keys()].some((why) => !NEEDED.has(why))) {
+    others.push(
+      `Those named here can stay for good, also when their session was deleted. If you do not need one, end dsh and delete <name>.sqlite in ${shown(deps.dir)} yourself, with its -wal and -shm if they are there.`,
+    );
+  }
   if (rest === "") {
     listed.clear();
     if (gone.length === 0) return done(["Nothing to delete.", ...others].join("\n"));
@@ -263,6 +270,9 @@ async function gc(deps: CommandDeps, listed: Set<string>, rest: string): Promise
 type Fate = { readonly id: string; readonly why?: undefined } | { readonly why: string };
 
 const EXISTS = "the session still exists";
+const IS_OPEN = "the session is open";
+/** Nobody has to do anything about these. */
+const NEEDED: ReadonlySet<string> = new Set([EXISTS, IS_OPEN, USED_RECENTLY]);
 
 /** Whether a sidecar may go, and otherwise why it stays. */
 async function fateOf(
@@ -279,7 +289,7 @@ async function fateOf(
   if (id === undefined || stemOf(id) !== stem) {
     return { why: fate.kind === "kept" && id === undefined ? fate.why : "it is a copy" };
   }
-  if (mirror.has(id)) return { why: "the session is open" };
+  if (mirror.has(id)) return { why: IS_OPEN };
   try {
     if (await files.has(id)) return { why: EXISTS };
   } catch {
