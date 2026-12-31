@@ -319,6 +319,9 @@ export type SummaryFallbackStoredRow = LcmRowBase & {
   sourceChars: number;
   /** Absent on rows written before the node id rode along. */
   summaryId?: number;
+  /** Nothing was cut: the source is so short that no summary of it was shorter. Then this
+   * is no failure. Absent otherwise, and on rows from before this was recorded. */
+  isWhole?: true;
 };
 
 export type SummaryStoredRow = LcmRowBase & {

@@ -12,7 +12,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
-import { ingestEntries, LcmStore, redactSecrets } from "lossless-core";
+import { ingestEntries, LcmStore, redactSecrets, ListedStores } from "lossless-core";
 import { describe, expect, it } from "vite-plus/test";
 
 import type { CommandInvocation } from "../src/host.ts";
@@ -367,6 +367,7 @@ describe("sidecar dump", () => {
     const sidecars = new Sidecars(dir);
     const texts: string[] = [];
     const deps: LifecycleDeps = {
+      gcListed: new ListedStores(),
       sidecars,
       sessionState: () => Promise.resolve("exists"),
       options: {
@@ -416,6 +417,7 @@ describe("sidecar dump", () => {
     const sidecars = new Sidecars(dir);
     const texts: string[] = [];
     const deps: LifecycleDeps = {
+      gcListed: new ListedStores(),
       sidecars,
       sessionState: () => Promise.resolve("exists"),
       options: {
@@ -485,6 +487,7 @@ describe("sidecar dump", () => {
     const sidecars = new Sidecars(dir);
     const texts: string[] = [];
     const deps: LifecycleDeps = {
+      gcListed: new ListedStores(),
       sidecars,
       sessionState: () => Promise.resolve("exists"),
       options: {

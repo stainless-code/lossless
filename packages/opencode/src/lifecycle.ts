@@ -35,6 +35,7 @@ import {
   type FactConfig,
   type HealOutcome,
   type ThresholdConfig,
+  type ListedStores,
 } from "lossless-core";
 
 import type { CommandDefinition, ModelRef, SessionMessageInfo } from "./host.ts";
@@ -82,6 +83,8 @@ export interface LifecycleDeps {
   readonly heal: (request: HealRunRequest) => Promise<HealOutcome>;
   /** Whether the host still has a session, or is known to have had it. */
   readonly sessionState: (sessionID: string) => Promise<SessionState>;
+  /** What the last list of gc has shown. */
+  readonly gcListed: ListedStores;
   /** How long gc waits for one of those answers. Five seconds by default. */
   readonly sessionStateMs?: number;
   readonly model?: (sessionID: string) => Promise<ModelRef | undefined>;
@@ -605,7 +608,7 @@ export function gcCommand(deps: LifecycleDeps): CommandDefinition {
       };
       const recent: string[] = [];
       const kept: Array<{ id: string; why: string }> = [];
-      const candidates: typeof entries = [];
+      let candidates: typeof entries = [];
       for (const entry of entries) {
         const { ref, mtimeMs } = entry;
         const isOld = ageMsOf(mtimeMs) >= days * 86_400_000;
@@ -648,6 +651,7 @@ export function gcCommand(deps: LifecycleDeps): CommandDefinition {
             : []),
         ].join("\n");
       };
+      if (!apply) deps.gcListed.show(candidates.map(({ ref }) => ref));
       if (candidates.length === 0) {
         await deps.prompt(
           input.sessionID,
@@ -670,6 +674,20 @@ export function gcCommand(deps: LifecycleDeps): CommandDefinition {
         return;
       }
 
+      let others = 0;
+      // A session that the command names itself needs no list.
+      if (sessionId === undefined) {
+        const taken = deps.gcListed.take(candidates.map((one) => ({ path: one.ref.path, one })));
+        if (taken === undefined) {
+          await deps.prompt(
+            input.sessionID,
+            "LCM gc: nothing was deleted. Run `/lossless-gc` first and look at its list: `--apply` deletes only what stands there.",
+          );
+          return;
+        }
+        candidates = taken.listed.map(({ one }) => one);
+        ({ others } = taken);
+      }
       // One file for each, because `/lossless-import` reads one session from a file.
       const exportBase = join(deps.sidecars.dir, `lossless-export-gc-${STAMP()}`);
       let removed = 0;
@@ -716,7 +734,7 @@ export function gcCommand(deps: LifecycleDeps): CommandDefinition {
           : ` Each one is exported to ${exportBase}-<session>.jsonl. \`/lossless-import <file>\` in a new session brings back its messages and summaries, but not the longer texts behind the summaries or their file lists.`;
       await deps.prompt(
         input.sessionID,
-        `LCM gc: removed ${removed} of ${candidates.length} sidecar(s).${exported}${young === undefined ? "" : ` ${young}`}${recent.length === 0 ? "" : ` ${gcSkippedLine(recent)}`}${failed.length === 0 ? "" : `\nNot deleted, because something went wrong:\n${failed.join("\n")}`}${keptLines()}`,
+        `LCM gc: removed ${removed} of ${candidates.length} sidecar(s).${exported}${others === 0 ? "" : ` Not deleted, because \`/lossless-gc\` did not list them before: ${others}.`}${young === undefined ? "" : ` ${young}`}${recent.length === 0 ? "" : ` ${gcSkippedLine(recent)}`}${failed.length === 0 ? "" : `\nNot deleted, because something went wrong:\n${failed.join("\n")}`}${keptLines()}`,
       );
     },
   };

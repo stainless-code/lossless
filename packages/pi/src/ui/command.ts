@@ -12,7 +12,7 @@ import { homedir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { errorText, lcmHomePath, lcmStoreDirs } from "lossless-core";
+import { errorText, lcmHomePath, lcmStoreDirs, ListedStores } from "lossless-core";
 import { LcmStore, SCHEMA_VERSION } from "lossless-core";
 import { exportTranscript, writeWholeFile } from "lossless-core";
 import { importTranscript, parseExport, undoneNote } from "lossless-core";
@@ -206,6 +206,7 @@ export function registerLcmCommand(
   deps: LcmCommandDeps,
 ): void {
   const healInFlight = new Set<string>();
+  const gcListed = new ListedStores();
   pi.registerCommand("lcm", {
     description: `LCM ${LCM_SUBCOMMANDS.join(" | ")}`,
     handler: async (args, ctx) => {
@@ -435,22 +436,35 @@ export function registerLcmCommand(
           );
           return;
         }
-        const candidates = plan.removable;
         const kept =
           plan.kept.length === 0
             ? ""
             : `\nKept, because it is not certain that the session is gone:\n${gcLines(plan.kept)}`;
-        if (candidates.length === 0) {
+        if (!apply) gcListed.show(plan.removable);
+        if (plan.removable.length === 0) {
           ctx.ui.notify(`LCM gc: nothing to remove.${kept}`, "info");
           return;
         }
         if (!apply) {
           ctx.ui.notify(
-            `LCM gc dry-run: ${candidates.length} removable DB(s):\n${gcLines(candidates)}${kept}\nRun \`/lcm gc --apply\` to export-then-delete (backups are never touched).`,
+            `LCM gc dry-run: ${plan.removable.length} removable DB(s):\n${gcLines(plan.removable)}${kept}\nRun \`/lcm gc --apply\` to export-then-delete (backups are never touched).`,
             "info",
           );
           return;
         }
+        const taken = gcListed.take(plan.removable);
+        if (taken === undefined) {
+          ctx.ui.notify(
+            "LCM gc: nothing was deleted. Run `/lcm gc` first and look at its list: `--apply` deletes only what stands there.",
+            "warning",
+          );
+          return;
+        }
+        const candidates = taken.listed;
+        const others =
+          taken.others === 0
+            ? ""
+            : `\nNot deleted, because \`/lcm gc\` did not list them before: ${taken.others}.`;
         // Beside the stores it protects, like `/lcm backup`, and never in the
         // directory Pi happened to be started from: this file holds stored bytes,
         // secrets included, and a project directory is where those get committed.
@@ -505,7 +519,7 @@ export function registerLcmCommand(
             ? ""
             : `\nEach one is exported to ${exportBase}-<store>.jsonl. \`/lcm import <file>\` in a new session brings back its messages and summaries, but not the longer texts behind the summaries, their file lists, the token ratio and the session it belonged to.`;
         ctx.ui.notify(
-          `LCM gc: removed ${removed} of ${candidates.length} DB(s).${exported}${stayed.length === 0 ? "" : `\nNot deleted:\n${stayed.join("\n")}`}`,
+          `LCM gc: removed ${removed} of ${candidates.length} DB(s).${exported}${others}${stayed.length === 0 ? "" : `\nNot deleted:\n${stayed.join("\n")}`}`,
           stayed.length === 0 ? "info" : "warning",
         );
         return;

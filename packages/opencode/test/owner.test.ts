@@ -90,7 +90,11 @@ async function serve(db: Database, storage: Storage = "works") {
     },
     async gc(args = "--apply"): Promise<string> {
       const gc = host.commands.find((command) => command.name === "lossless-gc")!;
-      await gc.execute({ sessionID: "ses_now", prompt: { text: args } } as never);
+      // `--apply` takes only what a list has shown before.
+      const looks = args === "--apply" ? ["", args] : [args];
+      for (const text of looks) {
+        await gc.execute({ sessionID: "ses_now", prompt: { text } } as never);
+      }
       return (host.prompts.at(-1) as { text: string }).text;
     },
     stop: cleanup,

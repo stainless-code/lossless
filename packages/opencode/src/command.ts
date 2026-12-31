@@ -1,4 +1,4 @@
-import type { CompactionOutcome } from "lossless-core";
+import { type CompactionOutcome, isFallback, keptWholeLine } from "lossless-core";
 
 import type { CommandDefinition } from "./host.ts";
 import { readMetricRows } from "./metrics.ts";
@@ -159,7 +159,8 @@ export function formatMetricsReport(rows: readonly unknown[], sessionID: string)
   const replaced = mine.filter((row) => row.kind === "summary-replaced");
   const skippedExisting = mine.filter((row) => row.kind === "summary-skipped-existing");
   const nodeWrites = nodes.length + replaced.length;
-  const fallbacks = mine.filter((row) => row.kind === "summary-fallback-stored").length;
+  const fallbacks = mine.filter(isFallback).length;
+  const keptWhole = keptWholeLine(mine);
   const leafNodes = nodes.filter((row) => row.stage === "leaf").length;
   const condensedNodes = nodes.filter((row) => row.stage === "condensed").length;
   lines.push(
@@ -167,7 +168,7 @@ export function formatMetricsReport(rows: readonly unknown[], sessionID: string)
       `${replaced.length} replaced, ${skippedExisting.length} skipped-existing; ` +
       (nodeWrites === 0
         ? "level-3 fallback none (no stored-node writes)"
-        : `level-3 fallback ${fallbacks} of ${nodeWrites} stored-node writes (${((fallbacks / nodeWrites) * 100).toFixed(1)}%)`),
+        : `level-3 fallback ${fallbacks} of ${nodeWrites} stored-node writes (${((fallbacks / nodeWrites) * 100).toFixed(1)}%)${keptWhole === "" ? "" : `; ${keptWhole}`}`),
   );
   const timed = [...nodes, ...replaced, ...skippedExisting]
     .map((row) => numberOf(row.durationMs))

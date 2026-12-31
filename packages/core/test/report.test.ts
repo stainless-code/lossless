@@ -561,12 +561,15 @@ test("report: summary node latency is its own section, with percentiles and the 
     }),
     ev({ kind: "summary-fallback-stored", stage: "leaf", summaryId: 1 }),
     ev({ kind: "summary-fallback-stored", stage: "condensed", summaryId: 3 }),
+    ev({ kind: "summary-fallback-stored", stage: "leaf", summaryId: 2, isWhole: true }),
   ];
   const report = buildReport(events);
   assert.match(report, /## Summary node latency \(5 timed nodes\)/);
   assert.match(report, /\| condensed \| 2 \| 1\.0s \| 2\.0s \|/);
   assert.match(report, /\| leaf \| 3 \| 300ms \| 4\.0s \|/);
   assert.match(report, /Level-3 fallback share: 2 of 4 stored-node writes \(50\.0%\)\./);
+  assert.match(report, /No failure: 1 short text kept whole, because no summary was shorter\./);
+  assert.match(report, /## Summarizer health \(2 error/);
   assert.match(
     report,
     /Slowest node: summary-skipped-existing leaf #5 \(span e4\.\.e5\) at 4\.0s\./,

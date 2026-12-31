@@ -46,9 +46,9 @@ once context crosses the soft threshold (default: 70% of the model's window).
 /lcm doctor     # diagnostics: store checks, thresholds, summarizer chain,
                 # footprint; add --repair to rebuild the index and drop the rows
                 # nothing can reach
-/lcm gc         # dry-run list of retired stores; add --apply to export then
-                # DELETE them (destructive; each one is first written beside the
-                # stores as lcm-export-gc-<timestamp>-<store>.jsonl)
+/lcm gc         # dry-run list of retired stores; then --apply exports and
+                # DELETES what it has listed (destructive; each one is first written
+                # beside the stores as lcm-export-gc-<timestamp>-<store>.jsonl)
 /lcm migrate    # dry-run list of stores left at an older schema; add --apply to
                 # upgrade them in place so cross-session search can read them
 /lcm heal       # dry-run repair of tainted summaries; add --apply to spend

@@ -15,6 +15,7 @@ import {
   exportThenDrop,
   exportTranscript,
   LcmStore,
+  ListedStores,
   listSidecarRefs,
   parseExport,
   readMetricRows,
@@ -46,7 +47,7 @@ const USAGE = `/lcm status shows what is stored of this session.
 
 export function registerCommand(ctx: Context, deps: CommandDeps): void {
   /** What the last `/lcm gc` has shown. */
-  const listed = new Set<string>();
+  const listed = new ListedStores();
   ctx.effect(() =>
     ctx.commands.register({
       name: "lcm",
@@ -65,7 +66,7 @@ export function registerCommand(ctx: Context, deps: CommandDeps): void {
 
 function run(
   deps: CommandDeps,
-  listed: Set<string>,
+  listed: ListedStores,
   { agent, rawInput }: CommandInvocation,
 ): Promise<CommandResult> {
   const { session } = agent;
@@ -188,7 +189,7 @@ async function importFrom(
 
 /** The harness says when a session is deleted, and its sidecar goes then. This is for
  * those that were deleted while the plugin was not there. */
-async function gc(deps: CommandDeps, listed: Set<string>, rest: string): Promise<CommandResult> {
+async function gc(deps: CommandDeps, listed: ListedStores, rest: string): Promise<CommandResult> {
   if (rest !== "" && rest !== "--apply") return failed(`/lcm gc takes only --apply.`);
   const files = deps.sessions();
   if (files === undefined) {
@@ -212,9 +213,8 @@ async function gc(deps: CommandDeps, listed: Set<string>, rest: string): Promise
     );
   }
   if (rest === "") {
-    listed.clear();
+    listed.show(gone);
     if (gone.length === 0) return done(["Nothing to delete.", ...others].join("\n"));
-    for (const { path } of gone) listed.add(path);
     const list = gone.map(({ id, size }) => `- ${id}, ${sizeOf(size)}`);
     const all = `${countOf(gone.length, "file")} of deleted sessions, ${sizeOf(sumOf(gone))}:`;
     return done(
@@ -227,16 +227,15 @@ async function gc(deps: CommandDeps, listed: Set<string>, rest: string): Promise
     );
   }
   // What nobody has seen in the list is not deleted.
-  if (listed.size === 0) {
+  const taken = listed.take(gone);
+  if (taken === undefined) {
     return failed("Nothing was deleted. Look first at what /lcm gc lists, and then apply it.");
   }
   // One file for each, because `/lcm import` reads one session from a file.
   const exportBase = join(deps.dir, `export-gc-${stampOf(new Date())}`);
   const deleted: typeof gone = [];
   const problems: string[] = [];
-  const fresh = gone.filter(({ path }) => !listed.has(path));
-  for (const one of gone) {
-    if (!listed.has(one.path)) continue;
+  for (const one of taken.listed) {
     try {
       // It can have come back while the others were looked at.
       const { why } = await fateOf(deps.mirror, files, stemOf(one.id), one.path);
@@ -249,7 +248,6 @@ async function gc(deps: CommandDeps, listed: Set<string>, rest: string): Promise
       problems.push(`- ${one.id}: ${errorText(error)}`);
     }
   }
-  listed.clear();
   return done(
     [
       `${countOf(deleted.length, "file")} deleted, ${sizeOf(sumOf(deleted))}.`,
@@ -259,9 +257,9 @@ async function gc(deps: CommandDeps, listed: Set<string>, rest: string): Promise
             `Before that, each one was written to ${shown(exportBase)}-<session>.jsonl, not masked. /lcm import <file> brings its messages and summaries back into a new session. Delete these files too if nothing should be left.`,
           ]),
       ...(problems.length === 0 ? [] : ["Not deleted:", ...problems]),
-      ...(fresh.length === 0
+      ...(taken.others === 0
         ? []
-        : [`Not deleted: ${countOf(fresh.length, "file")} that /lcm gc did not list before.`]),
+        : [`Not deleted: ${countOf(taken.others, "file")} that /lcm gc did not list before.`]),
       ...others,
     ].join("\n"),
   );

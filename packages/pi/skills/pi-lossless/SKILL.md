@@ -37,7 +37,7 @@ soft threshold (default 70% of the model window).
 - `/lcm report` — metrics summary for the current session.
 - `/lcm dump` prints a read-only dump of the session sidecar. `--include-removed` keeps removed-branch rows and `--save <path>` writes the file at mode 0600.
 - `/lcm doctor` — diagnostics: store checks, thresholds, summarizer chain, footprint; `--repair` rebuilds the index and drops unreachable rows.
-- `/lcm gc` — dry-run list of retired stores; `--apply` exports then DELETEs them (destructive; export lands beside the stores).
+- `/lcm gc` — dry-run list of retired stores; `--apply` after it exports then DELETEs what was listed (destructive; export lands beside the stores).
 - `/lcm migrate` — dry-run list of older-schema stores; `--apply` upgrades them in place for cross-session search.
 - `/lcm heal` — dry-run repair of tainted summaries; `--apply` spends model calls, `--max-nodes <n>` bounds the run.
 - `/lcm diagnose` — one pasteable block for a bug report; `--save <path>` writes it to a file (mode 0600, capped at 8 KB, no message bodies).

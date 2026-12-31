@@ -41,7 +41,7 @@ To keep sidecars inside the project, set `sidecarDir` to `"./.lossless"`.
 - `/lossless-import`, restore rows from an export.
 - `/lossless-diagnose`, redacted, pasteable diagnostics block. `--save` writes it at mode 0600.
 - `/lossless-migrate`, upgrade older-schema sidecars in place (dry-run by default).
-- `/lossless-gc`, list old sidecars, or export and delete them (never the current session).
+- `/lossless-gc`, list old sidecars; then `--apply` exports and deletes what was listed (never the current session).
 - `/lossless-dump`, read-only dump of the session sidecar. `--include-removed` keeps removed-branch rows, `--save` writes the output to a file at mode 0600.
 
 ## Recall tools

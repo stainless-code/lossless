@@ -292,6 +292,24 @@ test("command: gc dry-run lists candidates without deleting", async () => {
   }
 });
 
+test("command: gc --apply takes only what a list has shown", async () => {
+  const { env, liveStore, handler, notifications } = bootstrap();
+  try {
+    const shown = goneSession(env, "g1.jsonl", "ordinary history entry one");
+    await handler("gc --apply");
+    assert.match(notifications.at(-1)!, /nothing was deleted\. Run `\/lcm gc` first/);
+    await handler("gc");
+    const later = goneSession(env, "g2.jsonl", "ordinary history entry two");
+    await handler("gc --apply");
+    assert.match(notifications.at(-1)!, /removed 1 of 1[\s\S]*did not list them before: 1\./);
+    assert.ok(!existsSync(shown), "the listed one is deleted");
+    assert.ok(existsSync(later), "nobody has seen this one");
+    liveStore.close();
+  } finally {
+    env.restore();
+  }
+});
+
 test("command: gc --apply exports transcripts before deleting", async () => {
   const { env, liveStore, handler, notifications } = bootstrap();
   try {
@@ -300,6 +318,7 @@ test("command: gc --apply exports transcripts before deleting", async () => {
     const earlierExport = join(env.lcmDir, "lcm-export-gc-2026-01-01T00-00-00-000Z.jsonl");
     writeFileSync(earlierExport, "earlier run\n", "utf8");
 
+    await handler("gc");
     await handler("gc --apply");
 
     assert.ok(!existsSync(goneDb), "candidate 1 deleted");
@@ -345,6 +364,7 @@ test.skipIf(process.getuid?.() === 0)(
       const goneDb = goneSession(env, "g1.jsonl", "a line");
       chmodSync(env.sessionsDir, 0);
       try {
+        await handler("gc");
         await handler("gc --apply");
       } finally {
         chmodSync(env.sessionsDir, 0o700);
@@ -371,6 +391,7 @@ test("command: gc --apply keeps prior candidates' transcripts when a later store
     const lastUse = new Date(Date.now() - 40 * 86_400_000);
     utimesSync(garbageDb, lastUse, lastUse);
 
+    await handler("gc");
     await handler("gc --apply");
 
     assert.ok(!existsSync(goneDb), "healthy candidate deleted");
