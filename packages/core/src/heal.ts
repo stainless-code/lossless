@@ -11,7 +11,14 @@ import {
 import type { HealStore, LcmStore, SummaryNode, SummaryQuality, SummarySources } from "./store.ts";
 import { TRUNCATED_SUMMARY_PREFIX } from "./store.ts";
 import { CUT_MARK, endOfCut, summarizeWithEscalation, type LlmComplete } from "./summarize.ts";
-import { joinUnread, splitUnread, type Unread, type UnreadPart, withUnread } from "./unread.ts";
+import {
+  clipSource,
+  joinUnread,
+  splitUnread,
+  type Unread,
+  type UnreadPart,
+  withUnread,
+} from "./unread.ts";
 import { mechanicalMessageIds, normalizeMechanicalTools } from "./util/summarizer-config.ts";
 
 /** The mechanical marker shared with the store migration and import fallback.
@@ -1159,22 +1166,19 @@ function clipSourceItems(
   let sourceClipped = false;
   const unread: UnreadPart[] = [];
   const clippedItems = items.map((item, index) => {
-    const clipped = clipForHeal(item.text, item.entryId, shares[index] ?? 0);
-    if (clipped.droppedChars <= 0) return item;
+    const share = shares[index] ?? 0;
+    const clipped = clipSource(item.text, item, share);
+    if (clipped.unread === undefined) return item;
     sourceClipped = true;
     opts.emit({
       event: "lcm",
       kind: "summary-input-clipped",
       session: opts.session,
       entryId: item.entryId,
-      keptChars: clipped.keptChars,
-      droppedChars: clipped.droppedChars,
+      keptChars: share,
+      droppedChars: clipped.unread.to - clipped.unread.from,
     });
-    unread.push({
-      entryId: item.entryId,
-      missing: clipped.droppedChars,
-      total: clipped.keptChars + clipped.droppedChars,
-    });
+    unread.push(clipped.unread);
     return { ...item, text: clipped.text };
   });
   return { items: clippedItems, sourceClipped, unread };
@@ -1348,21 +1352,6 @@ function bounded(value: number | undefined, fallback: number, min: number): numb
   const candidate = value ?? fallback;
   if (!Number.isFinite(candidate)) return fallback;
   return Math.max(min, Math.floor(candidate));
-}
-
-function clipForHeal(
-  text: string,
-  entryId: string,
-  maxChars: number,
-): { text: string; keptChars: number; droppedChars: number } {
-  if (text.length <= maxChars) return { text, keptChars: text.length, droppedChars: 0 };
-  const kept = text.slice(0, maxChars);
-  const dropped = text.length - maxChars;
-  return {
-    text: `${kept}\n\n[lcm:input-clipped ${entryId}: kept ${maxChars} of ${text.length} chars, ${dropped} dropped from this summary's source; entry ${entryId} is stored verbatim and lcm_expand_query can read it]`,
-    keptChars: maxChars,
-    droppedChars: dropped,
-  };
 }
 
 /** The end of a sentence about a repair, for the summaries it did not count. */

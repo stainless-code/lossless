@@ -326,8 +326,10 @@ refused rather than quietly printing the block.
   compactions have made the missing summaries. The same goes for messages from before
   the install. That costs requests: a session of 300 messages took 111 over its first
   four compactions, about 300,000 tokens of input, and 5 or 6 for each one after that.
-- **Long messages**: a summarizer reads the first 12,000 characters of a message by default. The
-  summary names what is missing and the `lcm_expand` call that reads it.
+- **Long messages**: a summarizer gets 12,000 characters of a message by default: the
+  first ones, or of a tool result the first 8,000 and the last 4,000. The summary names
+  what is missing and the `lcm_expand` call that reads it. `/lcm heal --apply` reads
+  long messages whole.
 - **Recursive DAG** (paper §2.1): each compaction summarizes only the
   messages no leaf covers yet, then condenses the frontier one depth at a
   time. A group is a run of adjacent nodes that share a depth: the oldest such

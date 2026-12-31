@@ -65,8 +65,9 @@ the listing on one entry), and
 `lcm_expand_query` (a bounded child session reads and answers, so the
 originals never enter the parent's context).
 
-A summarizer reads the first 12,000 characters of a message. The summary names what is
-missing and the `lcm_expand` call that reads it.
+A summarizer gets 12,000 characters of a message: the first ones, or of a tool result the
+first 8,000 and the last 4,000. The summary names what is missing and the `lcm_expand` call
+that reads it. `/lossless-heal --apply` reads long messages whole.
 
 ## Config
 
