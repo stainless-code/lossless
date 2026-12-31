@@ -99,6 +99,20 @@ describe("the file of a session", () => {
       }
     }));
 
+  it("can be named for an id of any length, and is told apart and listed as well", () =>
+    inDir((dir) => {
+      const ids = ["a", "b"].map((end) => `ses.${"x".repeat(400)}${end}`);
+      // The longest one that 0.1.10 could store, with a name of its own then.
+      const old = `ses.${"y".repeat(236)}`;
+      write(join(dir, `ses_${"y".repeat(236)}.sqlite`), said(old));
+      expect(useAll(dir, [...ids, old])).toEqual([...ids, old].map((id) => [said(id)]));
+      const names = readdirSync(dir).filter((name) => name.endsWith(".sqlite"));
+      expect(names).toHaveLength(3);
+      const sidecars = new Sidecars(dir);
+      expect(sidecars.list().map((ref) => ref.id)).toEqual(expect.arrayContaining(ids));
+      sidecars.close();
+    }));
+
   it("is found when an older version has named it", () =>
     inDir((dir) => {
       const old = join(dir, "ses_a.sqlite");

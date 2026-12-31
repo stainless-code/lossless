@@ -15,6 +15,9 @@ export type { SidecarRef };
 /** Between the plain name and the hash. No plain name has one. */
 const HASH_MARK = "~";
 
+/** Most file systems allow 255, and SQLite, a backup and an export add their own. */
+const LONGEST_PLAIN = 180;
+
 /** One SQLite sidecar per OpenCode session, opened on first use and held for
  * the plugin lifetime. Reads through `peek` never create a store, so recall
  * tools against a session with no history answer explained instead of
@@ -55,7 +58,10 @@ export class Sidecars extends SidecarStores {
     const plain = sanitizeSidecarId(sessionId);
     const hash = createHash("sha256").update(sessionId).digest("hex").slice(0, 16);
     const fileOf = (stem: string): string => join(this.dir, `${stem}${this.extension}`);
-    const [shared, own] = [fileOf(plain), fileOf(`${plain}${HASH_MARK}${hash}`)];
+    const [shared, own] = [
+      fileOf(plain),
+      fileOf(`${plain.slice(0, LONGEST_PLAIN)}${HASH_MARK}${hash}`),
+    ];
     if (existsSync(own)) return own;
     const isPlain = plain === sessionId;
     if (!existsSync(shared)) return isPlain ? shared : own;
@@ -68,23 +74,25 @@ export class Sidecars extends SidecarStores {
   }
 }
 
-/** As macOS and Windows see it. */
-function isSameFile(id: string, plain: string | undefined): boolean {
-  return sanitizeSidecarId(id).toLowerCase() === plain?.toLowerCase();
+/** As macOS and Windows see it. A name with a hash holds only the beginning. */
+function isSameFile(id: string, stem: string): boolean {
+  const [plain = "", hash] = stem.toLowerCase().split(HASH_MARK);
+  const wanted = sanitizeSidecarId(id).toLowerCase();
+  return hash === undefined ? wanted === plain : wanted.slice(0, LONGEST_PLAIN) === plain;
 }
 
 /** The sessions whose messages a sidecar was written for: every version has put the id
  * in front of each message. What was imported can come from any session, so only ids
  * that lead to this file count. Undefined when the file does not tell. */
 export function sessionIdsIn(path: string): string[] | undefined {
-  const [plain] = basename(path).split(/~|\.sqlite$/);
+  const stem = basename(path, ".sqlite");
   let store: LcmStore | undefined;
   try {
     store = new LcmStore(path, { queryOnly: true });
     const marks = store.entryMarks();
     const ids = marks
       .map(({ entryId }) => /^(.+):(?:prompt|text|tool|summary|compaction):/.exec(entryId)?.[1])
-      .filter((id) => id !== undefined && isSameFile(id, plain));
+      .filter((id) => id !== undefined && isSameFile(id, stem));
     return ids.length === 0 && marks.length > 0 ? undefined : [...new Set(ids as string[])];
   } catch {
     return undefined;
