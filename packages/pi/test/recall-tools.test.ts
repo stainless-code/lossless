@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
 import type { AssistantMessage, ToolCall, Usage } from "@earendil-works/pi-ai";
-import { redactSecrets } from "lossless-core";
+import { redactSecrets, withUnread } from "lossless-core";
 import { expandView } from "lossless-core";
 import { LcmStore } from "lossless-core";
 import { ingestEntries } from "lossless-core";
@@ -570,6 +570,32 @@ test("expand query tool: returns findings with the arithmetic that produced them
   assert.equal(r.details["budgetTokens"], 10_000);
   assert.ok(Number(r.details["retrievedTokens"]) > 0);
   assert.equal(r.usage?.input, 11);
+  store.close();
+});
+
+test("expand query tool: the call that a summary prints for a long message works as it is", async () => {
+  const { store } = seedLeaf([`${"x".repeat(44_000)} build failed in step 7`]);
+  const part = { entryId: "e00", from: 8_000, to: 40_000, total: 44_024 };
+  const line = withUnread("text", { parts: [part], more: { messages: 0, missing: 0 } });
+  const call = /lcm_expand_query\((\{.*\})\)\]/.exec(line)![1]!;
+  const seen: string[] = [];
+  const tool = createExpandQueryTool({
+    store: () => store,
+    session: () => "test-session",
+    redact: redactSecrets,
+    reader: () =>
+      readerFor((context) => {
+        seen.push(JSON.stringify(context.messages));
+        const readAlready = context.messages.some((m) => m.role === "toolResult");
+        return readAlready
+          ? piAnswer("It failed in step 7.")
+          : piReads([piCall("c1", "lcm_expand", { entry_id: "e00", char_offset: 8_000 })]);
+      }),
+  });
+  const r = await tool.execute("t", JSON.parse(call), undefined, undefined, NO_CTX);
+  assert.equal(r.details["stop"], "answered", r.content[0]!.text);
+  assert.ok(seen[0]!.includes("What do characters 8,000 to 40,000 say?"));
+  assert.ok(seen[0]!.includes("e00"));
   store.close();
 });
 

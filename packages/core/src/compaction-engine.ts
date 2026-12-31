@@ -411,11 +411,7 @@ export async function runCompaction(
         const clipped = clipSource(redact(m.text), m, maxChunkChars);
         if (clipped.unread !== undefined) {
           sourceClipped = true;
-          const isPlain = store.messagesByIds([m.id])[0]?.payload === undefined;
-          unread.push({
-            ...clipped.unread,
-            ...(isPlain ? { offset: clipped.unread.from } : {}),
-          });
+          unread.push(clipped.unread);
           emit({
             event: "lcm",
             kind: "summary-input-clipped",
@@ -987,8 +983,8 @@ function storedSummaryText(
   redact: (t: string) => string,
   unread: Unread,
 ): string {
-  if (level === 3) return `${TRUNCATED_SUMMARY_PREFIX}\n${redact(text)}`;
-  return withUnread(redact(text), unread);
+  const told = level === 3 ? `${TRUNCATED_SUMMARY_PREFIX}\n${redact(text)}` : redact(text);
+  return withUnread(told, unread);
 }
 
 function reportFallbackStored(

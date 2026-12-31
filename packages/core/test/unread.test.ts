@@ -34,10 +34,11 @@ function setup(texts: readonly string[], answer = "about the build") {
   return { store, seen, llm, compact };
 }
 
-/** Runs the call that a line names. */
+/** Reads what the call in a line is about, as the reader behind that tool can do it. */
 function readRest(store: LcmStore, text: string): string {
-  const call = /lcm_expand\(entry_id: "(.*?)"(?:, char_offset: (\d+))?\)/.exec(text)!;
-  const [entryId, charOffset] = [call[1]!, Number(call[2] ?? 0)];
+  const call = /lcm_expand_query\((\{.*\})\)\]/.exec(text)![1]!;
+  const { entry_id: entryId, prompt } = JSON.parse(call) as { entry_id: string; prompt: string };
+  const charOffset = Number(/characters ([\d,]+) to/.exec(prompt)![1]!.replaceAll(",", ""));
   return expandView(store, same, { mode: "message", entryId, charOffset, maxChars: 100_000 }).text;
 }
 
@@ -47,7 +48,7 @@ describe("a message that no summarizer has read to its end", () => {
     const outcome = await compact(1_500);
     const text = outcome.kind === "stored" ? outcome.summaryText : "";
     expect(text).toContain(
-      '[lcm:not-read characters 12,000 to 44,060 of 44,060: lcm_expand(entry_id: "e1", char_offset: 12000) reads them]',
+      '[lcm:not-read characters 12,000 to 44,060 of 44,060: lcm_expand_query({"entry_id":"e1","query":"rest","prompt":"What do characters 12,000 to 44,060 say?"})]',
     );
     const rest = readRest(store, text);
     expect(rest).toContain(END);
@@ -72,7 +73,7 @@ describe("a message that no summarizer has read to its end", () => {
     expect(seen.length, "no more than before").toBeLessThan(12_600);
     const summary = outcome.kind === "stored" ? outcome.summaryText : "";
     expect(summary).toContain(
-      '[lcm:not-read characters 8,000 to 40,060 of 44,060: lcm_expand(entry_id: "t", char_offset: 8000) reads them]',
+      '[lcm:not-read characters 8,000 to 40,060 of 44,060: lcm_expand_query({"entry_id":"t","query":"rest","prompt":"What do characters 8,000 to 40,060 say?"})]',
     );
     store.close();
   });
@@ -107,6 +108,42 @@ describe("a message that no summarizer has read to its end", () => {
     store.close();
   });
 
+  it("can be read too when a single summary has more of them than it names", async () => {
+    const { store, compact } = setup(Array.from({ length: 7 }, () => long(13_000)));
+    const { token } = store.openRun();
+    store.abandonRun(token);
+    await compact(100_000);
+    const nodes = store.allSummaries();
+    const unread = nodes.map((node) => splitUnread(node.text).unread);
+    const count = unread.reduce((n, { parts, more }) => n + parts.length + more.messages, 0);
+    expect(count).toBe(7);
+    const text = withUnread("t", {
+      parts: Array.from({ length: 7 }, (_, i) => ({
+        entryId: `e${i}`,
+        from: 12_000,
+        to: 13_000 + i,
+        total: 13_000 + i,
+      })),
+      more: { messages: 0, missing: 0 },
+    });
+    // It holds for a summary of messages as well as for one of summaries.
+    expect(text).toContain(
+      "2,001 characters of 2 more messages: lcm_expand_query with the number of this summary as summary_id reads them]",
+    );
+    store.close();
+  });
+
+  it("is told of also when only cut text is left, without a model", async () => {
+    const store = new LcmStore(":memory:");
+    const llm: LlmComplete = () => Promise.reject(new Error("429"));
+    const span = [{ entryId: "t", role: "toolResult" as const, text: long(44_060) }];
+    await runCompaction(store, { span }, llm);
+    const [node] = store.allSummaries();
+    expect(node!.text.startsWith("[lcm:truncated]\n")).toBe(true);
+    expect(splitUnread(node!.text).unread.parts).toMatchObject([{ from: 8_000, to: 40_060 }]);
+    store.close();
+  });
+
   it("is not named any more after a repair has read all of it", async () => {
     const { store, llm, compact } = setup(["short", long(44_060)]);
     await compact(1_500);
@@ -118,7 +155,7 @@ describe("a message that no summarizer has read to its end", () => {
 
   it("is read back as it was written, also with an odd id", () => {
     const unread = {
-      parts: [{ entryId: 'ses a:"b")', from: 12_000, to: 13_234, total: 13_234, offset: 12_000 }],
+      parts: [{ entryId: 'ses a:"b")', from: 12_000, to: 13_234, total: 13_234 }],
       more: { messages: 3, missing: 45_000 },
     };
     const text = "what was said\n\n[lcm:not-read is only a quote here]\nand more";
