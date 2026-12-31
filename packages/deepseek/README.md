@@ -221,7 +221,8 @@ The requests go to the model of the session, unless you name another one.
   second longer with a model that answers at once, and the log grew by 12%.
 - macOS and Windows take `A` and `a` in a file name for the same. If you name sessions yourself
   (`--session-id`) and two ids differ only in that, `dsh` can write only one of them there. The plugin
-  does not store the other one either, and says so. The ids that `dsh` makes have no capitals.
+  says so, and stores the other one only when that session ends. The ids that `dsh` makes have no
+  capitals.
 - Not tried on Windows. On macOS only the tests ran.
 
 ## Settings

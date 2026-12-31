@@ -82,7 +82,6 @@ export class Mirror {
   readonly #warned = new Set<string>();
   #stores: SidecarStores | undefined;
   #isClosed = false;
-  #hasNoPlaces = false;
 
   constructor(deps: MirrorDeps) {
     this.#deps = deps;
@@ -202,7 +201,8 @@ export class Mirror {
   /** Read the rest of every session and close all sidecars. */
   async close(): Promise<void> {
     this.#isClosed = true;
-    for (const followed of this.#followed.values()) await this.#readRest(followed);
+    // Side by side: each can wait a moment for its log.
+    await Promise.all([...this.#followed.values()].map((followed) => this.#readRest(followed)));
     this.#stores?.close();
   }
 
@@ -210,7 +210,7 @@ export class Mirror {
   async #readRest(followed: Followed): Promise<void> {
     await followed.reading;
     if (followed.next < followed.session.seq) await (followed.reading ??= this.#readOn(followed));
-    if (!followed.isPlaced && !this.#hasNoPlaces) await this.#placeLate(followed);
+    if (!followed.isPlaced) await this.#placeLate(followed);
   }
 
   /** The harness can still be writing the log of a session that it lets go of. */
@@ -223,8 +223,6 @@ export class Mirror {
         if (followed.isPlaced) return;
         await new Promise((resolve) => setTimeout(resolve, LOOK_EVERY_MS));
       }
-      // Another kind of store than files. Every further session would wait in vain.
-      this.#hasNoPlaces = true;
     } catch {
       // Without the note, the sidecar is kept.
     }
@@ -323,7 +321,7 @@ export class Mirror {
         if (!isClosing && this.#deps.isOpen(session)) {
           this.#warnOnce(
             session.id,
-            `Its messages cannot be stored now, because the harness itself cannot write the session: ${errorText(error)}`,
+            `The harness itself cannot write it: ${errorText(error)}. Its messages are stored once it can, or when the session ends.`,
           );
         }
         this.#pause(followed);

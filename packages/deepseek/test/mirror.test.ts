@@ -304,7 +304,7 @@ test("sessions whose ids look alike do not share a file, and none leaves the fol
   for (const id of alike) {
     const said = stored(host.dir, id).filter((row) => row.role === "user");
     expect(said.map((row) => row.text)).toEqual(isStored(id) ? [`in ${id}`] : []);
-    const complaint = `Session ${id}: Its messages cannot be stored now, because the harness`;
+    const complaint = `Session ${id}: The harness itself cannot write it`;
     expect(
       onScreen.some((text) => text.includes(complaint)),
       id,
@@ -323,6 +323,57 @@ test("sessions whose ids look alike do not share a file, and none leaves the fol
     expect(stemOf(sessionNotedIn(store)!)).toBe(stem);
     store.close();
   }
+});
+
+const agentOptions = { provider: "stand-in", model: "m" };
+/** SQLite removes the second file when the plugin lets go of the sidecar. */
+const isReleased = (path: string): boolean => existsSync(path) && !existsSync(`${path}-wal`);
+
+test("a session that the harness cannot write is stored when it ends", async () => {
+  const host = await start(home());
+  await host.install();
+  host.ctx.sessions.flush = () => Promise.reject(new Error("the disk is full"));
+  const handle = await host.ctx.agents.create({ sessionId: "s" as never, agentOptions });
+  await say(handle.agent, "one");
+  await until(() => onScreen.length > 0);
+  expect(onScreen[0]).toContain("The harness itself cannot write it: the disk is full.");
+  expect(ids(host, "s")).toEqual([]);
+  const expected = await expectedIds(handle.agent.session);
+  await handle.dispose();
+  await until(() => isReleased(sidecarOf(host.dir, "s")));
+  expect(ids(host, "s")).toEqual(expected);
+});
+
+test("a session whose log is nowhere does not keep a later one from noting its own", async () => {
+  const host = await start(home());
+  await host.install();
+  const { sessionPersistence } = host.ctx;
+  const stat = sessionPersistence.stat.bind(sessionPersistence);
+  let isLate = true;
+  sessionPersistence.stat = async (id, options) => {
+    const found = await stat(id, options);
+    if (found === undefined || (String(id) !== "nowhere" && !isLate)) return found;
+    const { location: _location, ...rest } = found;
+    return rest;
+  };
+  for (const id of ["nowhere", "late"]) {
+    const handle = await host.ctx.agents.create({ sessionId: id as never, agentOptions });
+    await say(handle.agent, "one");
+    await handle.dispose();
+    // The harness has written the log of the second one only when all of it was read here.
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    if (id === "late") isLate = false;
+    await until(() => isReleased(sidecarOf(host.dir, id)));
+  }
+  const placed = ["nowhere", "late"].map((id) => {
+    const store = new LcmStore(sidecarOf(host.dir, id), { queryOnly: true });
+    try {
+      return sessionNotedIn(store);
+    } finally {
+      store.close();
+    }
+  });
+  expect(placed).toEqual([undefined, "late"]);
 });
 
 test("a sidecar that cannot be closed or deleted does not end the harness", async () => {
