@@ -121,6 +121,8 @@ export function openaiHost(provider: Provider): ModelHost<string> {
           outcome: "failed",
           reason,
           capped: false,
+          unanswered:
+            error instanceof Error && error.name === "TimeoutError",
           stop: "error",
           usage: undefined,
         };
@@ -192,10 +194,10 @@ Lossless then asks for a shorter one. If that doesn't work either, it cuts the t
 Give `makeLlm` a list, and the next one is asked when one fails:
 
 ```ts
-const llm = makeLlm(host, { summarizer: ["openai/gpt-5-mini", "auto"] }, { session: "s1", span });
+const llm = makeLlm(host, { summarizer: ["openai/gpt-5.4-mini", "auto"] }, { session: "s1", span });
 ```
 
-The part before the slash goes to `find` as `provider`, and the rest as `id`. `auto` is what `session()` gives back. A model that is only away for a moment is asked twice. After three failures in a row, no model is asked for the rest of this pass.
+The part before the slash goes to `find` as `provider`, and the rest as `id`. `auto` is what `session()` gives back. A model that is only away for a moment is asked twice. After three failures in a row, no model is asked for the rest of this pass. One that let you wait in vain is asked once more, and then not again in this pass. `unanswered: true` tells Lossless about that, as in the `catch` above.
 
 `makeLlm` gives back `null` when there is no model at all.
 

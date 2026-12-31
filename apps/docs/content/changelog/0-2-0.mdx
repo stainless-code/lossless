@@ -1,0 +1,46 @@
+---
+title: Lossless 0.2.0
+seo:
+  title: Lossless 0.2.0, what changed
+description: "The old part is replaced in time, a search finds everything that is there, and cleaning up is safe."
+type: changelog
+slug: changelog/0-2-0
+date: 2026-12-30
+changelog:
+  version: 0.2.0
+---
+
+This is one release for the engine, Pi and OpenCode. Go on with your sessions after the update. It deletes no messages.
+
+## Improved
+
+- **The old part is replaced in time.** In a plain chat, that could fail for the whole session, while new summaries were paid for again and again. After a compaction by Pi, it could stop for good.
+- **More keys and passwords are masked** before text goes to a model: tokens of GitLab, secret keys of Stripe, and a password in an address, among others. [What is masked, and what isn't](/guides/secrets#which-kinds-are-masked).
+- **Undone messages in OpenCode are left out of a search,** if you undo them from this version on. Your agent can [ask for them](/guides/find-something#if-it-was-in-a-branch-that-you-left).
+- **OpenCode names an option that has no effect,** such as one with a typing error, in the output of its server and in `/lossless-status`.
+- **`/lcm report` counts this session,** and `/lcm report --all` counts all of them. `/lcm` alone is `/lcm status`.
+- **Pi's folder can be another one.** With `--agent-dir` or `PI_CODING_AGENT_DIR`, new sessions of Lossless [go along](/settings/where-it-is-kept#move-it).
+
+## Fixed
+
+- **No message is missing between the summaries.** Some older summaries stood around messages that they didn't have, and the model never got those. They are sent again, without a new request for a summary.
+- **A search finds every match inside one summary,** and a search across sessions always begins with the newest ones. In Pi, dates are right for messages from before the install, too.
+- **A search by pattern ends after about a second,** also when the pattern would never come to an end. The answer says how to go on.
+- **The option `summarizer` works in OpenCode.** Before, the model of your session wrote the summaries, whatever you had set.
+- **Lossless can be installed in the middle of a long session in OpenCode.** Its messages could end up in the wrong order. The next request puts that right.
+- **Cleaning up is safe.** `/lcm gc` and `/lossless-gc` could delete the stores of sessions that you still have. They take one only when its session isn't in its place any more, and [say why the others stay](/guides/clean-up#what-it-keeps-in-doubt).
+- **A repair leaves alone what is short on purpose,** because you named the tool in [`mechanicalTools`](/guides/large-files#a-tool-that-nobody-has-to-read).
+
+## Look at this before you update
+
+- **OpenCode: if you have set `summarizer`,** your summaries come from that model, and so does their cost.
+- **Old stores don't go away by themselves.** A store shows which session it belongs to only after you have used that session with this version. Until then, a clean-up keeps it.
+- **If you use `lossless-core` in your own agent,** a few names have changed. `applyContextPolicy` takes `rowsOf` and `holders` in place of `spanBounds`, and `retentionPlan` replaces `retentionCandidates`. `checkIntegrity` takes only the store, and `SESSION_HEADER_CAP` is gone. [The example to copy](/engine/when-to-replace) is written for this version, and the [detailed changelog](https://github.com/stainless-code/lossless/blob/main/packages/core/CHANGELOG.md) has the rest.
+
+## Packages
+
+| For | Package | Version |
+| --- | --- | --- |
+| Pi | `pi-lossless` | [0.1.8](https://github.com/stainless-code/lossless/releases/tag/pi-lossless%400.1.8) |
+| OpenCode | `opencode-lossless` | [0.1.6](https://github.com/stainless-code/lossless/releases/tag/opencode-lossless%400.1.6) |
+| Your own agent | `lossless-core` | [0.2.0](https://github.com/stainless-code/lossless/releases/tag/lossless-core%400.2.0) |

@@ -14,7 +14,7 @@ related:
 
 There are two ways to copy what Lossless keeps, and they are for different things:
 
-- A **backup** is an exact copy of the file, for this computer.
+- A **backup** is an exact copy of the file, for this computer. It never replaces another file.
 - An **export** is text, one line for each message, for another computer or for yourself to read.
 
 Where an output begins a path with `~/`, the program prints the whole path.
@@ -75,13 +75,13 @@ LCM export: 12 messages + 0 summaries → ~/tea-shop/tea-shop.jsonl
 
 <View title="OpenCode">
 
-Give it a name:
-
 ```text
-/lossless-export tea-shop.jsonl
+/lossless-export
 ```
 
 It writes a file beside the store, and the answer has its whole path.
+
+If you have just undone something, write one more message before that. Otherwise the file doesn't say what you undid, and it is found on the other computer.
 
 You can also name a file, but then [with its whole path](/reference/opencode-commands). This ran with a server in the project:
 
@@ -93,15 +93,13 @@ LCM export: 10 messages + 0 summaries -> ~/tea-shop/tea-shop.jsonl (mode 0600).
 
 {/* end */}
 
-If OpenCode runs in the background, a name alone may end up in another folder than your project. Give the whole path then, as in `/lossless-export /tmp/tea-shop.jsonl`.
-
 </View>
 
-The answer says where it is. **Everything is in there as it was said, keys as well.** So don't commit it, and don't send it to anybody without looking.
+The answer says where it is. **It is all in there as it was said, keys as well.** So don't commit it, and don't send it to anybody without looking.
 
 ## Read it in on the other computer
 
-Start a new session there, and do this **before you write the first message**. Otherwise the old messages come after yours, and the order is wrong.
+Start a new session there, and do this **before you write the first message**. A session that has messages already refuses the file.
 
 <View title="Pi">
 
@@ -133,7 +131,7 @@ A damaged file is refused, and the answer says which line is wrong.
 
 ## What you have then
 
-A search in the new session finds what was said, and leaves out what you had taken back. Only a file from an older version doesn't say what that was, and then the answer of the import tells you.
+A search in the new session finds what was said, and leaves out what the file marks as taken back. A file from an older version has no such marks, and then the answer of the import tells you.
 
 The model doesn't have the old messages in its context, so it won't know about them by itself. Begin with something like this:
 
@@ -141,4 +139,4 @@ The model doesn't have the old messages in its context, so it won't know about t
 This continues an earlier session. Search it for the plan, and tell me where we were.
 ```
 
-Your agent's own session stays on the first computer, and doesn't move with this. The export that [a clean-up](/guides/clean-up) writes can hold more than one session, and then it can't be read in.
+Your agent's own session stays on the first computer, and doesn't move with this. So the file of Lossless is the only place with these messages here. Don't delete it. The files that [a clean-up](/guides/clean-up) writes can be read in the same way.

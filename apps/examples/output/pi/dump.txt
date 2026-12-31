@@ -1,6 +1,6 @@
 // #region code
 LCM sidecar dump: 327fbcafc916e187.db
-store: 327fbcafc916e187.db, generation 2, 40 messages, 19 summaries, 616 KB
+store: 327fbcafc916e187.db, generation 2, 40 messages, 19 summaries, 624 KB
 history:
 3 top-level summaries cover messages cd3d4eb4 .. cb4aec88:
 #17 leaf depth 0, 4 tokens, source 10, 3310c60f .. 3310c60f

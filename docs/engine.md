@@ -27,6 +27,10 @@ For somebody who works on Lossless: which part of [the paper](https://papers.vol
   build. A call that meets a rate limit, a timeout, an unavailable provider or
   an unrecognized error while others are running is asked again alone, and the
   rest of that pass runs one call at a time and records `summarizer-serialized`.
+  A host that gave up waiting says `unanswered`. That model is asked once more
+  alone, and after a second wait in vain not again in the pass, unless it has
+  answered other parts. In OpenCode a pass also waits for another live one of the
+  session, until that one has stored nothing for 30 seconds.
   Nothing is summarized twice; every node expands back to its verbatim
   messages through provenance. The projection carries every frontier id: when
   the text does not fit the budget it is stubbed (header, a 200-character
@@ -118,9 +122,10 @@ For somebody who works on Lossless: which part of [the paper](https://papers.vol
   `/lcm doctor` reports the thresholds, the zone, and the summarizer chain that
   are in effect, which answers what the log recorded after the fact.
 - **Verbatim storage**: message text is stored whole, whatever its size.
-  `lcm_grep` with `query` matches the first 100,000 characters of a message,
-  because that is what the token index holds; with `pattern` it reads every
-  character, up to 200,000 per message and one second per call. A hit reports
+  `lcm_grep` with `query` first matches the first 100,000 characters of a message,
+  because that is what the token index holds, and then reads the whole text for up
+  to one second; with `pattern` it reads every character, up to 200,000 per message
+  and one second per call. A hit reports
   the matching text with whitespace collapsed and the line clipped at 400
   characters, and names the entry id that `lcm_expand_query` reads in full;
   `/lcm export` writes every character. The bounds stay separate and each is
@@ -136,11 +141,23 @@ For somebody who works on Lossless: which part of [the paper](https://papers.vol
   the session contained, verbatim and unrewritten.
 - Redaction is best-effort pattern matching, not a hard security boundary. It
   runs on the way out, at every seam that hands stored text to a model, and it
-  never touches a stored row. Provider key shapes are matched exactly. An
-  assignment is rewritten when its value carries a digit, or when it is written
-  the way an env file writes it (`KEY=value`, no space before the `=`). A secret
-  of letters only, or a bare one broken up by punctuation such as a dot, passes
-  through.
+  never touches a stored row. Provider key shapes, private keys, tokens in
+  `Authorization` headers and passwords in addresses (`scheme://name:password@host`)
+  are matched exactly. An assignment is rewritten when its value carries a digit,
+  or when it is written the way an env file writes it (`KEY=value`, no space
+  before the `=`).
+- These pass through: a secret of letters only in code (`password = "correcthorse"`),
+  a bare one broken up by punctuation such as a dot, a password in an address that
+  holds a slash, a quote or a space, a key without a known shape or a telling name
+  next to it, a key split over two messages, the end of a private key without its
+  first line, and anything encoded again, for example a key inside base64.
+- What a search finds, its order and its count come from the text outside a mask. So
+  they do not tell whether a guess at a secret is right. How long a search takes can
+  still differ in very large stores. Masking is not a lock either: the store on disk
+  holds the text as it was, for any tool that can read files.
+- `NEAR` in a query leaves out messages with a masked secret.
+- The live messages of the session are not masked. The agent works with them, and
+  the model saw them when they were new.
 - `redactSecrets: false` disables masking on every outbound seam. It changes
   nothing on disk, because storage never consults it. A row that a read masks is
   still in the store, and a later read with the toggle off returns it.

@@ -31,7 +31,7 @@ In `~/.pi/agent/`, or in the folder that you gave Pi with `--agent-dir` or `PI_C
 | `lcm/327fbcafc916e187.db.backup-…` | A copy, from /lcm backup |
 | `lcm/scratch-….db` | A session without a file in Pi |
 | `lcm/metrics.jsonl` | The log |
-| `lcm/lcm-export-gc-….jsonl` | What was said in deleted sessions |
+| `lcm/lcm-export-gc-….jsonl` | What was said in a deleted session, one file for each |
 
 The name of a session comes from the path of Pi's own file for it. If you move or rename that file, Lossless begins a new one, and reads the session in again.
 
@@ -50,7 +50,7 @@ In `~/.local/share/opencode/lossless/`:
 | `metrics.jsonl` | The log |
 | `metrics.jsonl.…` | Older parts of the log |
 | `lossless-export-….jsonl` | From /lossless-export without a name |
-| `lossless-export-gc-….jsonl` | What was said in deleted sessions |
+| `lossless-export-gc-….jsonl` | What was said in a deleted session, one file for each |
 
 On Windows, the folder is `%LOCALAPPDATA%\opencode\lossless`. The name of a session is the one that OpenCode gives it. Your settings are in `opencode.json`, not here.
 

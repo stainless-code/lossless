@@ -61,6 +61,23 @@ const routes = [
   ).matchAll(/<loc>([^<]+)<\/loc>/gu),
 ].map(([, address = ""]) => address.slice(product.site.length));
 
+test("on a phone, the first column of a wide table stays", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(at("/compare"));
+  const box = page.locator(".prose .blume-table-scroll").first();
+  const first = box.locator("td").first();
+  const before = await first.boundingBox();
+  // The shadow beside it is there only after scrolling.
+  const shadow = () =>
+    first.evaluate((cell) => getComputedStyle(cell, "::after").opacity);
+  expect(await shadow()).toBe("0");
+  await box.evaluate((element) => {
+    element.scrollLeft = 120;
+  });
+  await expect.poll(shadow).toBe("1");
+  expect((await first.boundingBox())?.x).toBe(before?.x);
+});
+
 test("no page is wider than a small phone, or complains", async ({ page }) => {
   test.setTimeout(90_000);
   await page.setViewportSize({ width: 320, height: 700 });

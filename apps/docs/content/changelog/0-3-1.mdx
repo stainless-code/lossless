@@ -1,0 +1,36 @@
+---
+title: Lossless 0.3.1
+seo:
+  title: Lossless 0.3.1, what changed
+description: "OpenCode asks for fewer summaries, and waits less for a model that never answers. An export remembers what you took back."
+type: changelog
+slug: changelog/0-3-1
+date: 2026-12-31
+changelog:
+  version: 0.3.1
+---
+
+## Improved
+
+- **OpenCode: a session is summarized by one pass at a time.** Before, OpenCode's compaction could start a second one beside the first. Both asked the model about the same messages, and you paid for both.
+- **OpenCode: a model that never answers holds you up for less time.** Your turn waits twice for it, and before it was up to eight times. `/lossless-report` says when it happened, and [you can make the wait shorter](/settings/summary-model#when-it-never-answers-in-opencode).
+- **An export says which messages you took back,** and an import marks them again. Before, a search found them [on the other computer](/guides/another-computer#what-you-have-then), and in OpenCode the model could be told about them.
+
+## Fixed
+
+- **OpenCode: an undo hides fewer messages that you didn't take back.** This happened when you sent a message while a turn was running, a compaction came in between, and you took that message back. The end of the earlier turn was then left out of searches and summaries, too.
+
+## Good to know
+
+- **Write a message between an undo and an export in OpenCode.** Without it, the file doesn't say what you undid.
+- **Files from an older version have no marks.** The import says so. Older versions can read the new files, and leave the marks out.
+- **What an older version hid by mistake stays hidden.** Your agent still finds it when it searches with `include_removed`.
+- **It can still hide too much** when a second compaction came before the undo, or when the undo is the first thing after a restart.
+
+## Packages
+
+| For | Package | Version |
+| --- | --- | --- |
+| Pi | `pi-lossless` | [0.1.12](https://github.com/stainless-code/lossless/releases/tag/pi-lossless%400.1.12) |
+| OpenCode | `opencode-lossless` | [0.1.10](https://github.com/stainless-code/lossless/releases/tag/opencode-lossless%400.1.10) |
+| Your own agent | `lossless-core` | [0.3.1](https://github.com/stainless-code/lossless/releases/tag/lossless-core%400.3.1) |

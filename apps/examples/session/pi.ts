@@ -24,7 +24,7 @@ import type { Progress } from "./model.ts";
 import { writeProject } from "./project.ts";
 
 const packages = resolve(import.meta.dirname, "../../../packages");
-const PI = join(
+export const PI = join(
   packages,
   "pi/node_modules/@earendil-works/pi-coding-agent/dist/bundle/cli.js",
 );
@@ -112,6 +112,10 @@ export async function startPi(
       PI,
       ...OPTIONS,
       ...(lossless ? ["-e", LOSSLESS] : []),
+      // Pi has more tools than it offers by itself.
+      ...(tools.length > 0
+        ? ["--tools", tools.map((name) => `+${name}`).join()]
+        : []),
       "-e",
       join(home, "provider.mjs"),
     ],

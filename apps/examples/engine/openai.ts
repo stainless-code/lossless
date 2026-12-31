@@ -88,6 +88,8 @@ export function openaiHost(provider: Provider): ModelHost<string> {
           outcome: "failed",
           reason,
           capped: false,
+          unanswered:
+            error instanceof Error && error.name === "TimeoutError",
           stop: "error",
           usage: undefined,
         };

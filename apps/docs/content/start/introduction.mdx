@@ -2,7 +2,7 @@
 title: What Lossless is
 seo:
   title: What is Lossless? Memory for long agent sessions
-description: Lossless keeps every message of a coding session. When the session gets too long, the model sees summaries and can look up the exact words.
+description: Lossless keeps the text of a coding session. When the session gets too long, the model sees summaries and can look up the exact words.
 search:
   boost: 3
   keywords: ["what is lossless", "context window", "compaction", "memory", "coding agent", "LCM", "lossless context management", "session history"]
@@ -15,7 +15,7 @@ related:
 
 A model can only read so much at once. That is its **context**, and a day of work with a coding agent fills it. Then the agent makes room: it writes a summary of the old part and goes on with that. What the summary leaves out, the model doesn't have.
 
-Lossless keeps the old part. The model still gets summaries, because it has to. But each one has a number, every message stays in a file on your computer, and the model has a search that leads to the exact words.
+Lossless keeps the old part. The model still gets summaries, because it has to. But each one has a number, the text stays in a file on your computer, and the model has a search that leads to the exact words.
 
 It works in [Pi](/agents/pi), in [OpenCode v2](/agents/opencode), and in [an agent that you build yourself](/engine/first-loop).
 
@@ -81,7 +81,7 @@ That is the message itself, word for word. The session was made up for this page
 - **It doesn't make the context larger.** The model reads as much as before, and gets the rest when it asks.
 - **It doesn't promise a smaller bill.** Summaries are requests to a model. With many tools, a session cost more than without Lossless. A chat cost about the same. [What it costs](/start/cost) has the numbers.
 - **It doesn't remember for you between sessions.** A new session starts empty. The model can [search earlier ones](/guides/earlier-sessions), when you ask for it.
-- **It doesn't keep everything in OpenCode.** All text is there, but pictures and thinking aren't. [What is kept, and what isn't](/concepts/what-is-kept) is the whole list.
+- **It doesn't keep everything in OpenCode.** Pictures and thinking aren't there, and neither is what OpenCode had compacted before you installed Lossless. [What is kept, and what isn't](/concepts/what-is-kept) is the whole list.
 
 ## Where the name LCM comes from
 

@@ -1,6 +1,6 @@
 {
   "zones": {
     "anthropic/claude-opus-5-6": { "smartZone": 200000 },
-    "openai/gpt-5-mini": { "swapAtRatio": 0.6 }
+    "openai/gpt-5.4-mini": { "swapAtRatio": 0.6 }
   }
 }

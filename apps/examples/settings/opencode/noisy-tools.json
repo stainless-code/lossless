@@ -2,7 +2,7 @@
   "plugins": [
     {
       "package": "opencode-lossless",
-      "options": { "mechanicalTools": ["bash", "glob"] }
+      "options": { "mechanicalTools": ["glob", "grep"] }
     }
   ]
 }

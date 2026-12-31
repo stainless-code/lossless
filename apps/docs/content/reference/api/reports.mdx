@@ -371,10 +371,12 @@ export type CompactionErrorRow = LcmRowBase & {
 
 Why a pass produced no text. `no-entries` is a span the store holds no message
 row for, and `covered` is one whose every message is already memory or another
-live run's. Neither is a failure, so neither is a `compaction-error`.
+live run's. `pass-running` means that another pass of the session is doing the work,
+and `store-closed` that the host has reloaded or stopped the plugin meanwhile.
+None is a failure, so none is a `compaction-error`.
 
 ```ts
-export type CompactionNoopReason = "no-entries" | "covered";
+export type CompactionNoopReason = "no-entries" | "covered" | "pass-running" | "store-closed";
 ```
 
 ### CompactionNoopRow
@@ -730,6 +732,7 @@ export type HealCompleteRow = LcmRowBase & {
   skipped: number;
   changedCount: number;
   notAttempted: number;
+  leftOut: number;
   calls: number;
   tokens: number;
   sourceTokens: number;
@@ -1045,9 +1048,10 @@ closed set, and `unknown` is a real answer: a classification that guesses is
 worse than a bucket that says it could not tell, and the raw message stays on
 the row either way. `capped` is not a provider failure: it is the pass giving
 up after too many of them, and the category beside it says which one.
+`no-answer` comes from the host: it gave up waiting for a model that sent nothing.
 
 ```ts
-export type SummarizerFailureCategory = "auth" | "rate-limit" | "timeout" | "unavailable" | "length" | "empty" | "capped" | "unknown";
+export type SummarizerFailureCategory = "no-answer" | "auth" | "rate-limit" | "timeout" | "unavailable" | "length" | "empty" | "capped" | "unknown";
 ```
 
 ### SummarizerFallbackRow

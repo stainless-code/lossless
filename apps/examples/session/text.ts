@@ -38,6 +38,8 @@ export function makeStable({ home }: Home): (text: string) => string {
         /\d{4}-\d\d-\d\dT\d\d-\d\d-\d\d-\d{3}Z/gu,
         "2026-12-30T14-05-00-000Z",
       )
+      // Also without a time, as a search over sessions names it.
+      .replaceAll(/\b\d{4}-\d\d-\d\d(?!\d)/gu, "2026-12-30")
       .replaceAll(/\bnode v[\d.]+, \w+\/\w+/gu, "node …, …")
       .replaceAll(/\b\d+ ?ms\b/gu, "40 ms");
 }

@@ -259,6 +259,8 @@ export async function startModel(
   progress?: Progress,
 ) {
   const requests: Request[] = [];
+  /** The tools that the agent offers to its model. */
+  const tools = new Set<string>();
   /** While this is true, the model writes nothing when it is asked for a summary. */
   const mood = { failsAtSummaries: false };
   let answered = 0;
@@ -308,6 +310,7 @@ export async function startModel(
       tools?: { function: { name: string } }[];
     };
     const isSession = body.includes("coding agent harness");
+    if (isSession) for (const tool of offered) tools.add(tool.function.name);
     const tokens = tokensOf(body);
     requests.push({
       kind: isSession ? "session" : "summary",
@@ -339,6 +342,7 @@ export async function startModel(
     answers,
     mood,
     requests,
+    tools,
     url: `http://127.0.0.1:${port}/v1`,
     stop: () => server.close(),
   };

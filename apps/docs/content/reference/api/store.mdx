@@ -8,7 +8,7 @@ description: The store, putting messages into it, describing files, and checking
 ### checkIntegrity
 
 ```ts
-export declare function checkIntegrity(store: LcmStore, opts?: IntegritySnapshotOptions): IntegrityReport;
+export declare function checkIntegrity(store: LcmStore): IntegrityReport;
 ```
 
 ### computeRawIngestDelta
@@ -44,10 +44,30 @@ export declare function filePreviewText(d: FileDescriptor): string;
 ### folderIdentity
 
 Tells a folder from another one at the same path, such as the empty mount
-point of a disk that is not mounted.
+point of a disk that is not mounted. The top folder of a disk has none: it has
+the same number on every disk, and two disks can take turns in one place. A
+folder without a time of birth has none either, since its number may be made up.
+Where the system does not tell it, the time of the last change can stand there:
+then a folder is never the one it was, and its stores are kept.
 
 ```ts
 export declare function folderIdentity(path: string): string | undefined;
+```
+
+### indexWordsOf
+
+The words of a quoted phrase as the index has them.
+
+```ts
+export declare function indexWordsOf(phrase: string): IndexWord[];
+```
+
+### indexWouldFind
+
+Whether the index would find a pattern in this text.
+
+```ts
+export declare function indexWouldFind(pattern: string, text: string): boolean;
 ```
 
 ### ingestEntries
@@ -102,6 +122,16 @@ JSON too. The parse is tried before the extension for that reason.
 export declare function kindOf(path: string, text: string): FileKind;
 ```
 
+### maskedFile
+
+A descriptor on its way to a model. The stored preview was cut without a
+mask, so a key at a cut is a fragment no pattern knows. This one is built from
+the body again and masked before each cut.
+
+```ts
+export declare function maskedFile<T extends FileDescriptor>(d: T, body: string | undefined, redact: Redact): T;
+```
+
 ### nextIngestWatermark
 
 The watermark a hook carries after considering `delta`: its last entry,
@@ -137,7 +167,7 @@ export declare function payloadOf(content: unknown): string | undefined;
 ### previewOf
 
 ```ts
-export declare function previewOf(kind: FileKind, path: string, text: string): string;
+export declare function previewOf(kind: FileKind, path: string, text: string, redact?: Redact): string;
 ```
 
 ### repairIntegrity
@@ -153,8 +183,22 @@ export declare function repairIntegrity(store: LcmStore): string[];
 
 ### structureOf
 
+Lines and names are read from the masked text, because a key can span lines.
+Counts are those of the body.
+
 ```ts
-export declare function structureOf(kind: FileKind, path: string, text: string): string;
+export declare function structureOf(kind: FileKind, path: string, text: string, redact?: Redact, masked?: string): string;
+```
+
+### wordStatsOf
+
+How often the index would have each word in this text, and the length in words.
+
+```ts
+export declare function wordStatsOf(text: string, words: readonly IndexWord[]): {
+  counts: number[];
+  length: number;
+};
 ```
 
 ## Classes
@@ -174,10 +218,15 @@ export declare class LcmStore {
    * handle, because the blocking path stops waiting for the async pass, so a
    * token names a run and not the handle. Whether a run this handle does not
    * hold is still running is read from the `runs` table, never from here. */
+  /** Leaves of other live runs that a run found where it wanted to store its own.
+   * It answers with their text, so its commit keeps them, whatever their run
+   * comes to. */
   constructor(dbPath: string, opts?: {
     readOnly?: boolean;
     queryOnly?: boolean;
   });
+  /** Whether somebody has closed this handle. Work that was going on then ends. */
+  get isClosed(): boolean;
   /** Close the handle: no run of this handle survives it, and the connection is
    * released even when a run could not be abandoned, so a failure here cannot
    * leave a connection and a set of invisible rows behind. */
@@ -194,6 +243,9 @@ export declare class LcmStore {
   /** True while any run is open whose writer is still there, this handle's or
    * another process's, which is what an import has to wait for. */
   hasLiveRun(): boolean;
+  /** When each running pass last got on, of this handle or of another: it began, or it
+   * stored a summary. */
+  runsGotOnAt(): number[];
   /** Commit a run: drop its pending rows whose child no longer resolves, then flip
    * the rest. One transaction, so a reader never sees a half-committed run, and
    * idempotent for a token this handle no longer holds. */
@@ -224,6 +276,13 @@ export declare class LcmStore {
   /** The session file this store names, or undefined for a store that no version
    * with this record has opened. */
   sessionFile(): SessionFileRecord | undefined;
+  /** Note a mark of the host that works with this store. A second host adds its own,
+   * so a store with one mark belongs to nobody else. */
+  addOwner(mark: string): void;
+  owners(): string[];
+  /** What an adapter has to know about its session after a restart, too. */
+  note(key: string): string | undefined;
+  setNote(key: string, value: string | null): void;
   hasEntry(entryId: string): boolean;
   insertMessage(m: {
     entryId: string;
@@ -252,6 +311,8 @@ export declare class LcmStore {
   fileIdsForMessages(ids: readonly number[]): string[];
   fileIdsForSummaries(ids: readonly number[]): string[];
   filesForSummaries(ids: readonly number[]): FileDescriptor[];
+  /** The text a file was described from, or undefined when no message holds it. */
+  fileBody(fileId: string): string | undefined;
   allFiles(): Array<FileDescriptor & {
     entryIds: string[];
   }>;
@@ -282,33 +343,48 @@ export declare class LcmStore {
   /** Give messages new row ids, in every table that names one. The ids pass
    * through negative numbers, because the new one can still be taken. */
   uncoveredMessagesInSpan(firstEntryId: string, lastEntryId: string, run?: string): StoredMessage[];
-  /** Minimal top-level cover: no summary's child, oldest first, dropping any node
-   * whose span sits inside the previous kept one, which is what keeps the cover
-   * non-nested: condensation's group span must be one no row already holds. */
+  /** The top-level summaries of a span, oldest first: no summary's child, and none
+   * inside the span of an earlier one that has all its messages too. One that holds
+   * a message of its own stays, wherever it lies. Two passes side by side, and
+   * versions up to 0.1.6, can write a summary around another one. */
   frontier(firstEntryId: string, lastEntryId: string, run?: string): SummaryNode[];
-  grep(pattern: string, opts?: {
+  /** The frontier with the summaries that reach across an end of the span. A host
+   * can cut inside of a summary, and no other one holds the messages before the
+   * cut. */
+  frontierAcross(firstEntryId: string, lastEntryId: string, run?: string): SummaryNode[];
+  /** The summaries that can stand for this span in a request. One that starts
+   * before the span belongs to it, because the host's compaction can cut through a
+   * summary, and no pass summarizes the rest of it a second time. One that ends
+   * after the span holds messages that are still sent as they are. */
+  readyFrontier(firstEntryId: string, lastEntryId: string): SummaryNode[];
+  hasParentOver(firstEntryId: string, lastEntryId: string, run?: string): boolean;
+  /** For each message row that these summaries hold, the place of the first one
+   * that does. A span says less: a summary can lie around a message it does not
+   * hold. */
+  holders(nodes: readonly SummaryNode[]): Map<number, number>;
+  grep(pattern: string, opts?: RecallFilter & {
     limit?: number;
     offset?: number;
-    withinMessageIds?: ReadonlySet<number>;
-    includeRemoved?: boolean;
-    role?: LcmRole;
-    dateStart?: number;
-    dateEnd?: number;
   }): GrepHit[];
-  grepCount(pattern: string, opts?: {
-    withinMessageIds?: ReadonlySet<number>;
-    includeRemoved?: boolean;
-    role?: LcmRole;
-    dateStart?: number;
-    dateEnd?: number;
-  }): number | undefined;
-  messagePage(afterRowId: number, limit: number, opts?: {
-    withinMessageIds?: ReadonlySet<number>;
-    includeRemoved?: boolean;
-    role?: LcmRole;
-    dateStart?: number;
-    dateEnd?: number;
-  }): ScannedRow[];
+  grepCount(pattern: string, opts?: RecallFilter): number | undefined;
+  /** These rows, whole, in the order given. */
+  rowsById(ids: readonly number[]): Generator<ScannedRow>;
+  /** The message whose tool calls a result belongs to: the last one in front of it
+   * that is no result itself. */
+  callerOf(entryId: string): StoredMessage | undefined;
+  /** The row of every match. Undefined for a pattern that FTS5 rejects. */
+  grepIds(pattern: string, opts?: RecallFilter): Set<number> | undefined;
+  /** How often each message has a word, by row. A beginning of words counts once in a
+   * message: to add up all the words behind it can take longer than the search. */
+  wordCounts(word: IndexWord): Map<number, number>;
+  /** The length of each of these messages, in words of the index. */
+  wordLengths(ids: readonly number[]): Map<number, number>;
+  /** The date to go on from when a search read the rows backwards down to one of them:
+   * the latest of those it did not reach, since the dates need not follow the rows.
+   * Undefined when nothing is left, or when that date takes in all rows again. */
+  dateOfUnread(lastRowId: number, opts?: RecallFilter): number | undefined;
+  /** The rows behind one row, or in front of it and backwards. */
+  messagePage(fromRowId: number, limit: number, opts?: RecallFilter, direction?: "forward" | "back"): ScannedRow[];
   coveringSummaryId(entryId: string): number | undefined;
   messageByEntryId(entryId: string): StoredMessage | undefined;
   parentSummaryIds(summaryId: number, run?: string): number[];
@@ -326,18 +402,13 @@ export declare class LcmStore {
   getSummary(id: number, run?: string): SummaryNode | undefined;
   /** Bounded by a visited set, so a corrupt cycle cannot recurse forever. */
   coveredMessageIds(summaryId: number, seen?: Set<number>): number[];
-  integritySnapshot(opts?: IntegritySnapshotOptions): IntegritySnapshot;
+  integritySnapshot(): IntegritySnapshot;
   /** Restore the full-text index. The schema is re-applied first, because a
    * dropped virtual table cannot be rebuilt, only recreated, and the DDL that
    * knows how is the schema itself. Everything in it is `IF NOT EXISTS` apart
    * from the two triggers, which are dropped and recreated on purpose. */
   rebuildFts(): void;
   deleteOrphanSpans(): number;
-  /** The frontier shows the enclosing leaf and hides the one inside, so the
-   * message in between is in no summary the model gets. */
-  /** Drop the enclosing leaves, so that the next pass summarizes their messages
-   * again. Their parents go with `deleteOrphanChildren`. */
-  deleteEnclosingLeaves(): number;
   deleteOrphanChildren(): number;
   reapDeadRuns(): number;
   /** When one span is claimed twice, the row that carries provenance wins over
@@ -347,6 +418,17 @@ export declare class LcmStore {
    * navigation brings them back. Returns the rows the call actually changed, so
    * a metric can tell a real change from a no-op reconciliation. */
   setRemoved(entryIds: readonly string[], removedAt: number | null): number;
+  /** Every entry in row order, and whether it is marked as removed. */
+  entryMarks(): Array<{
+    entryId: string;
+    removed: boolean;
+  }>;
+  /** Correct the time of stored messages. Older versions gave a message the time at
+   * which it was stored. */
+  setTimestamps(entries: ReadonlyArray<{
+    entryId: string;
+    timestamp: number;
+  }>): number;
   removedMessageCount(): number;
   messagesByIds(ids: readonly number[]): StoredMessage[];
   allMessages(): StoredMessage[];
@@ -364,6 +446,8 @@ export declare class LcmStore {
    * status reporting to count a family of rows (for example compaction marks
    * and summaries) without scanning the table. */
   entryCountWithPrefix(prefix: string): number;
+  /** A complete copy, as of now. The database file alone is not one: while another
+   * connection reads, the newest messages are only in the log beside it. */
   backup(backupPath: string): void;
   /** The calibration recorded for a model. `undefined` is a model nothing has
    * sampled; a null ratio is one whose samples disagreed, which the caller reads
@@ -455,6 +539,15 @@ export declare const WINDOW_SOURCE_PROVIDER = "provider-error";
 
 ## Types
 
+### EntrySpan
+
+```ts
+export interface EntrySpan {
+  firstEntryId: string;
+  lastEntryId: string;
+}
+```
+
 ### ExternalizedFile
 
 ```ts
@@ -503,7 +596,7 @@ export interface Finding {
 ### FindingKind
 
 ```ts
-export type FindingKind = "fts-index" | "summary-span" | "summary-shape" | "orphan-child" | "enclosing-leaf" | "duplicate-span" | "foreign-key" | "schema-version" | "dead-run" | "orphan-sidecar" | "coverage";
+export type FindingKind = "fts-index" | "summary-span" | "summary-shape" | "orphan-child" | "duplicate-span" | "foreign-key" | "schema-version" | "dead-run" | "orphan-sidecar" | "coverage";
 ```
 
 ### GrepHit
@@ -536,6 +629,17 @@ export interface HealStore extends PassStore {
    * non-clean keeps its verdict: mechanical and clipped are facts about its own
    * text, and derived is already the retry marker. */
   markSummaryDerived(id: number): boolean;
+}
+```
+
+### IndexWord
+
+A word as the index has it, or the beginning of words.
+
+```ts
+export interface IndexWord {
+  word: string;
+  isBeginning: boolean;
 }
 ```
 
@@ -696,8 +800,6 @@ export interface IntegritySnapshot {
     count: number;
   }>;
   orphanChildParents: number[];
-  /** Leaves whose span holds a message that only another leaf covers. */
-  enclosingLeaves: number[];
   deadRuns: Array<{
     session: string | null;
     rows: number[];
@@ -708,18 +810,6 @@ export interface IntegritySnapshot {
   uncoveredMessages: number;
   /** Full paths, sorted, so doctor can name what a manual drop would remove. */
   orphanSidecars: string[];
-}
-```
-
-### IntegritySnapshotOptions
-
-```ts
-export interface IntegritySnapshotOptions {
-  /** Paths with an open store in this process; every other sidecar file in
-   * `sidecarDir` reports as unopened, even when its session still exists. */
-  liveSidecarPaths?: readonly string[];
-  sidecarDir?: string;
-  sidecarExtension?: string;
 }
 ```
 
@@ -760,16 +850,17 @@ export interface PassStore extends IngestStore {
    * is not branch order (it hoists the newest compaction entry to the front),
    * while a span is a row range, so the store, whose rows are appended in
    * branch order, is what decides which end comes first. */
-  spanBounds(entryIds: readonly string[]): {
-    firstEntryId: string;
-    lastEntryId: string;
-  } | null;
+  spanBounds(entryIds: readonly string[]): EntrySpan | null;
+  rowsOf(entryIds: readonly string[]): Map<string, number>;
   uncoveredMessagesInSpan(firstEntryId: string, lastEntryId: string): StoredMessage[];
   filesForMessages(ids: readonly number[]): Array<FileDescriptor & {
     messageId: number;
   }>;
   frontier(firstEntryId: string, lastEntryId: string): SummaryNode[];
+  frontierAcross(firstEntryId: string, lastEntryId: string): SummaryNode[];
   getSummary(id: number): SummaryNode | undefined;
+  /** Whether a parent over exactly this span exists that counts. There can be only one. */
+  hasParentOver(firstEntryId: string, lastEntryId: string): boolean;
   parentSummaryIds(summaryId: number): number[];
   fileIdsForSummaries(ids: readonly number[]): string[];
   /** Stored messages in row order, so a pass can re-read the exact source a
@@ -797,6 +888,21 @@ export interface RawEntryLike {
 export interface RawIngestDelta {
   startIndex: number;
   reset: boolean;
+}
+```
+
+### RecallFilter
+
+What a search is limited to. It belongs into the query: a filter that runs
+after a LIMIT sees only the first rows.
+
+```ts
+export interface RecallFilter {
+  withinMessageIds?: ReadonlySet<number>;
+  includeRemoved?: boolean;
+  role?: LcmRole;
+  dateStart?: number;
+  dateEnd?: number;
 }
 ```
 

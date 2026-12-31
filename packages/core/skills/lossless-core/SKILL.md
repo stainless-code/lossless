@@ -103,7 +103,7 @@ store.close();
 3. **`frontier`** gives the summaries that stand for these messages, and `buildSynthetic` makes one message of them. It tells the model that the originals can be looked up.
 4. **`grepView`** searches. `#1` in its answer is the summary that stands for this message.
 
-`redactSecrets` masks known keys on the way to a model. The store keeps every message as it was.
+`redactSecrets` masks known keys on the way to a model. The store keeps the text as it was.
 
 <!-- end -->
 
@@ -176,7 +176,7 @@ Their programs are tested. Copy from there before you write it yourself. Each ad
 - [Test your agent's memory](https://stainless-code.com/lossless/engine/test.md): Write a session of any length with facts you know, run it through your setup, and see whether each one is found again. Without a model.
 - [How Lossless works](https://stainless-code.com/lossless/concepts/how-it-works.md): One store with every message, and a shorter view for the model. What happens before each request, and when a model is called.
 - [From messages to summaries](https://stainless-code.com/lossless/concepts/summaries.md): How messages become a summary, eight summaries become one, and how each keeps an address that leads back to the exact words.
-- [What is kept, and what isn't](https://stainless-code.com/lossless/concepts/what-is-kept.md): Every word is kept, but not every picture, and a summary leaves things out. An honest list for Pi and for OpenCode.
+- [What is kept, and what isn't](https://stainless-code.com/lossless/concepts/what-is-kept.md): What was said is kept, but not every picture, and a summary leaves things out. An honest list for Pi and for OpenCode.
 - [How full is the context?](https://stainless-code.com/lossless/concepts/counting.md): Lossless counts characters and compares them with what the provider reports. Why two numbers can differ, and which one decides.
 - [The rules behind it](https://stainless-code.com/lossless/concepts/principles.md): Never delete to make room, always name the source, fail towards the agent's own way. What each rule means for your sessions.
 

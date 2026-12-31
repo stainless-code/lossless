@@ -4,7 +4,7 @@ seo:
   title: "Delete old session files safely"
 description: See which files belong to sessions that are gone, delete them with an export first, and know what no search will find afterwards.
 search:
-  keywords: ["gc", "/lcm gc", "lossless-gc", "disk space", "delete", "old sessions", "--apply", "--older-than", "session file is gone", "backup"]
+  keywords: ["gc", "/lcm gc", "lossless-gc", "disk space", "delete", "old sessions", "--apply", "--older-than", "--force", "session file is gone", "backup"]
 related:
   - /guides/earlier-sessions
   - /guides/secrets
@@ -20,13 +20,13 @@ Lossless deletes nothing by itself. When its folder gets too large, there is a c
 
 <View title="Pi">
 
-Type `/lcm gc`:
+Type `/lcm gc`. In a new session, write a message first: before that, the answer is `no store for this session yet`.
 
 {/* example: output/pi/gc.txt */}
 
 ```txt
 LCM gc dry-run: 1 removable DB(s):
-  327fbcafc916e187.db: 292 KB, its session file is gone: ~/.pi/agent/sessions/--Users-ada-tea-shop--/2026-12-30T14-05-00-000Z_cd3d4eb485fd.jsonl
+  327fbcafc916e187.db: 300 KB, its session file is gone: ~/.pi/agent/sessions/--Users-ada-tea-shop--/2026-12-30T14-05-00-000Z_cd3d4eb485fd.jsonl
 Run `/lcm gc --apply` to export-then-delete (backups are never touched).
 ```
 
@@ -40,19 +40,17 @@ For each one, it says why it can go: Pi's own file for this session doesn't exis
 
 <View title="OpenCode">
 
-Type `/lossless-gc`. Here it goes by age: everything that nothing was written to for 30 days. This is the answer when there is nothing:
+Type `/lossless-gc`. A store can go when nothing was written to it for 30 days **and** OpenCode had its session and doesn't have it any more. This is the answer when there is nothing:
 
 {/* example: output/opencode/gc-nothing.txt */}
 
 ```txt
-LCM gc: nothing eligible. 0 other sidecar(s), none older than 30 day(s).
+LCM gc: nothing eligible. 0 other sidecar(s), none older than 30 day(s) whose session is gone.
 ```
 
 {/* end */}
 
-`--older-than 90` takes 90 days instead, and `--session` with a number takes one session.
-
-**It doesn't look whether you still have the session in OpenCode.** An old one that you want to keep can be on the list.
+`--older-than 90` takes 90 days instead, and `--session` with a number looks at one session only.
 
 </View>
 
@@ -60,14 +58,15 @@ LCM gc: nothing eligible. 0 other sidecar(s), none older than 30 day(s).
 
 <View title="Pi">
 
-A store goes only when it is certain that its session is gone. Otherwise it stays, and the answer counts it under "Kept, because it is not certain that the session is gone":
+Each store that stays is named under "Kept, because it is not certain that the session is gone":
 
 | It says | What to do |
 | --- | --- |
-| `does not name its session, because an older version wrote it` | Open the session once, or delete the file by hand. This is about sessions that you haven't opened since version 0.1.6 |
+| `does not name its session, because an older version wrote it` | Open the session once, or delete the file by hand. This is about sessions that you haven't opened since the update to 0.1.8 |
 | `used in the last 24 hours` | Try again tomorrow |
 | `the folder … is missing` | The sessions were moved, or their disk isn't connected |
-| `… is not the folder it was, a disk may be missing` | Connect the disk |
+| `… is not known to be the folder it was` | Connect the disk. If the folder was copied back from a backup, it counts as a new one, and the store stays for good |
+| `another disk could be at …` | The sessions are at the top of a disk, where another one could be. Delete the file by hand |
 
 If a folder can't be read, the command stops, and nothing is deleted.
 
@@ -75,7 +74,24 @@ If a folder can't be read, the command stops, and nothing is deleted.
 
 <View title="OpenCode">
 
-Only the age counts here, so nothing is kept in doubt. If a session was used in the last 24 hours, the answer warns you: close every other OpenCode before you go on.
+Each store that stays is named under "Kept, because it is not known that the session is gone":
+
+| It says | What to do |
+| --- | --- |
+| `OpenCode still has this session` | Delete the session in OpenCode first, if you don't need it |
+| `it does not carry the mark of this OpenCode database` | A store gets that mark when you use its session. An old one without it stays |
+| `OpenCode could not say whether it still has this session` | Try again later |
+| `OpenCode did not answer whether it still has this session` | It didn't answer within five seconds. Try again later |
+
+**To delete an old store without the mark**, make sure that no other OpenCode uses this folder. Then name its session:
+
+```text
+/lossless-gc --session <id> --force --apply
+```
+
+Not even that takes the store of a session that OpenCode still has.
+
+One case remains: two installs of OpenCode share this folder, and both have the same session. If you delete it in one of them, a clean-up there takes its store. Its text file is written first.
 
 </View>
 
@@ -90,7 +106,8 @@ Only the age counts here, so nothing is kept in doubt. If a session was used in 
 {/* example: output/pi/gc-apply.txt */}
 
 ```txt
-LCM gc: removed 1 of 1 DB(s); transcripts exported to ~/.pi/agent/lcm/lcm-export-gc-2026-12-30T14-05-00-000Z.jsonl.
+LCM gc: removed 1 of 1 DB(s).
+Each one is exported to ~/.pi/agent/lcm/lcm-export-gc-2026-12-30T14-05-00-000Z-<store>.jsonl. `/lcm import <file>` in a new session brings back its messages and summaries, but not the longer texts behind the summaries, their file lists, the token ratio and the session it belonged to.
 ```
 
 {/* end */}
@@ -109,8 +126,8 @@ The session that you type this in is never deleted, and neither is one that was 
 
 ## What is left of them
 
-Before a file is deleted, everything that was said in it is written into a text file in the same folder. So you can still read it, or search it with any program. When you don't need that either, delete it by hand.
+Before a store is deleted, everything that was said in it is written into a text file in the same folder, one file for each session. So you can still read it, or search it with any program. When you don't need that either, delete it by hand.
 
-What is gone is the search: your agent [doesn't find anything](/guides/earlier-sessions) from these sessions any more. The text file can't be read in again when it holds more than one session. If you may want one back, [export it](/guides/another-computer) by itself first.
+What is gone is the search: your agent [doesn't find anything](/guides/earlier-sessions) from these sessions any more. If you want one back, start a new session and [read its file in](/guides/another-computer#read-it-in-on-the-other-computer). The messages and the summaries come back. The longer texts behind some summaries don't.
 
 Backups are never deleted. Their names have `.backup-` in them.

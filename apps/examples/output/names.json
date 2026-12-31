@@ -1,0 +1,30 @@
+{
+  "pi": {
+    "tools": ["bash", "edit", "find", "grep", "ls", "read", "write"],
+    "models": [
+      "anthropic/claude-haiku-5-5",
+      "anthropic/claude-opus-5-6",
+      "openai/gpt-5.4-mini"
+    ]
+  },
+  "opencode": {
+    "tools": [
+      "edit",
+      "execute",
+      "glob",
+      "grep",
+      "question",
+      "read",
+      "shell",
+      "skill",
+      "subagent",
+      "websearch",
+      "write"
+    ],
+    "models": [
+      "anthropic/claude-haiku-5-5",
+      "anthropic/claude-opus-5-6",
+      "openai/gpt-5.4-mini"
+    ]
+  }
+}

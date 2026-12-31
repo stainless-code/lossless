@@ -1,5 +1,5 @@
 // #region code
-LCM: 40 messages, 19 summaries, 616 KB
+LCM: 40 messages, 19 summaries, 624 KB
 projection: pinned at cut 24 (applied at 79%)
 context: 28% of 128.0k
 thresholds: swap 70% / recut 85%

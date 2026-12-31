@@ -26,7 +26,7 @@ export const parts: Part[] = [
     name: "Keep",
     state: "today",
     question: "Is everything still there after a long day?",
-    text: "Every message is in a file on your computer, word for word. Nothing is deleted to make room.",
+    text: "What was said is in a file on your computer, word for word. Nothing is deleted from it to make room.",
     page: "/concepts/what-is-kept",
   },
   {
@@ -84,14 +84,6 @@ export const parts: Part[] = [
     question: "Can old tool output make room without a model?",
     text: "A short note takes the place of old files and logs, and no request is needed for it. What you and your agent wrote is still summarized by a model.",
     work: 57,
-  },
-  {
-    id: "older",
-    name: "Older sessions",
-    state: "idea",
-    question: "Can it search more than the 20 newest sessions?",
-    text: "It could: 300 sessions were searched in half a second, so only the limit has to go up. That is planned for after the next release.",
-    work: 55,
   },
   {
     id: "real-test",

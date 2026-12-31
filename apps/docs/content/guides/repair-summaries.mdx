@@ -54,7 +54,7 @@ LCM heal dry-run: 19 candidate(s), 19 tainted, 12000 source tokens; run `/lcm he
 
 {/* end */}
 
-`19 candidate(s)` are the summaries to write again, and `source tokens` is about how much a model will read for that. If all is well, it says `nothing to repair`.
+`19 candidate(s)` are the summaries to write again, and `12000 source tokens` is the most that a model reads for one request. If all is well, it says `nothing to repair`.
 
 </View>
 
@@ -70,7 +70,7 @@ LCM heal dry-run: no truncated summaries or stale ancestors; nothing to repair.
 
 {/* end */}
 
-Otherwise it says how many summaries there are to write again, and about how much a model will read for that.
+Otherwise it says how many summaries there are to write again, and how much a model reads for one request at most.
 
 </View>
 
@@ -106,6 +106,7 @@ First make sure that the model answers again. Then type `/lossless-heal --apply`
 - **`improved`** ones are better than before, but not whole yet.
 - **`remaining`** ones weren't tried, because a limit was reached. Run it again.
 - **`failed`** ones stay as they were. Nothing is thrown away for a worse one.
+- **`Left out`** are those that are short on purpose, because of [`mechanicalTools`](/guides/large-files#a-tool-that-nobody-has-to-read).
 
 Summaries that were built from a repaired one are written again, too. Your agent has the better text from the next time on that the old part is replaced.
 

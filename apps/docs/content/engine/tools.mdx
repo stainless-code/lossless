@@ -120,11 +120,73 @@ It also names `lcm_expand_query`. That is a second reader with a model of its ow
 
 ## What the model gets
 
-Two sessions, on Monday and on Tuesday:
+This model and these messages stand in for yours:
+
+{/* example: engine/stand-in.ts */}
+
+```ts title="stand-in.ts"
+/** A model that needs no key, and a session to try things with. */
+import type { IngestibleEntry, ModelHost } from "lossless-core";
+
+const model = {
+  key: "stand-in/small",
+  reasoning: false,
+  model: "small",
+};
+
+export const standIn: ModelHost<string> = {
+  notices: { kind: "none" },
+  session: () => model,
+  find: () => undefined,
+  complete: async (_, { prompt }) => ({
+    outcome: "answer",
+    text: `A summary of ${prompt.length} characters.`,
+    stop: "stop",
+    usage: undefined,
+  }),
+};
+
+/** Message 7 says something that matters later, all others are 370 tokens long. */
+export const messageAt = (n: number): IngestibleEntry => ({
+  entryId: `m${n}`,
+  role: n % 2 ? "assistant" : "user",
+  text:
+    n === 7
+      ? "Staging runs on port 48213."
+      : `Message ${n}. ${"More words. ".repeat(120)}`,
+  timestamp: n,
+});
+```
+
+{/* end */}
+
+The program writes a session for Monday, and asks on Monday and on Tuesday:
 
 {/* example: engine/ask.ts */}
 
-```ts
+```ts title="ask.ts"
+import {
+  ingestEntries,
+  makeLlm,
+  runCompaction,
+} from "lossless-core";
+
+import { messageAt, standIn } from "./stand-in.ts";
+import { sessions, tools } from "./tools.ts";
+
+const messages = Array.from({ length: 12 }, (_, n) => messageAt(n));
+const span = { firstEntryId: "m0", lastEntryId: "m11" };
+const store = sessions.for("monday");
+ingestEntries(store, messages);
+const { token } = store.openRun();
+const llm = makeLlm(
+  standIn,
+  {},
+  { session: "monday", span, sink: () => {} },
+)!;
+await runCompaction(store.forRun(token), { span: messages }, llm);
+store.commitRun(token);
+
 const call = (
   name: string,
   session: string,
@@ -148,6 +210,7 @@ call("lcm_grep", "tuesday", {
   query: "staging port",
   scope: "sessions",
 });
+sessions.close();
 ```
 
 {/* end */}

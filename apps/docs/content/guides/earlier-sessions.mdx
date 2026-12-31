@@ -69,7 +69,12 @@ Only sessions that had Lossless are found.
 
 <View title="OpenCode">
 
-`sessions` and `all_sessions` do the same here: they search all projects together. The files of Lossless don't say which project a session belongs to.
+- `sessions` searches those of the same project.
+- `all_sessions` searches all of them. Say "in all projects" if you want that.
+
+OpenCode says which project a session belongs to, and it goes by the repository. So the copies and worktrees of one repository are one project, and so are projects that began as a copy of the same starter, if they have no remote. A folder that you use for something else later stays the same project. If you moved a folder without a repository, its earlier sessions are only in `all_sessions`.
+
+When OpenCode can't tell the project, as for a session that you deleted there, `sessions` leaves it out, and the answer says how many there were.
 
 Only sessions that had Lossless are found.
 
@@ -77,6 +82,8 @@ Only sessions that had Lossless are found.
 
 ## Where it stops
 
-A search across sessions begins with the newest and stops at a limit, or after 1.5 seconds. The first line of the answer says how many sessions it looked at. If yours is older, open that session and ask there. [All limits](/reference/limits#earlier-sessions) has the numbers.
+A search across sessions begins with the newest. It first looks for whole words, in up to 300 sessions. Then it reads the text itself, for parts of longer words. It does that in the newest 20, and goes on behind them when it has found nothing so far, or when you search in a language such as Chinese or Japanese.
+
+It ends after about 1.5 seconds, and the first search after a start of the computer gets less far. The answer says how many sessions it didn't reach, and in how many it read the text. Often it helps to search once more, or to open an older session and ask there. [All limits](/reference/limits#earlier-sessions) has the numbers.
 
 A session that you [cleaned up](/guides/clean-up) isn't found any more.

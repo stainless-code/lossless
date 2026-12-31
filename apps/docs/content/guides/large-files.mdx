@@ -62,7 +62,7 @@ Listings and search results are long, and old ones are worth little. Name the to
 
 {/* end */}
 
-This goes into `~/.pi/agent/lcm.json`.
+This goes into `~/.pi/agent/lcm.json`. Pi has these two tools, but your agent only gets them when you turn them on, for example with `pi --tools +ls,+grep`. Otherwise it lists and searches with `bash`.
 
 </View>
 
@@ -75,7 +75,7 @@ This goes into `~/.pi/agent/lcm.json`.
   "plugins": [
     {
       "package": "opencode-lossless",
-      "options": { "mechanicalTools": ["bash", "glob"] }
+      "options": { "mechanicalTools": ["glob", "grep"] }
     }
   ]
 }
@@ -83,7 +83,7 @@ This goes into `~/.pi/agent/lcm.json`.
 
 {/* end */}
 
-This goes into `opencode.json`.
+This goes into the `opencode.json` that you have, as `options` of the plugin.
 
 </View>
 
@@ -108,7 +108,7 @@ export function save…
 
 {/* end */}
 
-`[lcm:truncated]` says that no model wrote this. So `/lcm heal --apply` and `/lossless-heal --apply` take it for [a summary that was cut off](/guides/repair-summaries), and ask a model after all. Leave that command alone if you save requests this way.
+`[lcm:truncated]` says that no model wrote this. When you [repair summaries](/guides/repair-summaries), these are left out as long as the tool is on your list, and the answer says how many there were.
 
 ## Which tools to name
 

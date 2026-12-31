@@ -126,7 +126,7 @@ Found 1 match(es):
 3. **`frontier`** gives the summaries that stand for these messages, and `buildSynthetic` makes one message of them. It tells the model that the originals can be looked up.
 4. **`grepView`** searches. `#1` in its answer is the summary that stands for this message.
 
-`redactSecrets` masks known keys on the way to a model. The store keeps every message as it was.
+`redactSecrets` masks known keys on the way to a model. The store keeps the text as it was.
 
 <!-- end -->
 

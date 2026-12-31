@@ -1,3 +1,4 @@
 // #region code
-LCM gc: removed 1 of 1 DB(s); transcripts exported to ~/.pi/agent/lcm/lcm-export-gc-2026-12-30T14-05-00-000Z.jsonl.
+LCM gc: removed 1 of 1 DB(s).
+Each one is exported to ~/.pi/agent/lcm/lcm-export-gc-2026-12-30T14-05-00-000Z-<store>.jsonl. `/lcm import <file>` in a new session brings back its messages and summaries, but not the longer texts behind the summaries, their file lists, the token ratio and the session it belonged to.
 // #endregion

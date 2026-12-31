@@ -10,6 +10,7 @@
  */
 import { execFileSync } from "node:child_process";
 import {
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
@@ -28,6 +29,8 @@ import type {
   Summary,
 } from "../docs/pages/_home/recording.ts";
 import { recordCost } from "./cost.ts";
+import { namesInOpenCode, namesInPi } from "./names.ts";
+import type { Names } from "./names.ts";
 import {
   largeFile,
   later,
@@ -436,6 +439,15 @@ await Promise.all([
   program ? recordInOpenCode(program, output) : undefined,
 ]);
 await recordCost(output);
+const namesFile = join(here, "output/names.json");
+const known = JSON.parse(
+  existsSync(namesFile) ? readFileSync(namesFile, "utf8") : "{}",
+) as Record<string, Names>;
+const names = {
+  pi: await namesInPi(),
+  opencode: program ? await namesInOpenCode(program) : known.opencode,
+};
+files.set(namesFile, `${JSON.stringify(names, null, 2)}\n`);
 const recording: Recording = {
   versions,
   window: WINDOW,

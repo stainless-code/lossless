@@ -6,7 +6,7 @@
 
 **Long sessions in Pi and OpenCode: the old part becomes short summaries, and your agent can still look up the exact words.**
 
-A model can only read so much at once. When a session gets too long, the agent writes a summary and goes on with that, and what the summary leaves out is gone for the model. Lossless keeps every message in a file on your computer. The model gets summaries with numbers, and a search that leads back to the original.
+A model can only read so much at once. When a session gets too long, the agent writes a summary and goes on with that, and what the summary leaves out is gone for the model. Lossless keeps the text of the session in a file on your computer. The model gets summaries with numbers, and a search that leads back to the original.
 
 **[Read the docs](https://stainless-code.com/lossless)** · [Compare](https://stainless-code.com/lossless/compare) · [Roadmap](https://stainless-code.com/lossless/roadmap) · [Changelog](https://stainless-code.com/lossless/changelog)
 
@@ -69,7 +69,7 @@ That is the message itself, word for word. The session was made up for this page
 - **It doesn't make the context larger.** The model reads as much as before, and gets the rest when it asks.
 - **It doesn't promise a smaller bill.** Summaries are requests to a model. With many tools, a session cost more than without Lossless. A chat cost about the same. [What it costs](https://stainless-code.com/lossless/start/cost) has the numbers.
 - **It doesn't remember for you between sessions.** A new session starts empty. The model can [search earlier ones](https://stainless-code.com/lossless/guides/earlier-sessions), when you ask for it.
-- **It doesn't keep everything in OpenCode.** All text is there, but pictures and thinking aren't. [What is kept, and what isn't](https://stainless-code.com/lossless/concepts/what-is-kept) is the whole list.
+- **It doesn't keep everything in OpenCode.** Pictures and thinking aren't there, and neither is what OpenCode had compacted before you installed Lossless. [What is kept, and what isn't](https://stainless-code.com/lossless/concepts/what-is-kept) is the whole list.
 
 <!-- end -->
 

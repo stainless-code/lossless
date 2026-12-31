@@ -13,11 +13,13 @@ related:
   - /concepts/what-is-kept
 ---
 
-`opencode-lossless` is a plugin for OpenCode v2. It keeps every message of your session in a file on your computer. When the session gets too long, the old part becomes a few short summaries, and your agent can still look up the exact words.
+`opencode-lossless` is a plugin for OpenCode v2. It keeps the text of your session in a file on your computer, from the install on. When the session gets too long, the old part becomes a few short summaries, and your agent can still look up the exact words.
 
-Everything on this page ran in OpenCode 2.7.0 with `opencode-lossless` 0.1.5.
+Everything on this page ran in OpenCode 2.7.0 with `opencode-lossless` 0.1.10. Where an output begins a path with `~/`, the program prints the whole path.
 
 ## Install it
+
+It needs OpenCode v2. `opencode --version` says which one you have.
 
 ```sh
 opencode plugin add opencode-lossless
@@ -70,19 +72,19 @@ OpenCode prepares a summary before the context is full. With a context of 128,00
 
 They can still cost more than the one request of OpenCode: they are several small ones, and those can't use the cache of your provider. To pay less, [name a smaller model](/settings/summary-model).
 
-Then it writes summaries in the background, while you go on. When they are ready, the next request has them in place of the old part. About 20,000 tokens at the end stay as they are. The model gets a number for each summary, and a note that it can look things up.
+From 70 percent on, Lossless writes them in the background, while you go on. When they are ready, the next request has them in place of the old part. About 20,000 tokens at the end stay as they are. The model gets a number for each summary, and a note that it can look things up.
 
 Lossless compares with the size that OpenCode knows for your model. If OpenCode knows none, it takes 128,000 tokens, and you can [set the right number](/settings/when-to-replace#when-the-size-is-unknown).
 
 ### And OpenCode's own compaction?
 
-It still works. When it comes first, OpenCode takes the summaries of Lossless instead of writing its own. If there are none, it does it the way it always did.
+It still works. When it comes first, OpenCode takes the summaries of Lossless instead of writing its own. If Lossless is still writing them, it waits for that. If there are none and none can be written, OpenCode writes its own.
 
 You can also have the summaries written now, and not at 70 percent, with `/lossless-pass`.
 
 ## What you can change
 
-You can leave all of this alone. The settings are options of the plugin, in `opencode.json`:
+You can leave all of this alone. The settings are options of the plugin. They go into the `opencode.json` that you have: give its entry for the plugin these `options`, and leave the rest as it is.
 
 {/* example: output/settings/opencode/earlier/opencode.json */}
 
@@ -109,4 +111,4 @@ You can leave all of this alone. The settings are options of the plugin, in `ope
 opencode plugin remove opencode-lossless
 ```
 
-Your sessions stay as they are, and OpenCode writes its own summaries again. The files of Lossless stay in `~/.local/share/opencode/lossless` until you delete this folder. On Windows, it is in `%LOCALAPPDATA%\opencode\lossless`.
+OpenCode writes its own summaries again. If it has compacted a session with the ones of Lossless, those stay in that session. The files of Lossless stay in `~/.local/share/opencode/lossless` until you delete this folder. On Windows, it is in `%LOCALAPPDATA%\opencode\lossless`.

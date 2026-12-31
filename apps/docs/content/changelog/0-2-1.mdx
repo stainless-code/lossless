@@ -1,0 +1,24 @@
+---
+title: Lossless 0.2.1
+seo:
+  title: Lossless 0.2.1, what changed
+description: "Backups work on a Mac again, in OpenCode and in the ready-made program of Pi. Nothing else changes for you."
+type: changelog
+slug: changelog/0-2-1
+date: 2026-12-30
+changelog:
+  version: 0.2.1
+---
+
+## Fixed
+
+- **`/lossless-backup` works on a Mac again.** In 0.2.0, it stopped with `output file already exists` and wrote no backup. `/lcm backup` had the same fault in the ready-made program of Pi.
+- **After a full disk, a clean-up judges the age of a store correctly.** It could take one for just used, only because it had looked into it.
+
+## Packages
+
+| For | Package | Version |
+| --- | --- | --- |
+| Pi | `pi-lossless` | [0.1.9](https://github.com/stainless-code/lossless/releases/tag/pi-lossless%400.1.9) |
+| OpenCode | `opencode-lossless` | [0.1.7](https://github.com/stainless-code/lossless/releases/tag/opencode-lossless%400.1.7) |
+| Your own agent | `lossless-core` | [0.2.1](https://github.com/stainless-code/lossless/releases/tag/lossless-core%400.2.1) |
