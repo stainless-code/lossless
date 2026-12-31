@@ -537,6 +537,9 @@ function useWriteAheadLog(db: DatabaseSync): void {
   }
 }
 
+/** A transaction that failed and could not be undone. It is still open. */
+export class RollbackFailed extends Error {}
+
 function reason(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
@@ -1248,9 +1251,12 @@ export class LcmStore {
       } catch (rollbackError) {
         // On a full disk SQLite has undone it by itself.
         if (reason(rollbackError).includes("no transaction is active")) throw error;
-        throw new Error(`lcm: rollback failed after ${reason(error)}: ${reason(rollbackError)}`, {
-          cause: error,
-        });
+        throw new RollbackFailed(
+          `lcm: rollback failed after ${reason(error)}: ${reason(rollbackError)}`,
+          {
+            cause: error,
+          },
+        );
       }
       throw error;
     } finally {

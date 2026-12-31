@@ -1,7 +1,7 @@
 import { estimateTokens } from "./estimate-tokens.ts";
 import { describeFile } from "./files.ts";
 import { errorText } from "./redact.ts";
-import type { IngestStore, LcmRole } from "./store.ts";
+import { type IngestStore, type LcmRole, RollbackFailed } from "./store.ts";
 
 export interface IngestibleEntry {
   entryId: string;
@@ -134,15 +134,14 @@ export function payloadOf(content: unknown): string | undefined {
 export function ingestEntries(
   store: IngestStore,
   entries: readonly IngestibleEntry[],
-  opts?: {
-    externalize?: { largeFileChars: number };
-  },
+  opts?: IngestOptions,
 ): IngestStats {
   let inserted = 0;
   let skipped = 0;
   const piCompactions: string[] = [];
   const files: ExternalizedFile[] = [];
   const largeInline: Array<{ entryId: string; chars: number }> = [];
+  const unlinked: IngestStats["unlinked"] = [];
   const policy = opts?.externalize;
   for (const e of entries) {
     if (!isIngestible(e) || store.hasEntry(e.entryId)) {
@@ -166,6 +165,8 @@ export function ingestEntries(
     if (policy && id > 0 && text.length >= policy.largeFileChars) {
       if (e.fileHint === undefined) {
         largeInline.push({ entryId: e.entryId, chars: text.length });
+      } else if (policy.refusedBecause !== undefined) {
+        unlinked.push({ entryId: e.entryId, reason: policy.refusedBecause });
       } else {
         const d = describeFile(e.fileHint.path, text);
         store.insertFile(d, e.entryId);
@@ -180,7 +181,7 @@ export function ingestEntries(
       }
     }
   }
-  return { inserted, skipped, piCompactions, files, largeInline, unlinked: [] };
+  return { inserted, skipped, piCompactions, files, largeInline, unlinked };
 }
 
 /** Messages that are stored together. */
@@ -195,14 +196,26 @@ export function ingestHistory(
   entries: readonly IngestibleEntry[],
   opts?: IngestOptions,
 ): IngestStats {
-  return ingestInParts(store, entries, INGEST_PART, opts);
+  // Its own copy, since what the first refusal says counts for this call alone.
+  const externalize = opts?.externalize;
+  return ingestInParts(
+    store,
+    entries,
+    INGEST_PART,
+    externalize && { externalize: { ...externalize } },
+  );
 }
 
 type HistoryStore = IngestStore & {
   readonly isInTransaction: boolean;
   transaction<T>(fn: () => T): T;
 };
-type IngestOptions = { externalize?: { largeFileChars: number } };
+type IngestOptions = { externalize?: FilePolicy };
+interface FilePolicy {
+  largeFileChars: number;
+  /** Why the store takes no file links. The messages are stored without them then. */
+  refusedBecause?: string;
+}
 
 function ingestInParts(
   store: HistoryStore,
@@ -241,19 +254,23 @@ function ingestPart(
   try {
     return store.transaction(() => ingestEntries(store, part, opts));
   } catch (error) {
-    // Nothing is undone yet: the caller has a transaction open, and has to end it.
-    if (store.isInTransaction) throw error;
+    // Nothing is undone yet: the caller has a transaction open, and has to end it. After
+    // a rollback that failed, this call has one open, and nothing more may go into it.
+    if (store.isInTransaction || error instanceof RollbackFailed) throw error;
     const fault = sqliteFaultOf(error);
     // It was waited for already, and each message would wait again.
     if (fault === "locked") throw error;
     // One message that cannot be stored must not take those before it along. By halves,
     // since each one alone would wait for the disk alone.
     if (part.length > 1) return ingestInParts(store, part, Math.ceil(part.length / 2), opts);
-    if (fault === "passing" || opts?.externalize === undefined) throw error;
-    // What is damaged stays damaged, and would hold up every message from here on. The
-    // message matters more than the link to its file.
-    const stats = ingestEntries(store, part);
-    stats.unlinked.push({ entryId: part[0]!.entryId, reason: errorText(error) });
+    const policy = opts?.externalize;
+    if (fault === "passing" || policy === undefined) throw error;
+    // The message matters more than the link to its file, which would hold up every
+    // message from here on.
+    const without: FilePolicy = { ...policy, refusedBecause: errorText(error) };
+    const stats = ingestEntries(store, part, { externalize: without });
+    // What is damaged stays damaged, and to find that out again takes long.
+    if (fault === "damaged") policy.refusedBecause = without.refusedBecause!;
     return stats;
   }
 }
@@ -262,11 +279,14 @@ function ingestPart(
 const LOCKED = [5, 6];
 /** Out of memory, read-only, interrupted, I/O, full, cannot open, locking protocol. */
 const PASSING = [7, 8, 9, 10, 13, 14, 15];
+/** A damaged file, or one that is no store at all. */
+const DAMAGED = [11, 26];
 
-function sqliteFaultOf(error: unknown): "locked" | "passing" | "lasting" {
+function sqliteFaultOf(error: unknown): "locked" | "passing" | "damaged" | "lasting" {
   const code = (error as { errcode?: unknown } | undefined)?.errcode;
   // The upper bits only say more about the same fault.
   const primary = typeof code === "number" ? code & 0xff : -1;
   if (LOCKED.includes(primary)) return "locked";
+  if (DAMAGED.includes(primary)) return "damaged";
   return PASSING.includes(primary) ? "passing" : "lasting";
 }
