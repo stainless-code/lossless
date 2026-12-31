@@ -12,8 +12,9 @@ import {
   grepView,
   LcmStore,
   redactSecrets,
+  runCompaction,
 } from "../../packages/core/dist/index.mjs";
-import { turns } from "./session/conversation.ts";
+import { question, turns } from "./session/conversation.ts";
 import { textOf } from "./session/model.ts";
 import { startOpenCode } from "./session/opencode.ts";
 import { makeHome, startPi } from "./session/pi.ts";
@@ -85,22 +86,51 @@ async function recordCare(output: Output): Promise<void> {
   }
 }
 
+/**
+ * Up to 0.1.13, cut text took the place of a summary that no model wrote. The engine still
+ * does that when nobody forbids it, so this leaves a store as those versions did.
+ */
+async function cutAsBefore({ home }: Home): Promise<void> {
+  const folder = join(home, ".pi/agent/lcm");
+  const name = readdirSync(folder).find((file) => file.endsWith(".db"))!;
+  const store = new LcmStore(join(folder, name));
+  const { token } = store.openRun();
+  const old = store.allMessages().slice(0, 24);
+  await runCompaction(store.forRun(token), { span: old }, async () => "");
+  store.commitRun(token);
+  store.close();
+}
+
 /** The model writes no summaries for a while, and then it does. */
 async function recordFailure(output: Output): Promise<void> {
   const place = makeHome();
   const stable = makeStable(place);
-  const pi = await startPi(place, { lossless: true });
+  let pi = await startPi(place, { lossless: true });
+  const memories = (): string[] =>
+    pi.model.requests
+      .filter(({ kind }) => kind === "session")
+      .flatMap(({ messages }) => messages.map(textOf))
+      .filter((text) => text.startsWith("[LCM session memory"));
   try {
     pi.model.mood.failsAtSummaries = true;
     for (const { user } of turns) await pi.say(user);
-    pi.model.mood.failsAtSummaries = false;
-    const memory = pi.model.requests
-      .filter(({ kind }) => kind === "session")
-      .flatMap(({ messages }) => messages.map(textOf))
-      .findLast((text) => text.startsWith("[LCM session memory"));
+    if (memories().length > 0)
+      throw new Error("Pi: something was replaced without a summary");
+    await pi.stop();
+    await cutAsBefore(place);
+
+    pi = await startPi(place, { lossless: true, isContinued: true });
+    const status = await pi.run("/lcm status");
+    // Pi says it when the session is opened, and the status says it again.
+    const told = status
+      .split("\n")
+      .filter((line) => /only cut text/u.test(line));
+    if (told.length !== 2) throw new Error("Pi: the cuts aren't told twice");
+    output("pi/cut-status.txt", stable(told[1]!));
+    await pi.say(question.user);
     const [, cut] =
       /(\[lcm:summary #\d+[^\n]*\n\[lcm:truncated\][\s\S]{0,260})/u.exec(
-        memory ?? "",
+        memories().at(-1) ?? "",
       ) ?? [];
     if (!cut) throw new Error("Pi: no summary was cut");
     output("pi/cut-off.txt", `${stable(cut)}…`);

@@ -1,0 +1,3 @@
+// #region code
+LCM: the summary of 23 messages in this session is only cut text, because the summarizer did not answer. The model does not see most of them. Nothing is lost: every message is stored, and the model can search and read them. `/lcm heal --apply` writes the missing summaries, and the next compaction puts them into the conversation. It asks your model, which can cost money. Without `--apply` it only says how many requests that takes.
+// #endregion

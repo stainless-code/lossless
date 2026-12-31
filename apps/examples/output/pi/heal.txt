@@ -1,3 +1,3 @@
 // #region code
-LCM heal dry-run: 19 candidate(s), 19 tainted, 12000 source tokens; run `/lcm heal --apply` to repair.
+LCM heal dry-run: 19 damaged summary(s) and 0 built on them. Writing them again takes about 19 request(s) to your model with 67,367 tokens of input. `/lcm heal --apply` does it. One run can stop at its limit, and the next one goes on.
 // #endregion

@@ -102,7 +102,11 @@ function progressOf({ home }: Home): Progress {
 
 export async function startPi(
   place: Home,
-  { lossless, tools = [] }: { lossless: boolean; tools?: string[] },
+  {
+    lossless,
+    tools = [],
+    isContinued = false,
+  }: { lossless: boolean; tools?: string[]; isContinued?: boolean },
 ) {
   const { home, project, folders } = place;
   const model = await startModel([...folders, PI_FOLDER], progressOf(place));
@@ -111,6 +115,7 @@ export async function startPi(
     [
       PI,
       ...OPTIONS,
+      ...(isContinued ? ["--continue"] : []),
       ...(lossless ? ["-e", LOSSLESS] : []),
       // Pi has more tools than it offers by itself.
       ...(tools.length > 0
