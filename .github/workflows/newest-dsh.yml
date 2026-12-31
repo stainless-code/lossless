@@ -1,0 +1,90 @@
+# The DeepSeek harness is a developer preview and changes often. This tries the adapter with
+# the newest version every morning. It is a workflow of its own, so it never blocks a merge.
+#
+# It opens one issue for each version that people get and that the plugin does not work with:
+# either `engines.dsh` leaves it out, or the tests fail with it.
+name: Newest dsh
+
+on:
+  schedule:
+    - cron: "17 5 * * *"
+  workflow_dispatch: {}
+  pull_request:
+    paths:
+      - ".github/workflows/newest-dsh.yml"
+      - "scripts/newest-dsh.ts"
+
+permissions:
+  contents: read
+
+concurrency: ${{ github.workflow }}-${{ github.ref }}
+
+jobs:
+  try:
+    name: 🔭 DeepSeek adapter on the newest dsh
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.newest.outputs.version }}
+      missed: ${{ steps.newest.outputs.missed }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Setup
+        uses: ./.github/actions/setup
+        with:
+          node-version: "26"
+
+      - name: Take the newest dsh
+        id: newest
+        run: bun scripts/newest-dsh.ts && bun install --ignore-scripts
+
+      - name: Build the engine and the adapter
+        run: bun run pack
+
+      - name: Typecheck
+        run: bun run typecheck
+
+      - name: Test
+        if: ${{ !cancelled() && steps.newest.outcome == 'success' }}
+        run: vp test run packages/deepseek
+
+  tell:
+    name: 📣 Open an issue
+    needs: try
+    if: ${{ always() && github.event_name != 'pull_request' && needs.try.outputs.version != '' && (needs.try.outputs.missed != '' || needs.try.result == 'failure') }}
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+    steps:
+      - name: Open one issue for this version, unless there is one
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ needs.try.outputs.missed || needs.try.outputs.version }}
+          TRIED: ${{ needs.try.outputs.version }}
+          MISSED: ${{ needs.try.outputs.missed }}
+          RESULT: ${{ needs.try.result }}
+          RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          title="deepseek-lossless: dsh $VERSION is out"
+          known=$(gh issue list --state all --limit 1000 --json title --jq '.[].title')
+          if grep -qxF "$title" <<<"$known"; then
+            echo "There is an issue for $VERSION already."
+            exit 0
+          fi
+          {
+            if [ -n "$MISSED" ]; then
+              echo "\`dsh\` $MISSED is on npm, and \`engines.dsh\` of the plugin does not accept it. People who update get their sessions without the plugin until a release accepts it."
+            fi
+            if [ "$RESULT" = "success" ]; then
+              echo "The tests of the adapter pass on $TRIED, the newest version."
+            else
+              echo "The types or the tests of the adapter fail on $TRIED, the newest version."
+            fi
+            echo
+            echo "$RUN"
+          } > body.md
+          gh issue create --title "$title" --body-file body.md
