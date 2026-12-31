@@ -6,7 +6,7 @@
 import { rmSync } from "node:fs";
 
 import type { Agent } from "@deepseek-ai/dsh-agent";
-import { LcmStore } from "lossless-core";
+import { LcmStore, readMetricRows } from "lossless-core";
 import { expect, test } from "vite-plus/test";
 
 import {
@@ -57,11 +57,11 @@ async function expectNamesToBeRight(dir: string, agent: Agent, note: string): Pr
   }
 }
 
-async function live(seed: number): Promise<{ lossless: number; harness: number }> {
+async function live(seed: number): Promise<Record<"lossless" | "harness" | "ahead", number>> {
   const random = randomOf(seed);
   const home = newHome();
   // In a small window the harness compacts by itself, and summaries are written ahead.
-  const contextWindow = random(2) === 0 ? 50_000 : 200_000;
+  const contextWindow = random(2) === 0 ? 40_000 : 200_000;
   const start = async () => {
     const started = await startHost(home);
     started.model.contextWindow = contextWindow;
@@ -74,7 +74,7 @@ async function live(seed: number): Promise<{ lossless: number; harness: number }
   let mark = 0;
   const words = (): string => `<m${(mark += 1)}> ${"word ".repeat(200 + random(900))}`;
   const install = () => host.install({ sidecarDir: host.dir, summaryTokens: 900 });
-  const by = { lossless: 0, harness: 0 };
+  const by = { lossless: 0, harness: 0, ahead: 0 };
   try {
     // The harness keeps no file for a session in which nothing was ever said.
     await say(agents.get("s0")!, `first ${words()}`);
@@ -126,6 +126,8 @@ async function live(seed: number): Promise<{ lossless: number; harness: number }
       const rows = stored(host.dir, id).map((row) => row.entryId);
       expect(rows, `seed ${seed}, ${id}, steps ${steps.join(" ")}`).toEqual(expected);
     }
+    const rows = readMetricRows(host.dir) as Array<Record<string, unknown>>;
+    by.ahead = rows.filter((row) => row["kind"] === "pass" && row["stage"] === "async").length;
     return by;
   } finally {
     await host.stop();
@@ -136,16 +138,18 @@ async function live(seed: number): Promise<{ lossless: number; harness: number }
 test("the sidecars hold what the logs say, whatever happens in between", async () => {
   // The harness waits for its files most of the time, so several lives run at once.
   const seeds = Array.from({ length: LIVES }, (_, index) => index + 1);
-  const total = { lossless: 0, harness: 0 };
+  const total = { lossless: 0, harness: 0, ahead: 0 };
   const lanes = Array.from({ length: 5 }, async () => {
     for (let seed = seeds.shift(); seed !== undefined; seed = seeds.shift()) {
       const by = await live(seed);
       total.lossless += by.lossless;
       total.harness += by.harness;
+      total.ahead += by.ahead;
     }
   });
   await Promise.all(lanes);
-  // Both have to happen, or the lives show nothing.
+  // All of it has to happen, or the lives show nothing.
   expect(total.lossless).toBeGreaterThan(LIVES / 2);
   expect(total.harness).toBeGreaterThan(LIVES / 2);
+  expect(total.ahead).toBeGreaterThan(LIVES / 6);
 });
