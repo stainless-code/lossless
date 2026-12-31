@@ -60,6 +60,17 @@ export declare function ingestEntries(store: IngestStore, entries: readonly Inge
 }): IngestStats;
 ```
 
+### ingestHistory
+
+`ingestEntries` for a history of any length. Every write on its own waits for the
+disk, and the host stands still meanwhile, so a late install into thousands of
+messages needs them together. In parts, so that another process gets its turn and a
+stop in between keeps what is stored. The next call stores the rest.
+
+```ts
+export declare function ingestHistory(store: HistoryStore, entries: readonly IngestibleEntry[], opts?: IngestOptions): IngestStats;
+```
+
 ### isFileKind
 
 ```ts
@@ -222,6 +233,9 @@ export declare class LcmStore {
     timestamp: number;
     payload?: string;
   }): number;
+  /** Whether a caller has a transaction open. What fails inside it is undone only when
+   * that caller fails as well. */
+  get isInTransaction(): boolean;
   /** One write transaction around a group of statements, so a compaction is
    * atomic: the node row, its provenance rows and its file links either all
    * land or none do. `node:sqlite` ships no transaction helper, so the
@@ -559,6 +573,12 @@ export interface IngestStats {
   largeInline: Array<{
     entryId: string;
     chars: number;
+  }>;
+  /** Messages that are stored without the link to their file, because the store
+   * refused it. */
+  unlinked: Array<{
+    entryId: string;
+    reason: string;
   }>;
 }
 ```

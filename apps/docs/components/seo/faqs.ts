@@ -46,6 +46,13 @@ export const FAQS: readonly Faq[] = [
       "A key in your settings is misspelled, or has a value that it can’t have. The message names it. Everything else in the file counts, and a copy of your file is beside it, with `.corrupt` at the end. [Settings in Pi](/reference/pi-settings) has every key with its range.",
   },
   {
+    question: "Pi says that the store may be damaged. What now?",
+    notInSkills: true,
+    about: "Pi",
+    answer:
+      "The messages are still stored and found. What is missing is which files they show, so the summaries can’t name these. For a clean file, close Pi, move the one that the message names to another place, with those that end in `-wal` and `-shm`, and open the session again. Lossless reads it anew, and the summaries have to be written again. What you brought in with `/lcm import` isn’t in the clean one.",
+  },
+  {
     question: "Why does a command in OpenCode answer through the model?",
     notInSkills: true,
     about: "OpenCode",
