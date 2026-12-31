@@ -1,0 +1,157 @@
+/** What stands in the conversation before the messages that a compaction can see. The host
+ * gives only what came after its last compaction. The text of that one is ours, or the
+ * host's, or both, and the sidecar can often tell the same messages by itself. */
+
+import {
+  type EntrySpan,
+  type LcmStore,
+  TRUNCATED_SUMMARY_PREFIX,
+  type SummaryNode,
+} from "lossless-core";
+
+import type { StoredEntries } from "./map.ts";
+
+/** A text that stays in front of our summaries, as it is. */
+export interface Front {
+  readonly text: string;
+  /** The first message that it does not tell of. */
+  readonly keptFrom: string;
+  /** It was made from this sidecar, so a cut in there is in the text as well. */
+  readonly isOurs: boolean;
+}
+
+export interface Memory {
+  /** The first message of the session, if the sidecar has every one since then. */
+  readonly root?: string;
+  readonly front?: Front;
+  /** Messages that the host still shows as they are, but only inside its text of the last
+   * compaction. No summary tells of them yet. */
+  readonly keptSince?: string;
+}
+
+/** The newest message up to which the sidecar has the whole session. */
+const WHOLE_UNTIL = "whole-until";
+
+/** `outgoing` is the last compaction as the host sends it. Undefined when that one cannot
+ * be put in front of anything. */
+export function memoryBefore(
+  store: LcmStore,
+  sessionID: string,
+  mapped: StoredEntries,
+  outgoing: string | undefined,
+): Memory | undefined {
+  const ids = store
+    .entryMarks()
+    .map((mark) => mark.entryId)
+    .filter((id) => id.startsWith(`${sessionID}:`));
+  const places = new Map(ids.map((id, place) => [id, place]));
+  const placeOf = (id: string | undefined): number =>
+    (id === undefined ? undefined : places.get(id)) ?? Number.POSITIVE_INFINITY;
+  const shown = [...mapped.rows.values()].flat().map((row) => row.entryId);
+  const firstShown = shown.find((id) => places.has(id));
+  const { summary } = mapped;
+
+  /** Without a gap before `kept`, there is none before the messages that are shown. */
+  const rootIf = (isWhole: boolean): { root?: string } => {
+    const last = shown.findLast((id) => places.has(id));
+    if (!isWhole || ids[0] === undefined) return {};
+    if (last !== undefined) store.setNote(WHOLE_UNTIL, last);
+    return { root: ids[0] };
+  };
+  const isSeen = (kept: string | undefined): boolean =>
+    placeOf(kept) <= places.get(store.note(WHOLE_UNTIL) ?? "")!;
+
+  // The host shows a session from its first message until it is compacted.
+  if (!mapped.hostCheckpoint) return rootIf(true);
+  if (summary === undefined || outgoing === undefined) return undefined;
+
+  const nodes = nodesOf(store, summary.text);
+  if (nodes !== undefined) {
+    const end = Math.max(...nodes.map((node) => placeOf(node.lastEntryId)));
+    const next = ids[end + 1];
+    const kept = next !== undefined && placeOf(next) < placeOf(firstShown) ? next : undefined;
+    const keptSince = kept === undefined ? {} : { keptSince: kept };
+    const { front } = summary;
+    if (front !== undefined) {
+      const text = summary.text.slice(0, front.chars);
+      const isWhole = isSeen(front.keptFrom);
+      return { ...rootIf(isWhole), ...keptSince, front: { ...front, text } };
+    }
+    // Only a compaction of ours can come before one of ours without such a text.
+    const from = kept ?? firstShown;
+    return {
+      ...rootIf(true),
+      ...keptSince,
+      ...(from === undefined
+        ? {}
+        : { front: { text: summary.text, keptFrom: from, isOurs: true } }),
+    };
+  }
+
+  // The host wrote it, or it came with a copy of another session.
+  const kept = ids.find((id) => id.split(":")[2] === summary.keepID);
+  if (summary.keepID !== undefined && kept !== undefined && placeOf(kept) < placeOf(firstShown)) {
+    return {
+      ...rootIf(isSeen(kept)),
+      keptSince: kept,
+      front: { text: summary.text, keptFrom: kept, isOurs: false },
+    };
+  }
+  if (firstShown === undefined) return undefined;
+  // The messages it has kept are not here, so they stay with it.
+  return { front: { text: outgoing, keptFrom: firstShown, isOurs: false } };
+}
+
+/** The summaries a text was made of, or undefined when one of them is not in this sidecar. */
+function nodesOf(store: LcmStore, text: string): SummaryNode[] | undefined {
+  const nodes: SummaryNode[] = [];
+  for (const [, id, first, last] of text.matchAll(
+    /^\[lcm:summary #(\d+) depth \d+ span (\S+?)\.\.(\S+)\]$/gm,
+  )) {
+    const node = store.getSummary(Number(id));
+    if (node?.firstEntryId !== first || node?.lastEntryId !== last) return undefined;
+    nodes.push(node!);
+  }
+  return nodes.length === 0 ? undefined : nodes;
+}
+
+/** Which summaries stand for everything up to `last`, and the text that is still needed
+ * in front of them. */
+export function summariesFor(
+  store: LcmStore,
+  { root, front }: Memory,
+  span: EntrySpan,
+  mayBeCut: boolean,
+): { nodes: SummaryNode[]; span: EntrySpan; front?: Front } {
+  if (root !== undefined) {
+    const whole = { firstEntryId: root, lastEntryId: span.lastEntryId };
+    const nodes = store.frontierAcross(root, span.lastEntryId);
+    const isCut = (node: SummaryNode): boolean =>
+      node.quality === "mechanical" || node.text.startsWith(TRUNCATED_SUMMARY_PREFIX);
+    const isLess = front !== undefined && !front.isOurs && !mayBeCut && nodes.some(isCut);
+    // The older text can be made from a cut as well, so then both stay.
+    if (isCovered(store, nodes, whole)) {
+      return { nodes, span: whole, ...(isLess ? { front } : {}) };
+    }
+  }
+  return front === undefined
+    ? { nodes: store.frontierAcross(span.firstEntryId, span.lastEntryId), span }
+    : {
+        nodes: store.frontierAcross(front.keptFrom, span.lastEntryId),
+        span: { firstEntryId: front.keptFrom, lastEntryId: span.lastEntryId },
+        front,
+      };
+}
+
+/** The host drops the span for good, so every message in it needs a summary, not
+ * only the last one. An undone message is in no history, and no summary tells it. */
+export function isCovered(
+  store: LcmStore,
+  nodes: readonly SummaryNode[],
+  span: EntrySpan,
+): boolean {
+  const held = store.holders(nodes);
+  return store
+    .messagesInSpan(span.firstEntryId, span.lastEntryId)
+    .every((message) => message.removedAt !== undefined || held.has(message.id));
+}

@@ -7,6 +7,7 @@ import {
   makeLlm,
   makeRedactConfigAdapter,
   normalizeRole,
+  type CompactionInput,
   runCompaction,
   type AlignedEntry,
   type CompactionOutcome,
@@ -38,6 +39,10 @@ export type PassStage = "blocking" | "async" | "direct";
 export interface PassOptions {
   readonly targetTokens?: number;
   readonly previousSummary?: string;
+  /** Where the memory of the session begins, and what stands in front of it. The pass then
+   * also summarizes older messages that have no summary yet. */
+  readonly frontierFrom?: string;
+  readonly hostSummary?: CompactionInput["hostSummary"];
   readonly summarizer?: SummarizerOptions;
   /** Which regime started this pass. `blocking` is the default; the manual
    * command passes `direct` and the context hook schedules `async` passes. */
@@ -181,6 +186,8 @@ export async function runLosslessPass(
           text: entry.text,
         })),
         ...(opts.previousSummary === undefined ? {} : { previousSummary: opts.previousSummary }),
+        ...(opts.frontierFrom === undefined ? {} : { frontierFrom: opts.frontierFrom }),
+        ...(opts.hostSummary === undefined ? {} : { hostSummary: opts.hostSummary }),
         ...(opts.targetTokens === undefined ? {} : { targetTokens: opts.targetTokens }),
       },
       llm,

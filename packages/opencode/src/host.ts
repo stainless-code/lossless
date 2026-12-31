@@ -90,6 +90,8 @@ export interface SessionMessageInfo {
   readonly files?: readonly unknown[];
   readonly content?: readonly unknown[];
   readonly summary?: string;
+  /** A window of the provider in place of a summary. */
+  readonly native?: unknown;
   readonly metadata?: Record<string, unknown>;
   readonly status?: string;
   readonly model?: ModelRef;
