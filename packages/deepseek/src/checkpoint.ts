@@ -35,6 +35,7 @@ import {
 import type { Mirror } from "./mirror.ts";
 import { modelHost } from "./model-host.ts";
 import { checkpointSpan } from "./span.ts";
+import { howToRead } from "./tools.ts";
 
 export interface CheckpointOptions extends SummarizerOptions {
   /** Tokens that the summaries of a checkpoint may take together. */
@@ -171,7 +172,8 @@ async function writeFrom(
     deps.options.summaryTokens,
     redact,
   );
-  const text = [before, renderSummaries(applied)].filter((part) => part !== "").join("\n\n");
+  const howTo = howToRead((options.tools ?? []).map((tool) => tool.name)) ?? "";
+  const text = [before, howTo, renderSummaries(applied)].filter((part) => part !== "").join("\n\n");
   // The harness refuses a checkpoint that saves nothing.
   if (estimateTokens(text) >= tokensIn(options.messages) / 2) return { reason: "not-smaller" };
   markAsOurs(store, text);

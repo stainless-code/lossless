@@ -19,6 +19,7 @@ import {
   MAX_RETRIEVAL_TOKENS,
   MIN_RETRIEVAL_TOKENS,
   RETRIEVAL_STEPS,
+  retrievalText,
   runRetrieval,
   type RetrievalScope,
 } from "lossless-core";
@@ -445,41 +446,10 @@ export function createExpandQueryTool(deps: ExpandQueryDeps) {
           retrievedTokens: run.retrievedTokens,
           budgetTokens,
         };
-        if (run.kind === "refused") {
-          return textResult(`Nothing was read: ${run.reason}.`, details);
-        }
-        if (run.kind === "failed") {
-          return { ...textResult(`Retrieval failed: ${run.reason}`, details), usage: run.usage };
-        }
-        if (run.kind === "stopped" && run.text.length === 0) {
-          return {
-            ...textResult(
-              `Retrieval stopped (${run.reason}) after ${run.steps} step(s) without an answer; narrow the query or raise max_tokens.`,
-              details,
-            ),
-            usage: run.usage,
-          };
-        }
-        const stopped = run.kind === "stopped" ? `, stopped: ${run.reason}` : "";
-        const where =
-          params.session === undefined
-            ? "stored history"
-            : `a past session's history (session ${params.session})`;
-        const header = `Read ${where} in ${run.steps} step(s) (${run.retrievedTokens} of ${budgetTokens} tokens)${stopped}.`;
-        const tag =
-          params.session === undefined
-            ? "recovered_findings"
-            : `recovered_findings session="${params.session}"`;
-        return {
-          content: [
-            {
-              type: "text",
-              text: `${header}\n<${tag}>\n${run.text}\n</recovered_findings>`,
-            },
-          ],
-          details,
-          usage: run.usage,
-        };
+        const text = retrievalText(run, budgetTokens, params.session);
+        // A refused run has asked no model.
+        if (run.kind === "refused") return textResult(text, details);
+        return { ...textResult(text, details), usage: run.usage };
       } finally {
         if (past !== undefined) target.close();
       }

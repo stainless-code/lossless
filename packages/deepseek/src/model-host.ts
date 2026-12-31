@@ -1,7 +1,14 @@
 /** The summarizer calls, sent through the harness: its providers, its logins, its limits. */
 
 import type { Context } from "@deepseek-ai/cordis";
-import type { FinishReason, GenerateOptions, StreamChunk, TokenUsage } from "@deepseek-ai/dsh-llm";
+import type {
+  AssistantMessage,
+  ContentBlock,
+  FinishReason,
+  GenerateOptions,
+  StreamChunk,
+  TokenUsage,
+} from "@deepseek-ai/dsh-llm";
 import {
   type CompletionRequest,
   errorText,
@@ -17,6 +24,8 @@ declare module "@deepseek-ai/dsh-llm" {
     /** One part of a conversation, summarized for the sidecar. Not `compaction`: that
      * is what the harness asks for, and what the checkpoint answers. */
     "lossless-summary": true;
+    /** One step of `lcm_expand_query`, which reads stored messages for the agent. */
+    "lossless-reader": true;
   }
 }
 
@@ -56,7 +65,7 @@ export async function modelHost(
     await add({ provider: name.slice(0, slash), model: name.slice(slash + 1) }).catch(() => {});
   }
   return {
-    notices: { kind: "ui", notify: warn },
+    notices: { kind: "ui", notify: (text) => warn(text) },
     session: () => refs.get(keyOf(route)),
     find: ({ provider, id }) => refs.get(`${provider}/${id}`),
     complete: (ref, request) => complete(ctx, ref.model, request, { sessionId, signal }),
@@ -73,45 +82,27 @@ async function complete(
   request: CompletionRequest,
   call: Pick<CallsOf, "sessionId" | "signal">,
 ): Promise<ModelAnswer> {
-  const texts = new Map<number, string>();
-  let usage: TokenUsage | undefined;
-  let finish: FinishReason | undefined;
+  const answer = await ask(ctx, {
+    ...route,
+    messages: [{ role: "user", content: [{ type: "text", text: request.prompt }] }],
+    maxTokens: request.maxTokens,
+    purpose: "lossless-summary",
+    ...(call.sessionId === undefined ? {} : { sessionId: call.sessionId }),
+    ...(call.signal === undefined ? {} : { signal: call.signal }),
+  });
+  const { finish, usage } = answer;
   const failed = (reason: string, more: { capped?: boolean; unanswered?: boolean } = {}) => ({
     outcome: "failed" as const,
     reason,
     capped: false,
     ...more,
     stop: finish?.kind ?? "error",
-    usage: usageOf(usage),
+    usage,
   });
-  try {
-    const stream: AsyncIterable<StreamChunk> = ctx.llm.stream({
-      ...route,
-      messages: [{ role: "user", content: [{ type: "text", text: request.prompt }] }],
-      maxTokens: request.maxTokens,
-      purpose: "lossless-summary",
-      ...(call.sessionId === undefined ? {} : { sessionId: call.sessionId }),
-      ...(call.signal === undefined ? {} : { signal: call.signal }),
-    });
-    for await (const chunk of untilAborted(stream, call.signal)) {
-      if (chunk.type === "text-delta") {
-        texts.set(chunk.index, (texts.get(chunk.index) ?? "") + chunk.text);
-      } else if (chunk.type === "block-end" && chunk.block.type === "text") {
-        texts.set(chunk.index, chunk.block.text);
-      } else if (chunk.type === "usage") usage = chunk.usage;
-      else if (chunk.type === "finish") finish = chunk.reason;
-    }
-  } catch (error) {
-    return failed(errorText(error));
-  }
+  if (answer.error !== undefined) return failed(errorText(answer.error));
   switch (finish?.kind) {
     case "stop":
-      return {
-        outcome: "answer",
-        text: [...texts.values()].join("\n"),
-        stop: finish.kind,
-        usage: usageOf(usage),
-      };
+      return { outcome: "answer", text: textOf(answer.blocks), stop: finish.kind, usage };
     case "max-tokens":
       return failed("the summary was cut off at the output limit", { capped: true });
     case "error":
@@ -123,6 +114,48 @@ async function complete(
     default:
       return failed(`the model ended with ${finish?.kind ?? "nothing"} instead of a summary`);
   }
+}
+
+export interface Answer {
+  /** In the order of the model. What it was still writing when it ended counts as text. */
+  readonly blocks: readonly ContentBlock[];
+  readonly finish: FinishReason | undefined;
+  /** What the provider needs back with the answer in the next request. */
+  readonly replayState: AssistantMessage["source"]["replayState"];
+  readonly usage: Usage | undefined;
+  /** What was thrown instead of an ending. */
+  readonly error?: unknown;
+}
+
+/** One request, sent as the harness sends its own. Never rejects. */
+export async function ask(ctx: Context, options: GenerateOptions): Promise<Answer> {
+  const blocks = new Map<number, ContentBlock>();
+  let usage: TokenUsage | undefined;
+  let end: Extract<StreamChunk, { type: "finish" }> | undefined;
+  const answer = (): Answer => ({
+    blocks: [...blocks].toSorted(([a], [b]) => a - b).map(([, block]) => block),
+    finish: end?.reason,
+    replayState: end?.replayState,
+    usage: usageOf(usage),
+  });
+  try {
+    for await (const chunk of untilAborted(ctx.llm.stream(options), options.signal)) {
+      if (chunk.type === "text-delta") {
+        const begun = blocks.get(chunk.index);
+        const text = (begun?.type === "text" ? begun.text : "") + chunk.text;
+        blocks.set(chunk.index, { type: "text", text });
+      } else if (chunk.type === "block-end") blocks.set(chunk.index, chunk.block);
+      else if (chunk.type === "usage") usage = chunk.usage;
+      else if (chunk.type === "finish") end = chunk;
+    }
+  } catch (error) {
+    return { ...answer(), error };
+  }
+  return answer();
+}
+
+export function textOf(blocks: readonly ContentBlock[]): string {
+  return blocks.flatMap((block) => (block.type === "text" ? [block.text] : [])).join("\n");
 }
 
 /** Ends with the signal, also when the provider does not look at it. Unloading the

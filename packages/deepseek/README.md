@@ -2,9 +2,11 @@
 
 **Lossless Context Management (LCM) for the DeepSeek harness (`dsh`).**
 
-This package is being built and is not published yet. So far it stores every message of
-every session, word for word, in one SQLite file per session, and gives the harness the
-summaries it compacts with.
+It stores every message of every session, word for word, in one SQLite file per session. It
+gives the harness the summaries it compacts with, and the agent the tools to read again what a
+compaction took out of its context.
+
+This package is being built and is not published yet.
 
 The harness is a developer preview and changes often. This version was tested with
 `dsh` 0.4.0-rc.2. Any other line than 0.4.0 skips the plugin and says so when it starts.
@@ -24,7 +26,7 @@ A message is stored once the harness has it on its own disk. When you delete a s
 harness, its file goes too.
 
 If the messages cannot be stored, the session goes on. The reason appears once in the terminal
-where `dsh` runs, and the plugin tries again after a pause. Nothing is lost by that, because it
+where `dsh` runs and in `/lcm status`, and the plugin tries again after a pause. Nothing is lost by that, because it
 reads the rest from the harness's own log later. It also says so when a new version of the
 harness writes messages in a way that this version does not know.
 
@@ -75,7 +77,36 @@ If another plugin answers the same request, the one that was mounted first wins.
 `metrics.jsonl` in the same folder says for each compaction who wrote the summary, and why. It
 holds numbers, ids and error messages, no conversation, and stays when a session is deleted.
 
-### What it costs
+## Tools for the agent
+
+| Tool               | What it does                                                                                              |
+| ------------------ | --------------------------------------------------------------------------------------------------------- |
+| `lcm_grep`         | Searches all messages of this session, also those that were compacted away                                |
+| `lcm_describe`     | Shows one summary: what it covers and what it costs to read that                                          |
+| `lcm_expand`       | Reads the messages behind a summary, or one message                                                       |
+| `lcm_expand_query` | Lets the model of the session look something up in a conversation of its own, and returns only the answer |
+
+They read the session that calls them and no other one. For past sessions the harness has its
+own tools (`dsh-tool-session-query`), which you turn on yourself. After a compaction, the
+summary tells the agent which tools lead to the originals. In the preset `ptc` it calls them in
+`run_code`. The preset `chat` allows only web tools, so there the summaries come without them.
+
+What the tools return is searched for keys and passwords, and what looks like one is masked. So
+is what goes to a summarizer.
+
+## Commands
+
+| Command              | What it does                                                                                                                                                   |
+| -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `/lcm status`        | What is stored of this session and where, who wrote the summaries of its compactions, and what has gone wrong since `dsh` started                              |
+| `/lcm export [file]` | Writes the messages and summaries of this session to a file, not masked. Without a name it lands beside the stored sessions                                    |
+| `/lcm import <file>` | Takes such a file into a new session. The agent can then search and read it. It does not become part of the conversation                                       |
+| `/lcm gc`            | Lists the files of sessions that were deleted while the plugin was not running. `/lcm gc --apply` deletes them for good. It takes no session that still exists |
+
+They work in the terminal and in the web client. The harness has no place where a plugin can
+show a problem by itself, so in the web client `/lcm status` is where you see it.
+
+## What it costs
 
 **Installing the plugin causes model requests that the harness alone would not make.** In a
 session that reaches 70% of the way to a compaction, all its older messages go to a summarizer,
@@ -86,6 +117,9 @@ The requests go to the model of the session, unless you name another one. They r
 request with which the harness summarizes, but that one reuses the cached conversation, and
 these cannot. So the first compaction of a long session usually costs more than without the
 plugin. The later ones only pay for what is new.
+
+`lcm_expand_query` asks the model of the session too, up to 6 times for one call, when the agent
+decides to use it. The other tools ask no model.
 
 ## Settings
 

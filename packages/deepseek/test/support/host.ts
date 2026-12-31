@@ -215,6 +215,35 @@ export async function compact(host: Host, agent: Agent, signal?: AbortSignal): P
   return done?.result.text ?? "";
 }
 
+/** `/lcm` with these words, and what it answered. */
+export async function lcm(
+  host: Host,
+  agent: Agent,
+  words: string,
+): Promise<{ kind: string; text: string }> {
+  const { signal } = new AbortController();
+  const done = await host.ctx.commands.execute(agent, `/lcm ${words}`, [], signal);
+  return { kind: done?.result.kind ?? "none", text: done?.result.text ?? "" };
+}
+
+/** Let the model call a tool, and return what the tool answered. */
+export async function callTool(
+  host: Host,
+  agent: Agent,
+  tool: string,
+  args: object,
+  ...then: Reply[]
+): Promise<string> {
+  host.model.replies.push({ tool, args }, ...then);
+  await say(agent, "go on");
+  const events = await agent.session.readEvents();
+  const result = events.findLast((event) => event.type === "tool/result");
+  if (result === undefined) throw new Error("no tool was called");
+  return messageOf(result)
+    .content.map((block) => (block as { text?: string }).text ?? "")
+    .join("");
+}
+
 /** The conversation as the next request sends it, without the system prompt. */
 export async function visible(session: Session): Promise<string> {
   const events = await session.readEvents();

@@ -1,5 +1,7 @@
 import type { Context } from "@deepseek-ai/cordis";
-import type {} from "@deepseek-ai/dsh-session";
+import type { Session } from "@deepseek-ai/dsh-session";
+// Types only: they name the services of the harness.
+import type {} from "@deepseek-ai/dsh-session-persistence";
 import type {} from "@deepseek-ai/dsh-workspace";
 import z from "@deepseek-ai/schemastery";
 import {
@@ -11,13 +13,18 @@ import {
 } from "lossless-core";
 
 import { checkpoints } from "./checkpoint.ts";
+import { registerCommand, type SessionFiles } from "./commands.ts";
 import { defaultSidecarDir, expandPath } from "./default-sidecar-dir.ts";
 import { Mirror } from "./mirror.ts";
 import { type PrepareOptions, Preparer } from "./prepare.ts";
+import { registerTools } from "./tools.ts";
 
 export const name = "deepseek-lossless";
 
 export const inject = ["sessions", "llm"];
+
+/** Problems that `/lcm status` can show, the newest ones. */
+const KEPT_PROBLEMS = 20;
 
 export interface Config {
   /** Folder for the sidecars, one SQLite file per session. */
@@ -99,17 +106,30 @@ export function apply(ctx: Context, config: Config): void {
     config.sidecarDir === undefined || config.sidecarDir.trim().length === 0
       ? defaultSidecarDir()
       : expandPath(config.sidecarDir);
-  const warn = (text: string): void => {
+  const problems: Array<{ text: string; sessionId: string | undefined }> = [];
+  const warn = (text: string, sessionId?: string): void => {
+    problems.push({ text, sessionId });
+    if (problems.length > KEPT_PROBLEMS) problems.shift();
     ctx.logger.warn(text);
     // After its start the harness shows its log to nobody. This reaches the terminal.
     console.error(`${name}: ${text}`);
   };
+  // Kept from the start: while the harness ends, its services go before the last messages
+  // are written.
+  let files: SessionFiles | undefined;
+  ctx.inject(["sessionPersistence"], ({ sessionPersistence }) => {
+    files = {
+      id: sessionPersistence.persistenceId,
+      has: async (id) => (await sessionPersistence.stat(id as Session["id"])) !== undefined,
+    };
+  });
   const mirror = new Mirror({
     dir,
     // A session that the store has let go of was written before.
     flush: async (session) => {
       if (ctx.sessions.get(session.id) === session) await ctx.sessions.flush(session);
     },
+    owner: () => files?.id,
     warn,
   });
   const shared = {
@@ -153,6 +173,17 @@ export function apply(ctx: Context, config: Config): void {
     { global: true },
   );
   ctx.on("llm/stream", checkpoints(shared), { global: true });
+  // A profile can do without one of these.
+  ctx.inject(["tools"], (scope) => registerTools(scope, shared));
+  ctx.inject(["commands"], (scope) =>
+    registerCommand(scope, {
+      dir,
+      mirror,
+      problems: (id) =>
+        problems.flatMap(({ text, sessionId = id }) => (sessionId === id ? [text] : [])),
+      sessions: () => files,
+    }),
+  );
   // Mounted while the harness runs: the sessions that are open already.
   for (const session of ctx.sessions.list()) mirror.read(session);
 }
