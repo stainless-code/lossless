@@ -292,10 +292,12 @@ export async function startModel(
     }
     isAnswering = false;
   };
+  /** Without the word of Lossless, only a quiet time says that nothing more comes. */
+  const quiet = progress ? 10 : 80;
   /** A real model takes seconds, and the summaries are written meanwhile. */
   const summariesAreDone = async (): Promise<void> => {
-    do await wait(80);
-    while (Date.now() - lastSummary < 80 || progress?.isSummarizing());
+    do await wait(quiet);
+    while (Date.now() - lastSummary < quiet || progress?.isSummarizing());
   };
   const server = createServer(async (request, response) => {
     const parts: Buffer[] = [];

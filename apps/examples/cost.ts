@@ -11,14 +11,18 @@ import { writeSteps } from "./session/project.ts";
 const STEPS = 30;
 /** One request each. */
 const TOPICS = 100;
-const tools = Array.from(
-  { length: STEPS },
-  (_, step) => `Step ${step}. Read the next files.`,
-);
-const chat = Array.from(
-  { length: TOPICS },
-  (_, topic) => `Topic ${topic}. What should it do?`,
-);
+/** How much longer the long sessions are. */
+const LONGER = 4;
+const tools = (steps: number): string[] =>
+  Array.from(
+    { length: steps },
+    (_, step) => `Step ${step}. Read the next files.`,
+  );
+const chat = (topics: number): string[] =>
+  Array.from(
+    { length: topics },
+    (_, topic) => `Topic ${topic}. What should it do?`,
+  );
 
 interface Cost {
   requests: number;
@@ -49,7 +53,7 @@ function freshIn(requests: readonly Request[]): number {
 
 async function play(says: readonly string[], lossless: boolean): Promise<Cost> {
   const place = makeHome();
-  writeSteps(place.project, STEPS);
+  writeSteps(place.project, STEPS * LONGER);
   const pi = await startPi(place, { lossless });
   try {
     for (const text of says) await pi.say(text);
@@ -75,11 +79,20 @@ async function play(says: readonly string[], lossless: boolean): Promise<Cost> {
 const round = (value: number): string =>
   Number(value.toPrecision(3)).toLocaleString("en-US");
 
-async function compare(says: readonly string[]): Promise<string> {
+interface Pair {
+  alone: Cost;
+  lossless: Cost;
+}
+
+async function playBoth(says: readonly string[]): Promise<Pair> {
   const [alone, lossless] = await Promise.all([
     play(says, false),
     play(says, true),
   ]);
+  return { alone, lossless };
+}
+
+function tableOf({ alone, lossless }: Pair): string {
   const row = (name: string, key: keyof Cost): string =>
     [
       name.padEnd(30),
@@ -98,13 +111,48 @@ async function compare(says: readonly string[]): Promise<string> {
   ].join("\n");
 }
 
+/** What the input costs, when text from the cache has this share of the full price. */
+const priceOf = ({ sent, fresh, read }: Cost, cached: number): number =>
+  fresh + (sent - fresh) * cached + read;
+
+/** How much more the input costs with Lossless. */
+function sharesOf(name: string, { alone, lossless }: Pair): string {
+  const shares = [0, 0.1, 1].map((cached) => {
+    const more = priceOf(lossless, cached) / priceOf(alone, cached) - 1;
+    const percent = Math.round(more * 100);
+    return `${percent > 0 ? "+" : ""}${percent}%`;
+  });
+  return [
+    `${name}, ${alone.requests} requests`.padEnd(30),
+    ...[String(lossless.summaries), ...shares].map((cell) => cell.padStart(12)),
+  ].join("");
+}
+
 /** A chat has one request for each message, and work with tools has many. */
 export async function recordCost(
   output: (path: string, text: string) => void,
 ): Promise<void> {
-  const [talk, work] = await Promise.all([compare(chat), compare(tools)]);
-  output("cost-chat.txt", talk);
-  output("cost-tools.txt", work);
+  const [talk, longTalk, work, longWork] = await Promise.all([
+    playBoth(chat(TOPICS)),
+    playBoth(chat(TOPICS * LONGER)),
+    playBoth(tools(STEPS)),
+    playBoth(tools(STEPS * LONGER)),
+  ]);
+  output("cost-chat.txt", tableOf(talk));
+  output("cost-tools.txt", tableOf(work));
+  output(
+    "cost-share.txt",
+    [
+      "cached text costs".padEnd(30) +
+        ["summaries", "nothing", "a tenth", "the same"]
+          .map((cell) => cell.padStart(12))
+          .join(""),
+      sharesOf("chat", talk),
+      sharesOf("chat", longTalk),
+      sharesOf("tools", work),
+      sharesOf("tools", longWork),
+    ].join("\n"),
+  );
 }
 
 if (import.meta.main)
