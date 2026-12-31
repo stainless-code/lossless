@@ -56,11 +56,10 @@ export class Sidecars extends SidecarStores {
    * it, so nobody loses what is stored. A session that has none gets its own. */
   #find(sessionId: string): string {
     const plain = sanitizeSidecarId(sessionId);
-    const hash = createHash("sha256").update(sessionId).digest("hex").slice(0, 16);
     const fileOf = (stem: string): string => join(this.dir, `${stem}${this.extension}`);
     const [shared, own] = [
       fileOf(plain),
-      fileOf(`${plain.slice(0, LONGEST_PLAIN)}${HASH_MARK}${hash}`),
+      fileOf(`${plain.slice(0, LONGEST_PLAIN)}${HASH_MARK}${hashOf(sessionId)}`),
     ];
     if (existsSync(own)) return own;
     const isPlain = plain === sessionId;
@@ -74,11 +73,16 @@ export class Sidecars extends SidecarStores {
   }
 }
 
-/** As macOS and Windows see it. A name with a hash holds only the beginning. */
+function hashOf(sessionId: string): string {
+  return createHash("sha256").update(sessionId).digest("hex").slice(0, 16);
+}
+
+/** As macOS and Windows see it. A name with a hash holds only the beginning, and an import
+ * can come from a session with the same one. */
 function isSameFile(id: string, stem: string): boolean {
   const [plain = "", hash] = stem.toLowerCase().split(HASH_MARK);
   const wanted = sanitizeSidecarId(id).toLowerCase();
-  return hash === undefined ? wanted === plain : wanted.slice(0, LONGEST_PLAIN) === plain;
+  return hash === undefined ? wanted === plain : hashOf(id) === hash;
 }
 
 /** The sessions whose messages a sidecar was written for: every version has put the id
