@@ -10,7 +10,7 @@ import {
 } from "./metrics.ts";
 import type { HealStore, LcmStore, SummaryNode, SummaryQuality, SummarySources } from "./store.ts";
 import { TRUNCATED_SUMMARY_PREFIX } from "./store.ts";
-import { CUT_MARK, endsOfCut, summarizeWithEscalation, type LlmComplete } from "./summarize.ts";
+import { CUT_MARK, endOfCut, summarizeWithEscalation, type LlmComplete } from "./summarize.ts";
 import { mechanicalMessageIds, normalizeMechanicalTools } from "./util/summarizer-config.ts";
 
 /** The mechanical marker shared with the store migration and import fallback.
@@ -277,7 +277,14 @@ export async function runHeal(
   if (dryRun) {
     const outcome: HealOutcome = {
       dryRun: true,
-      estimate: estimateOf(store, plan.candidates, sourceTokens),
+      estimate: estimateOf(plan.candidates, sourceTokens, ({ id }) => {
+        const node = store.getSummary(id);
+        const sources = plan.sources.get(id) ?? store.summarySources(id);
+        const { onPurpose } = plan;
+        return node === undefined
+          ? { kind: "missing", reason: "source-missing" }
+          : sourceFor(store, node, sources, { maxChars, redact, emit: () => {}, onPurpose });
+      }),
       stop: "dry-run",
       sourceTokens,
       callBudgetTokens,
@@ -762,20 +769,18 @@ function isMechanicalText(node: SummaryNode, prefix: string): boolean {
 /** What a repair of everything would ask a model, before anybody pays for it. A long
  * source goes in several windows, and their answers are put together in one more. */
 function estimateOf(
-  store: HealStore,
   candidates: readonly HealCandidate[],
   windowTokens: number,
+  sourceOf: (candidate: HealCandidate) => HealSource,
 ): HealEstimate {
   let requests = 0;
   let inputTokens = 0;
-  for (const { id } of candidates) {
-    const { messages, summaries } = store.summarySources(id);
-    const size =
-      store.messagesByIds(messages).reduce((sum, message) => sum + message.tokens, 0) +
-      summaries.reduce((sum, child) => sum + (store.getSummary(child)?.tokens ?? 0), 0);
-    const windows = Math.max(1, Math.ceil(size / windowTokens));
+  for (const candidate of candidates) {
+    const source = sourceOf(candidate);
+    if (source.kind === "missing") continue;
+    const windows = source.windows?.length ?? 1;
     requests += windows + (windows > 1 ? 1 : 0);
-    inputTokens += size;
+    inputTokens += source.sourceClipped ? windowTokens : source.sourceTokens;
   }
   return { requests, inputTokens };
 }
@@ -838,10 +843,11 @@ export function withRepairedCuts(
     const next = text.indexOf("\n\n[lcm:summary #", from);
     const rest = text.slice(from, next < 0 ? undefined : next);
     // OpenCode puts the text into a tag, which ends on the next line.
-    const end = endsOfCut(rest).find(
-      (one) => one === rest.length || /^(\n\n|\n<\/summary>)/.test(rest.slice(one, one + 11)),
-    );
-    if (end === undefined) continue;
+    const end = endOfCut(rest);
+    const isEnd =
+      end !== undefined &&
+      (end === rest.length || /^(\n\n|\n<\/summary>)/.test(rest.slice(end, end + 11)));
+    if (!isEnd) continue;
     out += text.slice(at, from) + redact(node.text);
     at = from + end;
   }

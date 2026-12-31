@@ -843,7 +843,7 @@ test("heal: a leaf source uses the file handle and mask a compaction leaf would"
   const store = new LcmStore(":memory:");
   const secret = `sk-${"a".repeat(24)}`;
   try {
-    const body = `notes\n${secret}\n${"z".repeat(2000)}`;
+    const body = `notes\n${secret}\n${"z".repeat(200_000)}`;
     ingestEntries(
       store,
       [
@@ -862,6 +862,10 @@ test("heal: a leaf source uses the file handle and mask a compaction leaf would"
     const leaf = insertLeaf(store, [message], "[lcm:truncated]\nmechanical");
     const calls: string[] = [];
     const llm = scripted(() => "file healed", calls);
+
+    const { estimate } = await runHeal(store, { dryRun: true }, llm);
+    assert.equal(estimate?.requests, 1, "what is sent counts, not the whole file");
+    assert.ok(estimate.inputTokens < 2_000, String(estimate.inputTokens));
 
     const outcome = await runHeal(store, { targetTokens: 100, redact: redactSecrets }, llm);
     assert.deepEqual(outcome.repaired, [leaf]);

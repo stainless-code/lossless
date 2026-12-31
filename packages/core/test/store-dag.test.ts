@@ -7,7 +7,12 @@ import { DatabaseSync } from "node:sqlite";
 import { test } from "vite-plus/test";
 
 import { renderFrontier } from "../src/assembly.ts";
-import { MAX_DAG_FANOUT, condensationGroup, runCompaction } from "../src/compaction-engine.ts";
+import {
+  MAX_DAG_FANOUT,
+  PARALLEL_SUMMARIES,
+  condensationGroup,
+  runCompaction,
+} from "../src/compaction-engine.ts";
 import type { CompactionSpanEntry } from "../src/compaction-engine.ts";
 import { estimateTokens } from "../src/estimate-tokens.ts";
 import { ingestEntries } from "../src/ingest.ts";
@@ -71,6 +76,31 @@ test("engine: an anchor the store holds no row for renders the pass's own fronti
   assert.ok(text.startsWith("older memory\n\n"), text);
   assert.match(text, /\[lcm:summary #1 depth 0 span e0\.\.e3\]/);
   assert.deepEqual(outcome.kind === "stored" ? outcome.leafSummaryIds : [], [1]);
+  s.close();
+});
+
+test("engine: after a failed merge no other one that waits is asked for", async () => {
+  const s = new LcmStore(":memory:");
+  const span: CompactionSpanEntry[] = Array.from({ length: 96 }, (_, i) => ({
+    entryId: `e${i}`,
+    role: "user",
+    text: "x".repeat(500),
+  }));
+  let asked = 0;
+  const answers = async () => `a ${"summary ".repeat(20)}`;
+  await runCompaction(s, { span, targetTokens: 100_000 }, answers, {
+    leafChunkTokens: 200,
+    maxChunks: 96,
+  });
+  assert.ok(s.stats().summaries >= 48);
+  const fails = async () => {
+    asked += 1;
+    throw new Error("429");
+  };
+  const outcome = await runCompaction(s, { span, targetTokens: 100 }, fails, { refuseCuts: true });
+  assert.ok(outcome.kind === "stored" && outcome.isIncomplete);
+  // Two attempts of each one that was on its way.
+  assert.ok(asked <= 2 * PARALLEL_SUMMARIES, `${asked} requests`);
   s.close();
 });
 

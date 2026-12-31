@@ -111,7 +111,7 @@ for (const failFrom of [6, 1]) {
     assert.equal(await compact(entries, "e25"), undefined);
     assert.ok(told.some((text) => text.includes("Pi writes its own")));
     assert.ok(model.asked.length < 16, "it is not asked for every other part");
-    const store = new LcmStore(path, { readOnly: true });
+    const store = new LcmStore(path, { queryOnly: true });
     for (const node of store.allSummaries()) {
       const source = store.messagesByIds(store.coveredMessageIds(node.id));
       assert.deepEqual(marksIn(node.text), marksIn(source.map((row) => row.text).join(" ")));
@@ -195,20 +195,22 @@ for (const behind of ["\n\n", "\n</summary>\n\n"]) {
     await writeCuts(path, entries.slice(0, 24));
     await start(entries);
     // What an older version has put into the conversation, with somebody else's words around.
-    const reader = new LcmStore(path, { readOnly: true });
+    const reader = new LcmStore(path, { queryOnly: true });
     const cut = renderFrontier(reader.frontier("e1", "e24"));
     reader.close();
     assert.ok(cut.includes("[lcm:truncated]"));
-    const old = `Before.\n\n${cut}${behind}What was kept: <m99>`;
-    // As Pi hands it over: only what comes after the last compaction.
-    const branch = [compaction(old, "e25"), ...range(25, 32)];
+    const old = `Before.\n\n${cut}${behind}What was kept […truncated…]\n\n${"z".repeat(409)}\n\n<m99>`;
+    // The messages from before it are not in this session, so its text is all there is.
+    const branch = [{ ...compaction(old, "e25"), fromHook: true }, ...range(25, 32)];
     const unrepaired = await compact(branch, "e32", old);
     assert.ok(unrepaired?.startsWith(old), "a cut that nobody has repaired stays");
 
     for (let run = 0; run < 4; run += 1) await lcm(entries, "heal --apply");
     const summary = (await compact(branch, "e32", old)) ?? "";
     assert.ok(summary.startsWith("Before.\n\n[lcm:summary #"));
-    assert.ok(summary.includes(`${behind}What was kept: <m99>`));
+    assert.ok(
+      summary.includes(`${behind}What was kept […truncated…]\n\n${"z".repeat(409)}\n\n<m99>`),
+    );
     assert.ok(!summary.includes("[lcm:truncated]"));
     const all = range(1, 31).map((entry) => marksIn(JSON.stringify(entry))[0]!);
     assert.deepEqual(marksIn(summary).toSorted(), [...all, "<m99>"].toSorted());
