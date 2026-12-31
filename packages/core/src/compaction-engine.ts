@@ -28,7 +28,14 @@ import {
   type EscalationResult,
   type LlmComplete,
 } from "./summarize.ts";
-import { joinUnread, splitUnread, type Unread, type UnreadPart, withUnread } from "./unread.ts";
+import {
+  clipSource,
+  joinUnread,
+  splitUnread,
+  type Unread,
+  type UnreadPart,
+  withUnread,
+} from "./unread.ts";
 import { mechanicalMessageIds, normalizeMechanicalTools } from "./util/summarizer-config.ts";
 
 const LEAF_CHUNK_TOKENS = 3000;
@@ -401,23 +408,21 @@ export async function runCompaction(
         if (ref) {
           return [{ role: m.role, text: filePreviewText(maskedFile(ref, m.text, redact)) }];
         }
-        const clipped = clipForSummary(redact(m.text), m.entryId, maxChunkChars);
-        if (clipped.droppedChars > 0) {
+        const clipped = clipSource(redact(m.text), m, maxChunkChars);
+        if (clipped.unread !== undefined) {
           sourceClipped = true;
           const isPlain = store.messagesByIds([m.id])[0]?.payload === undefined;
           unread.push({
-            entryId: m.entryId,
-            missing: clipped.droppedChars,
-            total: clipped.keptChars + clipped.droppedChars,
-            ...(isPlain ? { offset: clipped.keptChars } : {}),
+            ...clipped.unread,
+            ...(isPlain ? { offset: clipped.unread.from } : {}),
           });
           emit({
             event: "lcm",
             kind: "summary-input-clipped",
             session,
             entryId: m.entryId,
-            keptChars: clipped.keptChars,
-            droppedChars: clipped.droppedChars,
+            keptChars: maxChunkChars,
+            droppedChars: clipped.unread.to - clipped.unread.from,
           });
         }
         return [{ role: m.role, text: clipped.text }];
@@ -579,7 +584,8 @@ export async function runCompaction(
           .frontier(root, bounds.lastEntryId)
           .some((node) => isMechanicalNode(node) && !isBeforeOrAt(store, kept, node.firstEntryId));
       // A cut tells less than the host's text, but that one can be made from a cut as well,
-      // and then it tells less than all the others. So both stay until the cut is repaired.
+      // and then it tells less than all the others. So both stay until the cut is
+      // repaired, or another summary is made of it and its neighbours.
       return host && host.isOurs !== true && isCutBefore(host.keptFrom)
         ? { from: root, front: host.text }
         : { from: root };
@@ -1033,21 +1039,6 @@ function reportSkippedExisting(
 
 function nothing(reason: CompactionNoopReason, ingested: number): CompactionOutcome {
   return { kind: "nothing", reason, ingested };
-}
-
-function clipForSummary(
-  text: string,
-  entryId: string,
-  maxChars: number,
-): { text: string; keptChars: number; droppedChars: number } {
-  if (text.length <= maxChars) return { text, keptChars: text.length, droppedChars: 0 };
-  const kept = text.slice(0, maxChars);
-  const dropped = text.length - maxChars;
-  return {
-    text: `${kept}\n\n[lcm:input-clipped ${entryId}: kept ${maxChars} of ${text.length} chars, ${dropped} dropped from this summary's source; entry ${entryId} is stored verbatim and lcm_expand_query can read it]`,
-    keptChars: maxChars,
-    droppedChars: dropped,
-  };
 }
 
 type IsNext = (before: StoredMessage, after: StoredMessage) => boolean;

@@ -47,13 +47,33 @@ describe("a message that no summarizer has read to its end", () => {
     const outcome = await compact(1_500);
     const text = outcome.kind === "stored" ? outcome.summaryText : "";
     expect(text).toContain(
-      '[lcm:not-read 32,060 of 44,060 characters: lcm_expand(entry_id: "e1", char_offset: 12000) reads the rest]',
+      '[lcm:not-read characters 12,000 to 44,060 of 44,060: lcm_expand(entry_id: "e1", char_offset: 12000) reads them]',
     );
     const rest = readRest(store, text);
     expect(rest).toContain(END);
     expect(rest.match(/x/g)!.length).toBeGreaterThan(32_000);
     const [node] = store.allSummaries().filter((one) => one.text.includes("not-read"));
     expect(node!.tokens, "the line counts in the budget").toBe(estimateTokens(node!.text));
+    store.close();
+  });
+
+  it("is a tool result, and its end is read as well as its beginning", async () => {
+    const store = new LcmStore(":memory:");
+    let seen = "";
+    const llm: LlmComplete = async (_prompt, text) => {
+      seen += text;
+      return "about the build";
+    };
+    const text = `STARTED ${long(44_060 - 8)}`;
+    const span = [{ entryId: "t", role: "toolResult" as const, text }];
+    const outcome = await runCompaction(store, { span }, llm, { refuseCuts: true });
+    expect(seen).toContain("STARTED");
+    expect(seen).toContain(END);
+    expect(seen.length, "no more than before").toBeLessThan(12_600);
+    const summary = outcome.kind === "stored" ? outcome.summaryText : "";
+    expect(summary).toContain(
+      '[lcm:not-read characters 8,000 to 40,060 of 44,060: lcm_expand(entry_id: "t", char_offset: 8000) reads them]',
+    );
     store.close();
   });
 
@@ -73,7 +93,7 @@ describe("a message that no summarizer has read to its end", () => {
     expect(nodes.length).toBeLessThan(6);
     const all = nodes.map((node) => splitUnread(node.text).unread);
     const missing = all.flatMap(({ parts, more }) => [
-      ...parts.map((part) => part.missing),
+      ...parts.map((part) => part.to - part.from),
       more.missing,
     ]);
     expect(missing.reduce((a, b) => a + b, 0)).toBe(
@@ -98,7 +118,7 @@ describe("a message that no summarizer has read to its end", () => {
 
   it("is read back as it was written, also with an odd id", () => {
     const unread = {
-      parts: [{ entryId: 'ses a:"b")', missing: 1_234, total: 13_234, offset: 12_000 }],
+      parts: [{ entryId: 'ses a:"b")', from: 12_000, to: 13_234, total: 13_234, offset: 12_000 }],
       more: { messages: 3, missing: 45_000 },
     };
     const text = "what was said\n\n[lcm:not-read is only a quote here]\nand more";
