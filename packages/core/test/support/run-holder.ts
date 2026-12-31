@@ -2,8 +2,8 @@ import { spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
 import { fileURLToPath } from "node:url";
 
-/** A second process, because the scripts under `test/` run on node while the
- * store is TypeScript: the flag is the transform, not the strip. */
+/** The store as source: Node leaves out the types by itself, and `erasableSyntaxOnly`
+ * keeps syntax out that would need more than that. */
 const STORE = JSON.stringify(fileURLToPath(new URL("../../src/store.ts", import.meta.url)));
 
 function holderScript(dbPath: string, first: string, last: string, hold: boolean): string {
@@ -28,14 +28,10 @@ function holderScript(dbPath: string, first: string, last: string, hold: boolean
 `;
 }
 
-function holderArgs(script: string): string[] {
-  return ["--experimental-transform-types", "-e", script];
-}
-
 export function leaveCrashedRun(dbPath: string, span: { first: string; last: string }): void {
   const result = spawnSync(
     process.execPath,
-    holderArgs(holderScript(dbPath, span.first, span.last, false)),
+    ["-e", holderScript(dbPath, span.first, span.last, false)],
     { encoding: "utf8" },
   );
   if (result.status !== 0) {
@@ -47,13 +43,9 @@ export function holdRun(
   dbPath: string,
   span: { first: string; last: string },
 ): Promise<{ stop: () => Promise<void> }> {
-  const child = spawn(
-    process.execPath,
-    holderArgs(holderScript(dbPath, span.first, span.last, true)),
-    {
-      stdio: ["ignore", "pipe", "pipe"],
-    },
-  );
+  const child = spawn(process.execPath, ["-e", holderScript(dbPath, span.first, span.last, true)], {
+    stdio: ["ignore", "pipe", "pipe"],
+  });
   let stderr = "";
   let settled = false;
   // Registered before any exit can fire, so `stop` never waits for an event that
@@ -111,7 +103,7 @@ export async function passInProcess(
   });
 })();
 `;
-  const child = spawn(process.execPath, holderArgs(script), { stdio: "pipe" });
+  const child = spawn(process.execPath, ["-e", script], { stdio: "pipe" });
   const exited = once(child, "exit");
   let out = "";
   child.stdout.on("data", (chunk: Buffer) => (out += String(chunk)));
