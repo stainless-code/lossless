@@ -12,6 +12,7 @@ import type { HealStore, LcmStore, SummaryNode, SummaryQuality, SummarySources }
 import { TRUNCATED_SUMMARY_PREFIX } from "./store.ts";
 import { CUT_MARK, endOfCut, summarizeWithEscalation, type LlmComplete } from "./summarize.ts";
 import {
+  withPlace,
   clipSource,
   joinUnread,
   splitUnread,
@@ -684,6 +685,25 @@ export async function runHeal(
     }
   }
 
+  // A parent that is not written anew still names what its children have not read. Some of
+  // them have now, so its lines are made again. That needs no model.
+  for (const { id } of plan.candidates) {
+    const node = changed.has(id) ? undefined : store.getSummary(id);
+    if (node?.kind !== "condensed") continue;
+    const children = store.summarySources(id).summaries.map((child) => store.getSummary(child));
+    const unread = joinUnread(children.map((child) => splitUnread(child?.text ?? "").unread));
+    const text = withUnread(node.text, unread);
+    if (text === node.text) continue;
+    store.casUpdateSummaryText({
+      id,
+      expectedText: node.text,
+      expectedTokens: node.tokens,
+      text,
+      tokens: estimateTokens(text),
+      quality: node.quality,
+    });
+  }
+
   const outcome: HealOutcome = {
     dryRun: false,
     stop,
@@ -1072,6 +1092,8 @@ function sourceFor(
   // better than the deterministic truncate. A clipped or derived node blocks
   // rather than buying the same partial read again.
   const clipped = clipSourceItems(items, opts.maxChars, opts);
+  const rows = store.rowsOf(clipped.unread.map((part) => part.entryId));
+  const unread = clipped.unread.map((part) => withPlace(store, rows.get(part.entryId) ?? 0, part));
   return {
     kind: "items",
     items: clipped.items.map(({ role, text }) => ({ role, text })),
@@ -1079,7 +1101,7 @@ function sourceFor(
     sourceChars,
     sourceTokens: Math.ceil(sourceChars / CHARS_PER_TOKEN),
     sourceClipped: clipped.sourceClipped,
-    unread: { ...joinUnread([]), parts: clipped.unread },
+    unread: { ...joinUnread([]), parts: unread },
   };
 }
 

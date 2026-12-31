@@ -29,6 +29,7 @@ import {
   type LlmComplete,
 } from "./summarize.ts";
 import {
+  withPlace,
   clipSource,
   joinUnread,
   splitUnread,
@@ -411,7 +412,7 @@ export async function runCompaction(
         const clipped = clipSource(redact(m.text), m, maxChunkChars);
         if (clipped.unread !== undefined) {
           sourceClipped = true;
-          unread.push(clipped.unread);
+          unread.push(withPlace(store, m.id, clipped.unread));
           emit({
             event: "lcm",
             kind: "summary-input-clipped",

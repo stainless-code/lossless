@@ -170,6 +170,11 @@ export function registerExpandQueryTool(
           type: "string",
           description: "Read this one stored message: the entry id a grep hit names",
         },
+        char_offset: {
+          type: "integer",
+          minimum: 0,
+          description: "Where in the message named by entry_id to begin, in characters",
+        },
         max_tokens: {
           type: "integer",
           minimum: MIN_RETRIEVAL_TOKENS,

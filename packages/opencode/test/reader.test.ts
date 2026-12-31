@@ -2,7 +2,7 @@ import { existsSync, mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { ingestEntries, redactSecrets } from "lossless-core";
+import { ingestEntries, redactSecrets, withUnread } from "lossless-core";
 import { describe, expect, it } from "vite-plus/test";
 
 import type { ReaderSession, SessionCreateInput, SessionMessageInfo } from "../src/host.ts";
@@ -14,7 +14,7 @@ import {
   type Reader,
 } from "../src/reader.ts";
 import { Sidecars } from "../src/sidecars.ts";
-import { grepAnswer } from "../src/tools.ts";
+import { expandAnswer, grepAnswer } from "../src/tools.ts";
 
 const PARENT = "ses_parent";
 const CHILD = "ses_child";
@@ -226,6 +226,46 @@ describe("reader child session", () => {
       });
       expect(entry).toContain("no stored message with entry id ses_other:prompt:msg_1");
       expect(host.creates).toHaveLength(0);
+    } finally {
+      sidecars.close();
+    }
+  });
+
+  it("runs the call that a summary prints about an unread part, in its session and in a fork", async () => {
+    const dir = tempDir();
+    const sidecars = new Sidecars(dir);
+    const text = `the vault ${"holds oil ".repeat(1_200)}and its code is ORCHID-7319`;
+    useParentStore(sidecars, text);
+    const host = scripted({ childMessages: [assistant("ORCHID-7319")] });
+    const reader = createReader({ session: host.session, sidecars, redact: (value) => value });
+    const recall = {
+      store: () => undefined,
+      redact: (value: string) => value,
+      pastSessions: { list: (exclude?: string) => sidecars.list(exclude) },
+    };
+    const entryId = `${PARENT}:prompt:msg_1`;
+    const from = 8_000;
+    const part = { entryId, from, to: text.length, total: text.length, offset: from };
+    const summary = withUnread("A vault.", { parts: [part], more: { messages: 0, missing: 0 } });
+    const printed = JSON.parse(/lcm_expand_query\((\{.*\})\)\]/.exec(summary)?.[1] ?? "");
+
+    try {
+      await reader.expand(PARENT, printed);
+      expect(host.prompts[0]?.text).toContain(
+        `lcm_expand {entry_id: "${entryId}", char_offset: 8000}`,
+      );
+
+      // A fork begins with a copy of that summary, and its own store lacks the message.
+      const fork = "ses_fork";
+      ingestEntries(sidecars.for(fork), [
+        { entryId: `${fork}:prompt:msg_1`, role: "user", text: "go on", timestamp: 1 },
+      ]);
+      const answer = await reader.expand(fork, printed);
+      const call = JSON.parse(/lcm_expand\((\{.*?\})\)/.exec(answer)?.[1] ?? "");
+      const read = expandAnswer(recall, { sessionID: fork }, call);
+      expect(read).toContain("ORCHID-7319");
+      expect(read).not.toContain("the vault holds");
+      expect(host.creates).toHaveLength(1);
     } finally {
       sidecars.close();
     }

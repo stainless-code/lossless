@@ -32,7 +32,8 @@ export interface RetrievalRequest {
 
 export type RetrievalScope =
   | { kind: "summary"; summaryId: number }
-  | { kind: "entry"; entryId: string };
+  /** `charOffset`: where in the message to begin. */
+  | { kind: "entry"; entryId: string; charOffset?: number };
 
 interface RetrievalBase {
   steps: number;
@@ -257,10 +258,11 @@ function addressedLine(store: LcmStore, scope: RetrievalScope | undefined): stri
     );
   }
   const leaf = store.coveringSummaryId(scope.entryId);
+  const place = scope.charOffset === undefined ? "" : `, char_offset: ${scope.charOffset}`;
   const via =
     leaf === undefined
-      ? `No summary covers it yet, so read it with lcm_expand {entry_id: "${scope.entryId}"} without an id.`
-      : `It is covered by summary #${leaf}, so lcm_expand {id: ${leaf}, entry_id: "${scope.entryId}"} reads it.`;
+      ? `No summary covers it yet, so read it with lcm_expand {entry_id: "${scope.entryId}"${place}} without an id.`
+      : `It is covered by summary #${leaf}, so lcm_expand {id: ${leaf}, entry_id: "${scope.entryId}"${place}} reads it.`;
   return `Read entry ${scope.entryId}. ${via}`;
 }
 

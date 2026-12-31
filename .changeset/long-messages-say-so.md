@@ -13,9 +13,10 @@ say so. Two things are different:
   before, so it costs the same. Of what you or the model wrote, it still gets the first 12,000.
 - Lossless adds a line about the missing part to the summary itself, for example:
 
-`[lcm:not-read characters 8,000 to 40,060 of 44,060: lcm_expand_query({"entry_id":"…","query":"rest","prompt":"What do characters 8,000 to 40,060 say?"})]`
+`[lcm:not-read characters 8,000 to 40,060 of 44,060: lcm_expand_query({"entry_id":"…","char_offset":8000,"query":"rest","prompt":"What do characters 8,000 to 40,060 say?"})]`
 
-The model can make that call as it is. The line stays when summaries are merged: the five longest
+The model can make that call as it is, in Pi and in OpenCode. `lcm_expand_query` has the new option
+`char_offset` for it. The line stays when summaries are merged: the five longest
 messages by name, the others as a number and how to read them. It costs about 60 tokens for each
 line, counted in `summaryTokens`, and no request. Summaries that are stored already do not get it. A
 repair with `/lcm heal --apply` or `/lossless-heal --apply` reads such messages whole, and then the

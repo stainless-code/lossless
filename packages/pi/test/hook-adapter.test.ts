@@ -919,6 +919,7 @@ test("adapter: session_before_compact hands a span with no stored rows to Pi, an
   let calls = 0;
   const ctx = {
     hasUI: false,
+    sessionManager: { getEntries: () => branchEntries },
     model: { provider: "test", id: "test-model" },
     modelRegistry: {
       find: () => ({ provider: "test", id: "test-model" }),
