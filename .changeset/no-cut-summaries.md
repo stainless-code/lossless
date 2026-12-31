@@ -46,6 +46,8 @@ What is different now:
 - Cut text is never used in the place of a summary. The summaries that are whole are kept, and Pi
   or OpenCode writes its own summary for that compaction. Tools that you have put into
   `mechanicalTools` are still shortened, as you asked for.
+- Once OpenCode has written its own summary, Lossless leaves the rest of that session to OpenCode,
+  as before. The messages are still stored, and the search tools still find them.
 - A summary a little longer than `summaryTokens` keeps its text. Before, it was shortened to a
   line of 200 characters. Now that begins at twice the budget.
 
