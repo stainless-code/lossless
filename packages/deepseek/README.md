@@ -197,7 +197,8 @@ masked. `/lcm import` reads one into a new session. Delete them yourself if noth
 Some files stay for good, because nobody can be sure about them any more: when the folder of the
 project was deleted too, or another machine had the session, also this one under an older host name.
 `/lcm gc` lists them by name. If you do not need one, end `dsh` and delete `<name>.sqlite` yourself,
-with `<name>.sqlite-wal` and `<name>.sqlite-shm` if they are there.
+with `<name>.sqlite-wal` and `<name>.sqlite-shm` if they are there. Do not do it if its folder is only
+away, for example on a drive that is not connected: then the summaries would be lost.
 
 They are there wherever the harness takes slash commands, such as in the web client. `dsh headless`
 and `dsh acp` take none. The harness has no place where a plugin can
