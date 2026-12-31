@@ -61,8 +61,8 @@ export interface CompactionInput {
   frontierFrom?: string;
   /** The last summary that the host wrote by itself, and the first stored message that it
    * does not tell. It stays in front, whole, for as long as the store cannot tell all of
-   * its messages. */
-  hostSummary?: { text: string; keptFrom: string };
+   * its messages. One that is ours was made of the same summaries, cuts included. */
+  hostSummary?: { text: string; keptFrom: string; isOurs?: boolean };
   /** Read at compaction time only; ingest stores every message verbatim. */
   mechanicalTools?: readonly string[];
 }
@@ -556,7 +556,9 @@ export async function runCompaction(
           .some((node) => isMechanicalNode(node) && !isBeforeOrAt(store, kept, node.firstEntryId));
       // A cut tells less than the host's text, but that one can be made from a cut as well,
       // and then it tells less than all the others. So both stay until the cut is repaired.
-      return host && isCutBefore(host.keptFrom) ? { from: root, front: host.text } : { from: root };
+      return host && host.isOurs !== true && isCutBefore(host.keptFrom)
+        ? { from: root, front: host.text }
+        : { from: root };
     }
     if (host && untold(host.keptFrom).length === 0) {
       return { from: host.keptFrom, front: host.text };

@@ -468,34 +468,31 @@ describe("compaction checkpoint", () => {
     }
   });
 
-  it("does not adopt a host checkpoint without this adapter's marker", async () => {
+  it.each([
+    ["puts ours behind a summary of the host", { summary: "a host summary" }],
+    ["leaves a window of the provider alone", { summary: "", native: { messages: [] } }],
+  ])("%s", async (_name, content) => {
     const seeded = await setup("covered");
     try {
-      const hostCheckpoint = {
-        id: "msg_host_compact",
-        role: "user",
-        content: [
-          {
-            type: "text",
-            text: "<conversation-checkpoint>\na host summary\n</conversation-checkpoint>",
-          },
-        ],
-      };
+      const text = "<conversation-checkpoint>\na host summary\n</conversation-checkpoint>";
       seeded.host.history.unshift({
         id: "msg_host_compact",
         type: "compaction",
         status: "completed",
-        summary: "a host summary",
+        ...content,
       });
-      const request = event([hostCheckpoint, ...transcript()]);
+      const head = { id: "msg_host_compact", role: "user", content: [{ type: "text", text }] };
+      const request = event([head, ...transcript()]);
       await seeded.host.sessionHooks.compaction?.(request);
 
       expect(seeded.calls()).toBe(0);
-      expect(request.result).toBeUndefined();
-      expect(lastMetric(seeded.dir)).toMatchObject({
-        action: "skip",
-        reason: "host-checkpoint",
-      });
+      if (!("native" in content)) {
+        expect(request.result?.summary.startsWith(text)).toBe(true);
+        expect(request.result?.summary).toContain("the first two entries, summarized");
+      } else {
+        expect(request.result).toBeUndefined();
+        expect(lastMetric(seeded.dir)).toMatchObject({ action: "skip", reason: "host-checkpoint" });
+      }
     } finally {
       await seeded.cleanup();
     }

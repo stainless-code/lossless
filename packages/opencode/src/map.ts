@@ -43,6 +43,17 @@ export interface StoredEntries {
    * and its marker validates. A native or unmarked checkpoint leaves this
    * undefined even though `hostCheckpoint` is true. */
   readonly checkpoint?: StoredCheckpoint;
+  /** The text of the last compaction, whoever wrote it. Absent when it has none, as a
+   * window of the provider. */
+  readonly summary?: StoredSummary;
+}
+
+export interface StoredSummary {
+  readonly text: string;
+  /** The first message that the host kept as it was. */
+  readonly keepID?: string;
+  /** How much of a text of ours is an older one that we put in front of it. */
+  readonly front?: { readonly chars: number; readonly keptFrom: string; readonly isOurs: boolean };
 }
 
 /** The marker a compaction hook leaves on the checkpoint message it wrote. It
@@ -85,6 +96,7 @@ export function storedEntries(
   let answerID: string | undefined;
   const first = messages[0];
   const checkpoint = first === undefined ? undefined : checkpointOf(first);
+  const summary = first === undefined ? undefined : summaryOf(first);
   for (const message of messages) {
     // A running compaction is the boundary the host is about to fill, not one
     // that changes the request yet; a failed one left the history untouched.
@@ -134,6 +146,23 @@ export function storedEntries(
     ...(tokens === undefined ? {} : { tokens }),
     ...(answerID === undefined ? {} : { answerID }),
     ...(checkpoint === undefined ? {} : { checkpoint }),
+    ...(summary === undefined ? {} : { summary }),
+  };
+}
+
+function summaryOf(message: SessionMessageInfo): StoredSummary | undefined {
+  if (message.type !== "compaction" || message.native !== undefined || !message.summary) {
+    return undefined;
+  }
+  if (message.status === "running" || message.status === "failed") return undefined;
+  const { keepID, front } = message.metadata ?? {};
+  const { chars, keptFrom, isOurs } = (front ?? {}) as Record<string, unknown>;
+  return {
+    text: message.summary,
+    ...(typeof keepID === "string" ? { keepID } : {}),
+    ...(typeof chars === "number" && typeof keptFrom === "string"
+      ? { front: { chars, keptFrom, isOurs: isOurs === true } }
+      : {}),
   };
 }
 

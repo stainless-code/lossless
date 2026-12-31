@@ -16,7 +16,7 @@ import type { StoredCheckpoint } from "./map.ts";
  * it, and the caller sends the text again, so it is masked here. */
 export function checkpointText(
   messages: readonly unknown[],
-  checkpoint: StoredCheckpoint,
+  checkpoint: Pick<StoredCheckpoint, "messageID">,
   redact: (text: string) => string,
 ): string | undefined {
   const head = messages[0];

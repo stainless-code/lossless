@@ -22,13 +22,11 @@ import {
   contextChars,
   cutIndexFor,
   makeRedactConfigAdapter,
+  estimateTokens,
   renderableFrontier,
+  renderFrontier,
   renderSummaries,
   tokensFromChars,
-  type AppliedSummary,
-  type EntrySpan,
-  type LcmStore,
-  type SummaryNode,
   type WindowOf,
   withRepairedCuts,
 } from "lossless-core";
@@ -38,6 +36,7 @@ import type { ProjectionOptions } from "./context.ts";
 import { followHistory } from "./history.ts";
 import type { OpencodeContext, SessionCompactionEvent } from "./host.ts";
 import { storedEntries } from "./map.ts";
+import { isCovered, memoryBefore, summariesFor } from "./memory.ts";
 import { appendMetricRow } from "./metrics.ts";
 import { runLosslessPass } from "./pass.ts";
 import type { Sidecars } from "./sidecars.ts";
@@ -117,10 +116,8 @@ export function createCheckpointWriter(deps: CheckpointDeps): CheckpointWriter {
       return;
     }
 
-    // A checkpoint this adapter did not write (a native window, an older host
-    // summary) stands for messages this hook cannot see, so its summary could
-    // not replace the host's. Let the host compact natively.
-    if (mapped.hostCheckpoint && mapped.checkpoint === undefined) {
+    // A window of the provider has no text that ours could follow.
+    if (mapped.hostCheckpoint && mapped.summary === undefined) {
       appendRow(deps.sidecars.dir, sessionID, {
         action: "skip",
         occupancy,
@@ -130,12 +127,24 @@ export function createCheckpointWriter(deps: CheckpointDeps): CheckpointWriter {
       return;
     }
 
-    const previous = mapped.checkpoint;
-    const rendered =
-      previous === undefined ? undefined : checkpointText(event.messages, previous, redact);
-    const previousText =
-      rendered && withRepairedCuts(deps.sidecars.for(sessionID), rendered, redact);
-    if (previous !== undefined && previousText === undefined) {
+    const messageID = stored[0]?.id;
+    const outgoing =
+      mapped.summary === undefined || messageID === undefined
+        ? undefined
+        : checkpointText(event.messages, { messageID }, redact);
+    if (mapped.summary !== undefined && outgoing === undefined) {
+      fail("checkpoint-unmapped");
+      return;
+    }
+
+    // Also when the host compacts by itself now: what is stored is what ours can replace
+    // its text with later.
+    const store = deps.sidecars.for(sessionID);
+    const { rowsOf } = followHistory(store, mapped, (row) =>
+      appendMetricRow(deps.sidecars.dir, { ts: Date.now(), session: sessionID, ...row }),
+    );
+    const memory = memoryBefore(store, sessionID, mapped, outgoing);
+    if (memory === undefined) {
       fail("checkpoint-unmapped");
       return;
     }
@@ -159,10 +168,6 @@ export function createCheckpointWriter(deps: CheckpointDeps): CheckpointWriter {
       });
       return;
     }
-    const store = deps.sidecars.for(sessionID);
-    const { rowsOf } = followHistory(store, mapped, (row) =>
-      appendMetricRow(deps.sidecars.dir, { ts: Date.now(), session: sessionID, ...row }),
-    );
     const aged = rowsOf(mapped.entries.slice(0, cut).map((entry) => entry.entryId));
     const first = aged[0];
     const last = aged[aged.length - 1];
@@ -170,16 +175,29 @@ export function createCheckpointWriter(deps: CheckpointDeps): CheckpointWriter {
       fail("aged-empty");
       return;
     }
-    const span = { firstEntryId: first.entryId, lastEntryId: last.entryId };
-
-    let nodes = store.frontierAcross(span.firstEntryId, span.lastEntryId);
+    // The messages that the last compaction kept are only in its text, and go now.
+    const kept =
+      memory.keptSince === undefined
+        ? []
+        : store
+            .messagesInSpan(memory.keptSince, first.entryId)
+            .filter((row) => row.removedAt === undefined && row.entryId !== first.entryId);
+    const span = {
+      firstEntryId: kept[0]?.entryId ?? first.entryId,
+      lastEntryId: last.entryId,
+    };
+    const mayBeCut = (deps.options.mechanicalTools ?? []).length > 0;
+    const look = () => summariesFor(store, memory, span, mayBeCut);
+    let found = look();
+    let budget = deps.options.summaryTokens;
     /** The model keeps only this text, so no summary may be shortened to a line. */
     const isWhole = (): boolean =>
-      renderableFrontier(nodes, deps.options.summaryTokens, redact).applied.every(
-        (node) => node.tier !== "stub",
-      );
+      isCovered(store, found.nodes, found.span) &&
+      renderableFrontier(found.nodes, budget, redact).applied.every((node) => node.tier !== "stub");
     let source: "frontier" | "pass" = "frontier";
-    if (!covered(store, nodes, span) || !isWhole()) {
+    // Ours take the place of an older text as soon as they tell of all its messages.
+    const canReplace = found.front !== undefined && memory.root !== undefined;
+    if (canReplace || !isWhole()) {
       source = "pass";
       try {
         const outcome = await runLosslessPass(
@@ -190,8 +208,12 @@ export function createCheckpointWriter(deps: CheckpointDeps): CheckpointWriter {
             record: (row) => appendMetricRow(deps.sidecars.dir, row),
           },
           sessionID,
-          aged,
+          [...kept, ...aged],
           {
+            ...(memory.root === undefined ? {} : { frontierFrom: memory.root }),
+            ...(memory.front === undefined
+              ? {}
+              : { hostSummary: memory.front, previousSummary: memory.front.text }),
             targetTokens: deps.options.summaryTokens,
             stage: "blocking",
             summarizer: {
@@ -212,25 +234,31 @@ export function createCheckpointWriter(deps: CheckpointDeps): CheckpointWriter {
           });
           return;
         }
+        found = look();
+        // The engine has merged what it can, and refuses a text that is too long. What it
+        // hands over is not to be shortened here.
+        budget = Math.max(budget, Math.ceil(estimateTokens(renderFrontier(found.nodes)) / 2));
       } catch (error) {
-        fail("pass-failed", error);
-        return;
-      }
-      nodes = store.frontierAcross(span.firstEntryId, span.lastEntryId);
-      if (!covered(store, nodes, span)) {
-        fail("uncovered-after-pass");
-        return;
+        found = look();
+        if (!canReplace || !isWhole()) {
+          fail("pass-failed", error);
+          return;
+        }
       }
       if (!isWhole()) {
-        fail("too-long");
+        fail("uncovered-after-pass");
         return;
       }
     }
 
-    const { applied } = renderableFrontier(nodes, deps.options.summaryTokens, redact);
-    const text = renderCheckpoint(previousText, applied);
-    const kept = mapped.raw[cut];
-    const keptSource = kept === undefined ? undefined : mapped.sources.get(kept);
+    const { applied } = renderableFrontier(found.nodes, budget, redact);
+    const { front } = found;
+    const before = front && withRepairedCuts(store, redact(front.text), redact);
+    const ours =
+      front?.isOurs === true ? renderSummaries(applied) : buildSynthetic(applied).content;
+    const text = before === undefined ? ours : `${before}\n\n${ours}`;
+    const keptRaw = mapped.raw[cut];
+    const keptSource = keptRaw === undefined ? undefined : mapped.sources.get(keptRaw);
     const keepID = mapped.hostOnlyBefore.get(cut) ?? keptSource?.id;
     event.result = {
       summary: text,
@@ -240,6 +268,15 @@ export function createCheckpointWriter(deps: CheckpointDeps): CheckpointWriter {
         cutCount: cut,
         checkpoint: digest(text),
         ...(keepID === undefined ? {} : { keepID }),
+        ...(front === undefined || before === undefined
+          ? {}
+          : {
+              front: {
+                chars: before.length,
+                keptFrom: front.keptFrom,
+                isOurs: front.isOurs,
+              },
+            }),
       },
     };
     appendRow(deps.sidecars.dir, sessionID, {
@@ -254,28 +291,6 @@ export function createCheckpointWriter(deps: CheckpointDeps): CheckpointWriter {
   }
 
   return { apply };
-}
-
-/** The text the host stores. Without a previous checkpoint it is the
- * projection's own synthetic. With one, the checkpoint's text stays in front:
- * the host is compacting a history that still contains it, and the aged span
- * this hook could read starts after it. This is the same shape core's
- * `previousSummary` merge produces for a pass's returned summary. */
-function renderCheckpoint(
-  previous: string | undefined,
-  applied: readonly AppliedSummary[],
-): string {
-  const projection = buildSynthetic(applied).content;
-  return previous === undefined ? projection : `${previous}\n\n${renderSummaries(applied)}`;
-}
-
-/** The host drops the span for good, so every message in it needs a summary, not
- * only the last one. An undone message is in no history, and no summary tells it. */
-function covered(store: LcmStore, nodes: readonly SummaryNode[], span: EntrySpan): boolean {
-  const held = store.holders(nodes);
-  return store
-    .messagesInSpan(span.firstEntryId, span.lastEntryId)
-    .every((message) => message.removedAt !== undefined || held.has(message.id));
 }
 
 /** A stable identity for the stored checkpoint text: the next context hook
