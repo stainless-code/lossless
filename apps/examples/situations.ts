@@ -78,6 +78,7 @@ async function recordCare(output: Output): Promise<void> {
     }
     pi = await startPi(place, { lossless: true });
     await pi.say(turns[3]!.user);
+    await say("/lcm gc --apply", "gc-no-list");
     await say("/lcm gc", "gc");
     await say("/lcm gc --apply", "gc-apply");
   } finally {

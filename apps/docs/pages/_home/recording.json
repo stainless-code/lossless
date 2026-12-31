@@ -1,7 +1,7 @@
 {
   "versions": {
     "pi": "1.12.0",
-    "lossless": "0.1.15"
+    "lossless": "0.1.16"
   },
   "window": 128000,
   "rows": [

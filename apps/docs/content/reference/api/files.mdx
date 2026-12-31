@@ -193,6 +193,27 @@ export declare function writeWholeFile(path: string, text: string): void;
 
 ## Classes
 
+### ListedStores
+
+What the last list of a gc has shown. Only that can be deleted: a session can go between
+the list and `--apply`, and nobody has seen its store then.
+
+```ts
+export declare class ListedStores {
+  show(stores: ReadonlyArray<{
+    readonly path: string;
+  }>): void;
+  /** The found ones that were listed, and how many were not. A list is good for once.
+   * Undefined when there is none. */
+  take<Store extends {
+    readonly path: string;
+  }>(found: readonly Store[]): {
+    listed: Store[];
+    others: number;
+  } | undefined;
+}
+```
+
 ### SidecarStores
 
 One SQLite sidecar per session, opened on first use and held for reuse.

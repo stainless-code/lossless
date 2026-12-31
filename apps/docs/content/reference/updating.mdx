@@ -36,6 +36,10 @@ If OpenCode runs in the background, type `opencode reload`.
 
 </View>
 
+## Pi, from before 0.1.16
+
+- **`/lcm gc --apply` deletes nothing until you have looked.** Type `/lcm gc` first. It then deletes [only what that list has shown](/guides/clean-up#then-delete). If a script or a habit of yours uses `--apply` straight away, change it.
+
 ## Pi, from before 0.1.14
 
 - **In a long session, the model may have lost older summaries.** After several compactions, it saw only a part of them. That happened with Pi 0.86.0 and newer. The messages are in the store. Update and start Pi again, and the next compaction makes its text from all of them. You don't have to type anything.
@@ -46,6 +50,10 @@ If OpenCode runs in the background, type `opencode reload`.
 
 - **Don't use `/lcm gc --apply` before you update.** It could delete the stores of sessions that you still have, for example when Pi keeps them in another folder.
 - **`/lcm report` counts only this session.** For all of them, type `/lcm report --all`.
+
+## OpenCode, from before 0.1.15
+
+- **`/lossless-gc --apply` deletes nothing until you have looked.** Type `/lossless-gc` first. It then deletes [only what that list has shown](/guides/clean-up#then-delete). With `--session` and its number, it works as before.
 
 ## OpenCode, from before 0.1.13
 
