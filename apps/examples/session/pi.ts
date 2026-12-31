@@ -105,10 +105,7 @@ export async function startPi(
   { lossless, tools = [] }: { lossless: boolean; tools?: string[] },
 ) {
   const { home, project, folders } = place;
-  const model = await startModel(
-    [...folders, PI_FOLDER],
-    lossless ? progressOf(place) : undefined,
-  );
+  const model = await startModel([...folders, PI_FOLDER], progressOf(place));
   const child = spawn(
     process.execPath,
     [
