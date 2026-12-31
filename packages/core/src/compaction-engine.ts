@@ -70,6 +70,10 @@ export type CompactionOutcome =
       mechanicalLeaves?: number;
       /** Condensed nodes built without a model call from mechanical children. */
       mechanicalCondensed?: number;
+      /** Only with `refuseCuts`: no model gave a usable answer for a part, or the text is
+       * too long and cannot be merged. The nodes are whole summaries, and `summaryText`
+       * is empty: the host has to write its own. */
+      isIncomplete?: true;
     }
   /** No text, and why. A span another live run claimed, a span an existing node
    * already covers, and a span the store holds no row for are all states a pass
@@ -108,6 +112,9 @@ export async function runCompaction(
     stage?: CompactionStage;
     /** Empty keeps the LLM path. */
     mechanicalTools?: readonly string[];
+    /** Store no cut text in place of a summary. For a host that drops the messages for
+     * good and can summarize by itself. After the first one the pass asks no more. */
+    refuseCuts?: boolean;
   },
 ): Promise<CompactionOutcome> {
   const targetTokens = input.targetTokens ?? 1500;
@@ -133,6 +140,13 @@ export async function runCompaction(
   if (!bounds) return nothing("no-entries", ingestStats.inserted);
   const span: MetricSpan = [bounds.firstEntryId, bounds.lastEntryId];
 
+  let hasRefused = false;
+  const isRefused = (answer: EscalationResult | null): boolean => {
+    if (opts?.refuseCuts !== true || answer?.isCut !== true) return false;
+    hasRefused = true;
+    return true;
+  };
+
   let mechanicalLeafCount = 0;
   let mechanicalCondensedCount = 0;
   const mechanicalTools = normalizeMechanicalTools([
@@ -146,10 +160,21 @@ export async function runCompaction(
   // wrote memory rendering nothing. The span start is always a row, and a render
   // that begins there carries `previousSummary` by the rule below, which is the
   // memory the missing row stood for.
-  const from =
+  let from =
     input.frontierFrom && store.hasEntry(input.frontierFrom)
       ? input.frontierFrom
       : bounds.firstEntryId;
+  // A message before the span that no summary holds is only in `previousSummary`, which
+  // the host has written itself. Then that text has to stay in front, as it is.
+  if (
+    input.previousSummary &&
+    from !== bounds.firstEntryId &&
+    store
+      .uncoveredMessagesInSpan(from, bounds.firstEntryId)
+      .some((message) => message.entryId !== bounds.firstEntryId)
+  ) {
+    from = bounds.firstEntryId;
+  }
   const uncoveredAll = uncoveredFrom(store, from, bounds);
   const payloadByEntry = new Map(input.span.map((e) => [e.entryId, e.payload]));
   const mechanicalIds = mechanicalMessageIds(uncoveredAll, mechanicalTools, payloadByEntry);
@@ -343,6 +368,7 @@ export async function runCompaction(
       const sourceChars = items.reduce((n, m) => n + m.text.length, 0);
       const started = Date.now();
       const answer = await summarizeWithEscalation(items, leafChunkBudget / 2, llm, session);
+      if (isRefused(answer)) return;
       const { text, level } = answer;
       const claimed = store.uncoveredMessagesInSpan(chunkHead.entryId, chunkTail.entryId);
       const ours =
@@ -470,7 +496,9 @@ export async function runCompaction(
     const into: ChunkLeaves = { stored: [], claimed: [] };
     const rangeHead = chunk[0];
     const rangeTail = chunk[chunk.length - 1];
-    if (rangeHead && rangeTail) await storeLeaf(rangeHead.entryId, rangeTail.entryId, into);
+    if (rangeHead && rangeTail && !hasRefused) {
+      await storeLeaf(rangeHead.entryId, rangeTail.entryId, into);
+    }
     return into;
   });
   const leafIds = leaves.flatMap((chunk) => chunk.stored);
@@ -494,6 +522,7 @@ export async function runCompaction(
     const answer = mechanicalGroup
       ? null
       : await summarizeWithEscalation(source, targetTokens, llm, session);
+    if (isRefused(answer)) return undefined;
     const { text, level } =
       answer ??
       (() => {
@@ -586,7 +615,7 @@ export async function runCompaction(
     return inserted.id;
   }
   let claimed = false;
-  while (frontier.length >= 2 && frontierTok > targetTokens) {
+  while (!hasRefused && frontier.length >= 2 && frontierTok > targetTokens) {
     const batch = condensationBatch(store, frontier, targetTokens, maxDepth);
     if (batch.length === 0) break;
     const written = await sideBySide(batch, storeCondensed);
@@ -609,7 +638,7 @@ export async function runCompaction(
   // A lone mechanical node under an opted-in list already stores the
   // truncate, so skip the re-summarize call.
   const loneMechanical = lone !== undefined && mechanicalTools.length > 0 && isMechanicalNode(lone);
-  if (lone && frontierTok > targetTokens * 2 && !loneMechanical) {
+  if (!hasRefused && lone && frontierTok > targetTokens * 2 && !loneMechanical) {
     const beforeTokens = lone.tokens;
     const started = Date.now();
     const answer = await summarizeTerse(
@@ -622,6 +651,8 @@ export async function runCompaction(
     const tokens = estimateTokens(stored);
     const quality = reducedQuality(answer.level, lone.quality);
     if (
+      // It is too long, but whole.
+      !(opts?.refuseCuts === true && answer.isCut === true) &&
       replaceIfSmaller(
         store,
         lone.id,
@@ -660,6 +691,16 @@ export async function runCompaction(
       frontierTok = frontierTokens(frontier);
     }
   }
+
+  const incomplete = (): CompactionOutcome => ({
+    kind: "stored",
+    isIncomplete: true,
+    summaryText: "",
+    leafSummaryIds: leafIds,
+    condensedSummaryIds: condensedIds,
+    ingested: ingestStats.inserted,
+  });
+  if (hasRefused) return incomplete();
 
   // The loop ends without meeting the budget exactly when no legal group is
   // left: one node covers the span, or no two adjacent nodes share a depth
@@ -705,6 +746,13 @@ export async function runCompaction(
   }
   // A model reads this text next. Masked before the cut, like every source.
   finalText = redact(finalText);
+  // The host drops the messages for this text. What it wrote itself comes on top.
+  if (opts?.refuseCuts === true && opts.stage === "blocking") {
+    const isTooLong =
+      estimateTokens(renderFrontier(rendered)) > targetTokens * 2 ||
+      estimateTokens(finalText) > targetTokens * 4;
+    if (isTooLong) return incomplete();
+  }
   if (estimateTokens(finalText) > targetTokens * 2) {
     const beforeTokens = estimateTokens(finalText);
     finalText = deterministicTruncate(finalText, targetTokens);

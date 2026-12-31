@@ -263,14 +263,14 @@ test("context policy: every frontier node reaches the projection, stubbed not ev
     occupancy: 0.8,
     cutIndex: 2,
     frontierNodes: vineFrontier(),
-    summaryTokens: 1500,
+    summaryTokens: 700,
   });
   const tightBail = asOutcome(tight.result, "bail");
   assert.equal(tightBail.reason, "projection-over-budget");
   const over = tight.result.metrics.find((m) => m.kind === "projection-over-budget")!;
   assert.equal(over.nodes, 26);
-  assert.equal(over.budgetTokens, 1500);
-  assert.ok(Number(over.renderedTokens) > 1500);
+  assert.equal(over.budgetTokens, 700);
+  assert.ok(Number(over.renderedTokens) > 1400, "up to twice the budget is allowed");
   assert.equal(
     tight.result.metrics.some((m) => m.kind === "swap-applied"),
     false,
@@ -288,7 +288,7 @@ test("context policy: every frontier node reaches the projection, stubbed not ev
     cutIndex: 2,
     commitState: pin(2),
     frontierNodes: vineFrontier(),
-    summaryTokens: 1500,
+    summaryTokens: 700,
   });
   const held = asOutcome(pinned.result, "bail");
   assert.equal(held.reason, "projection-over-budget");
@@ -304,7 +304,7 @@ test("context policy: the smallest stub case loses text from the oldest node onl
     occupancy: 0.8,
     cutIndex: 2,
     frontierNodes: frontier,
-    summaryTokens: 600,
+    summaryTokens: 350,
   });
   const state = result.commitState!;
   assert.deepEqual(
@@ -318,6 +318,19 @@ test("context policy: the smallest stub case loses text from the oldest node onl
   assert.ok(rendered.includes("#1 ") && rendered.includes("#2 "));
   assert.ok(rendered.includes("b".repeat(2000)), "the newest node keeps its whole text");
   assert.ok(!rendered.includes("a".repeat(2000)), "the oldest node's text is elided");
+});
+
+test("context policy: a summary a little over the budget keeps its text", () => {
+  const { result } = run({
+    occupancy: 0.8,
+    cutIndex: 2,
+    frontierNodes: [{ ...summary("e1"), text: "detail ".repeat(900) }],
+    summaryTokens: 1500,
+  });
+  assert.deepEqual(
+    result.commitState!.applied.map((n) => n.tier),
+    ["rich"],
+  );
 });
 
 test("context policy: a budget smaller than the stub floor is refused", () => {

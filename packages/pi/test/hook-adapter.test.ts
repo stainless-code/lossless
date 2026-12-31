@@ -1560,7 +1560,7 @@ test("adapter: queued passes count against the limit, however often a pass is di
   await fake.handlers.get("session_shutdown")!({} as never, {} as never);
 });
 
-test("adapter: a pass whose summarizer fails stores its fallback through the run", async () => {
+test("adapter: a pass whose summarizer fails stores no cut text, and the messages stay", async () => {
   const fake = makeFakePi();
   mod(fake.pi as never);
   const sessionFile = uniqueSessionFile();
@@ -1575,20 +1575,13 @@ test("adapter: a pass whose summarizer fails stores its fallback through the run
   await settle();
 
   const rows = metricsSince(tag, mark);
-  assert.ok(
-    rows.some((m) => m.kind === "summary-fallback-stored"),
-    "the ladder dropped to a mechanical fallback",
-  );
-  assert.equal(
-    rows.filter((m) => m.kind === "compaction-error").length,
-    0,
-    "a fallback is a pass that finished, not one that threw",
-  );
-  assert.equal(rows.filter((m) => m.kind === "compaction-complete").length, 1);
+  assert.equal(rows.filter((m) => m.kind === "summary-fallback-stored").length, 0);
+  assert.equal(rows.filter((m) => m.kind === "compaction-incomplete").length, 1);
+  assert.equal(rows.filter((m) => m.kind === "compaction-error").length, 0);
 
   const reader = new LcmStore(lcmDbPath(sessionFile));
-  assert.ok(reader.stats().summaries >= 1, "the fallback is committed, not pending");
-  assert.equal(reader.uncoveredMessagesInSpan("e1", "e3").length, 0, "its span is covered");
+  assert.equal(reader.stats().summaries, 0);
+  assert.ok(reader.uncoveredMessagesInSpan("e1", "e3").length > 0, "a later pass tries again");
   reader.close();
 });
 

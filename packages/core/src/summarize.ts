@@ -15,6 +15,8 @@ export interface EscalationResult {
   sourceTokens: number;
   retried: boolean;
   thoroughText?: string;
+  /** Text of the source is missing, or no model has answered at all. */
+  isCut?: true;
 }
 
 function fence(tag: string, content: string): string {
@@ -79,7 +81,7 @@ export async function summarizeWithEscalation(
   // Nothing gates it: a stalled condensation level is fixed by changing what
   // the truncate is given (LEVEL3_TOKENS, deterministicTruncate), never by
   // letting a level be skipped.
-  return truncated(plain, sourceTokens);
+  return truncated(plain, sourceTokens, l1 !== null || l2 !== null);
 }
 
 /** Summarize with the terse rung only, for a source that is already a summary:
@@ -102,7 +104,7 @@ export async function summarizeTerse(
   if (terse !== null && estimateTokens(terse) < sourceTokens) {
     return { text: terse, level: 2, sourceTokens, retried: false };
   }
-  return truncated(plain, sourceTokens);
+  return truncated(plain, sourceTokens, terse !== null);
 }
 
 function sourceOf(items: Array<{ role: string; text: string }>): {
@@ -120,13 +122,10 @@ function sourceOf(items: Array<{ role: string; text: string }>): {
   };
 }
 
-function truncated(plain: string, sourceTokens: number): EscalationResult {
-  return {
-    text: deterministicTruncate(plain, LEVEL3_TOKENS),
-    level: 3,
-    sourceTokens,
-    retried: false,
-  };
+function truncated(plain: string, sourceTokens: number, hasAnswer: boolean): EscalationResult {
+  const text = deterministicTruncate(plain, LEVEL3_TOKENS);
+  const cut = hasAnswer && text === plain ? {} : { isCut: true as const };
+  return { text, level: 3, sourceTokens, retried: false, ...cut };
 }
 
 async function tryLevel(
@@ -176,12 +175,28 @@ export const LEVEL3_TOKENS = 512;
 
 export { TRUNCATED_SUMMARY_PREFIX } from "./store.ts";
 
+/** Stands where text was left out. */
+export const CUT_MARK = "[…truncated…]";
+
+/** What a cut keeps of the end of its source. */
+function cutTailChars(targetTokens: number): number {
+  return Math.floor(targetTokens * 4 * 0.2);
+}
+
+/** Where the cut text that `text` begins with can end, the furthest place first. A cut of
+ * cuts holds the mark of each of them. */
+export function endsOfCut(text: string): number[] {
+  return [...text.matchAll(/\[…truncated…\]\n\n/g)]
+    .map((mark) => mark.index + mark[0].length + cutTailChars(LEVEL3_TOKENS))
+    .toReversed();
+}
+
 export function deterministicTruncate(text: string, targetTokens: number): string {
   const maxChars = targetTokens * 4;
   if (text.length <= maxChars) return text;
   const head = text.slice(0, Math.floor(maxChars * 0.7));
-  const tail = text.slice(-Math.floor(maxChars * 0.2));
-  return `${head}\n\n[…truncated…]\n\n${tail}`;
+  const tail = text.slice(-cutTailChars(targetTokens));
+  return `${head}\n\n${CUT_MARK}\n\n${tail}`;
 }
 
 const PROMPT_LEVEL1 = `You are a conversation summarizer. Summarize the conversation span inside <conversation_chunk>, preserving ALL details needed to continue the work effectively: goals, decisions and their rationale, file paths and code changes, current state, blockers, next steps. Be thorough but concise. Output ONLY the summary text.`;

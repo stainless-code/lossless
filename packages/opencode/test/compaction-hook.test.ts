@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
-import { LcmStore, cutIndexFor, ingestEntries, normalizeRole } from "lossless-core";
+import { LcmStore, cutIndexFor, ingestEntries, normalizeRole, runCompaction } from "lossless-core";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import type { SessionCompactionEvent, SessionMessageInfo } from "../src/host.ts";
@@ -498,6 +498,136 @@ describe("compaction checkpoint", () => {
       });
     } finally {
       await seeded.cleanup();
+    }
+  });
+});
+
+/** A mark in the middle of each long message, where a cut would lose it. */
+describe("a summarizer that gives up in the middle of a compaction", () => {
+  const marksIn = (text: string): string[] => [...new Set(text.match(/<m\d+>/g) ?? [])];
+  const long = Array.from({ length: 24 }, (_, i): SessionMessageInfo => {
+    const text = `${"word ".repeat(1_200)} <m${i}> ${"word ".repeat(1_200)}`;
+    return i % 2 === 0
+      ? { id: `msg_${i}`, type: "user", text }
+      : {
+          id: `msg_${i}`,
+          type: "assistant",
+          content: [{ type: "text", text }],
+          tokens: { input: 3_000 * i, output: 10, reasoning: 0, cache: { read: 0, write: 0 } },
+        };
+  });
+  const textOf = ({ content }: SessionMessageInfo): string =>
+    (content as Array<{ text: string }>)[0]!.text;
+  const request = (sessionID: string): SessionCompactionEvent => ({
+    ...event(
+      long.map((message) => ({
+        id: message.id,
+        role: message.type,
+        content: [{ type: "text", text: message.text ?? textOf(message) }],
+      })),
+    ),
+    sessionID,
+  });
+  async function withHost(
+    dir: string,
+    answer: (text: string) => string,
+    run: (host: FakeHost) => Promise<void>,
+  ): Promise<void> {
+    const host = fakeHost(
+      { sidecarDir: dir, contextWindow: 200_000, keepRecentTokens: 3_500, summaryTokens: 1_500 },
+      {
+        history: [...long],
+        generate: {
+          text: (...args: unknown[]) =>
+            new Promise((resolve) => resolve({ text: answer(JSON.stringify(args)) })),
+        },
+      },
+    );
+    const cleanup = await setupOpencodeLossless(host.ctx, host.options);
+    try {
+      await run(host);
+    } finally {
+      await cleanup();
+    }
+  }
+  const good = (text: string): string => `ours: ${marksIn(text).join(" ")}`;
+  const failingFrom = (nth: number): ((text: string) => string) => {
+    let asked = 0;
+    return (text) => {
+      if ((asked += 1) >= nth) throw new Error("429 too many requests");
+      return good(text);
+    };
+  };
+  const nodesOf = (dir: string, id: string) => {
+    const store = new LcmStore(join(dir, `${id}.sqlite`), { readOnly: true });
+    try {
+      return store.allSummaries().map((node) => ({
+        told: marksIn(node.text),
+        source: marksIn(
+          store
+            .messagesByIds(store.coveredMessageIds(node.id))
+            .map((row) => row.text)
+            .join(" "),
+        ),
+      }));
+    } finally {
+      store.close();
+    }
+  };
+
+  it.each([6, 1])("leaves it to the host when requests fail from the %ith on", async (nth) => {
+    const dir = mkdtempSync(join(tmpdir(), "opencode-lossless-cuts-"));
+    const id = `ses_cuts${nth}`;
+    await withHost(dir, failingFrom(nth), async (host) => {
+      const compaction = request(id);
+      await host.sessionHooks.compaction?.(compaction);
+      expect(compaction.result).toBeUndefined();
+    });
+    const nodes = nodesOf(dir, id);
+    expect(nodes.length > 0, "what is paid for is kept").toBe(nth > 1);
+    for (const { told, source } of nodes) expect(told).toEqual(source);
+  });
+
+  it("hands over a summary that is a little over the budget as it is", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "opencode-lossless-long-"));
+    const longer = (text: string): string => `${good(text)} ${"detail ".repeat(900)}`;
+    await withHost(dir, longer, async (host) => {
+      const compaction = request("ses_long");
+      await host.sessionHooks.compaction?.(compaction);
+      expect(compaction.result?.summary).toMatch(/(detail ){800}/);
+      expect(compaction.result?.summary).not.toContain("lcm:stub");
+    });
+  });
+
+  it("says once in the server output that a session has cuts, and always in the status", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "opencode-lossless-old-"));
+    const id = "ses_old_cuts";
+    const store = new LcmStore(join(dir, `${id}.sqlite`));
+    // As 0.1.10 has written it, before the engine could refuse a cut.
+    const answer = failingFrom(6);
+    const { entries } = storedEntries(id, long);
+    await runCompaction(
+      store,
+      { span: entries.map((entry) => ({ ...entry, role: normalizeRole(entry.role) })) },
+      async (_prompt, text) => answer(text),
+    );
+    store.close();
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      await withHost(dir, good, async (host) => {
+        const prompt = { sessionID: id, messageID: "msg_new", prompt: { text: "go on" } };
+        for (let turn = 0; turn < 2; turn += 1) {
+          host.sessionHooks.prompt?.({ ...prompt, messageID: `msg_new${turn}` });
+          await host.sessionHooks.context?.(request(id) as never);
+        }
+        const said = warn.mock.calls.map(([text]) => String(text));
+        const about = said.filter((text) => text.includes("only cut text"));
+        expect(about).toHaveLength(1);
+        expect(about[0]).toContain("`/lossless-heal --apply`");
+        expect(about[0]).toContain(id);
+      });
+    } finally {
+      warn.mockRestore();
     }
   });
 });

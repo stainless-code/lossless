@@ -30,6 +30,7 @@ import {
   type LcmStore,
   type SummaryNode,
   type WindowOf,
+  withRepairedCuts,
 } from "lossless-core";
 
 import { checkpointText } from "./checkpoint.ts";
@@ -130,8 +131,10 @@ export function createCheckpointWriter(deps: CheckpointDeps): CheckpointWriter {
     }
 
     const previous = mapped.checkpoint;
-    const previousText =
+    const rendered =
       previous === undefined ? undefined : checkpointText(event.messages, previous, redact);
+    const previousText =
+      rendered && withRepairedCuts(deps.sidecars.for(sessionID), rendered, redact);
     if (previous !== undefined && previousText === undefined) {
       fail("checkpoint-unmapped");
       return;
@@ -170,8 +173,13 @@ export function createCheckpointWriter(deps: CheckpointDeps): CheckpointWriter {
     const span = { firstEntryId: first.entryId, lastEntryId: last.entryId };
 
     let nodes = store.frontierAcross(span.firstEntryId, span.lastEntryId);
+    /** The model keeps only this text, so no summary may be shortened to a line. */
+    const isWhole = (): boolean =>
+      renderableFrontier(nodes, deps.options.summaryTokens, redact).applied.every(
+        (node) => node.tier !== "stub",
+      );
     let source: "frontier" | "pass" = "frontier";
-    if (!covered(store, nodes, span)) {
+    if (!covered(store, nodes, span) || !isWhole()) {
       source = "pass";
       try {
         const outcome = await runLosslessPass(
@@ -186,7 +194,6 @@ export function createCheckpointWriter(deps: CheckpointDeps): CheckpointWriter {
           {
             targetTokens: deps.options.summaryTokens,
             stage: "blocking",
-            ...(previousText === undefined ? {} : { previousSummary: previousText }),
             summarizer: {
               ...summarizerConfig(deps.options),
               ...(deps.options.mechanicalTools === undefined
@@ -212,6 +219,10 @@ export function createCheckpointWriter(deps: CheckpointDeps): CheckpointWriter {
       nodes = store.frontierAcross(span.firstEntryId, span.lastEntryId);
       if (!covered(store, nodes, span)) {
         fail("uncovered-after-pass");
+        return;
+      }
+      if (!isWhole()) {
+        fail("too-long");
         return;
       }
     }

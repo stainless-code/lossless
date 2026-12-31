@@ -229,11 +229,8 @@ describe("runLosslessPass", () => {
       expect(countRows(path, "status = 'pending'")).toBe(0);
       expect(countRows(path, "status = 'committed'")).toBe(0);
       expect(store.stats().summaries).toBe(0);
-      expect(rows.find((row) => row.kind === "compaction-abandoned")).toMatchObject({
-        session: SESSION,
-        stage: "blocking",
-        dropped: 1,
-      });
+      // Nothing was written that would have to be taken back.
+      expect(rows.find((row) => row.kind === "compaction-abandoned")).toBeUndefined();
     } finally {
       store.close();
     }

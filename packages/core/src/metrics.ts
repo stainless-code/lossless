@@ -622,6 +622,16 @@ export type CompactionNoopRow = LcmRowBase & {
   span?: MetricSpan;
 };
 
+/** No summarizer gave a usable answer for a part, or the summaries were too long. The
+ * whole ones are kept, and the host writes its own summary. */
+export type CompactionIncompleteRow = LcmRowBase & {
+  kind: "compaction-incomplete";
+  stage: SummarizerStage;
+  leaves: number;
+  condensed: number;
+  span?: MetricSpan;
+};
+
 /** A store left behind by an older build, upgraded in place by `/lcm migrate` so
  * cross-session search can read it. Only that command writes one: a search skips
  * a store it cannot read. */
@@ -772,6 +782,7 @@ export type LcmMetricRecord =
   | CompactionStaleRow
   | CompactionAbandonedRow
   | CompactionNoopRow
+  | CompactionIncompleteRow
   | GcDeletedRow
   | StoreMigratedRow
   | BranchRemovedRow

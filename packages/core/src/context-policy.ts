@@ -276,7 +276,7 @@ export function applyContextPolicy(
     input.summaryTokens,
     deps.redact,
   );
-  if (renderedTokens > input.summaryTokens) {
+  if (renderedTokens > 2 * input.summaryTokens) {
     base.metrics.push({
       event: "lcm",
       kind: "projection-over-budget",
@@ -387,7 +387,8 @@ function pinnedProjection(state: CommitState, rawMessages: readonly AssemblyMsg[
 
 /** The frontier as the projection renders it: every node redacted on its way to
  * a model, and the degradation ladder walked only until the render fits the
- * summary budget. The blocking compaction hook calls this too, so the text it
+ * summary budget. A summary is shortened to a line only above twice that budget: the
+ * engine is content with a single one of that size and does not make it smaller. The blocking compaction hook calls this too, so the text it
  * hands the host is the text the projection would have sent. */
 export function renderableFrontier(
   frontier: readonly SummaryNode[],
@@ -406,19 +407,17 @@ export function renderableFrontier(
     }),
   );
   let renderedTokens = estimateTokens(renderSummaries(applied));
-  for (const node of applied) {
-    if (renderedTokens <= summaryTokens) break;
-    for (const tier of degradationLadder(node)) {
+  const shorten = (tier: "terse" | "stub", most: number): void => {
+    for (const node of applied) {
+      if (renderedTokens <= most) return;
+      if (tier === "terse" && node.thoroughText === undefined) continue;
       node.tier = tier;
       renderedTokens = estimateTokens(renderSummaries(applied));
-      if (renderedTokens <= summaryTokens) break;
     }
-  }
+  };
+  shorten("terse", summaryTokens);
+  shorten("stub", 2 * summaryTokens);
   return { applied, renderedTokens };
-}
-
-function degradationLadder(node: AppliedSummary): Array<"terse" | "stub"> {
-  return node.thoroughText === undefined ? ["stub"] : ["terse", "stub"];
 }
 
 export interface CompactionBounds {
