@@ -194,7 +194,10 @@ export class Mirror {
 
   /** The log is right about what was said. A message that it does not have was lost with
    * a crash of the harness, or belongs to an older session of the same name. It stays
-   * readable, but counts as taken back: no summary may tell of it. */
+   * readable, but counts as taken back: no summary may tell of it.
+   *
+   * This is the only reason for that mark here, so one that the log has loses it. Whoever
+   * marks messages for another reason has to note which, or the next start undoes it. */
   #compare({ session, entries }: Followed): void {
     const store = this.#stores?.peek(session.id);
     // What this version cannot read is not gone.
