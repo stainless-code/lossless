@@ -32,6 +32,7 @@ const GROUPS: Record<string, Group> = {
       "host",
       "llm",
       "compaction-engine",
+      "pass",
       "summarize",
       "heal",
       "util/summarizer-config",

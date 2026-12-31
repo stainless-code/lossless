@@ -131,6 +131,16 @@ export declare function isMechanicalToolMessage(message: {
 }, tools: readonly string[]): boolean;
 ```
 
+### isPassGettingOn
+
+Whether a pass of this session is running and gets on. Two of them side by side ask
+for the same summaries, and somebody pays twice. The store knows of every pass, also
+of one that a reloaded plugin or another process has started.
+
+```ts
+export declare function isPassGettingOn(store: LcmStore): boolean;
+```
+
 ### leftOutNote
 
 The end of a sentence about a repair, for the summaries it did not count.
@@ -180,6 +190,14 @@ export declare function mechanicalToolNameOf(message: {
 
 ```ts
 export declare function normalizeMechanicalTools(tools: readonly string[] | undefined): string[];
+```
+
+### otherPassEnded
+
+Resolves when no pass of this session gets on any more, or its store is closed.
+
+```ts
+export declare function otherPassEnded(store: LcmStore, signal?: AbortSignal): Promise<void>;
 ```
 
 ### resetSummarizerState
@@ -241,6 +259,12 @@ that produced the replacement is written at all.
 export declare function runHeal(store: HealStore, input: HealInput, llm: LlmComplete): Promise<HealOutcome>;
 ```
 
+### runPass
+
+```ts
+export declare function runPass<Model>(deps: PassDeps<Model>, entries: readonly AlignedEntry[], opts?: PassOptions): Promise<CompactionOutcome>;
+```
+
 ### spanFingerprint
 
 What a failed span is identified by: the two ends a caller asked about and
@@ -294,6 +318,16 @@ export declare function withRepairedCuts(store: Pick<LcmStore, "getSummary">, te
 ```
 
 ## Classes
+
+### PassIncomplete
+
+No model gave a usable answer for a part of the messages, or the text is too long.
+
+```ts
+export declare class PassIncomplete extends Error {
+  constructor(hasAnswers: boolean);
+}
+```
 
 ### SummarizerFailure
 
@@ -813,6 +847,8 @@ export interface MakeLlmOptions {
   /** Masks what is sent to the model. Every summarizer call leaves through this
    * completer, so a caller that names nothing still sends no key. */
   redact?: (text: string) => string;
+  /** Once aborted, nothing more is asked, and that says nothing about a model. */
+  signal?: AbortSignal;
 }
 ```
 
@@ -884,6 +920,53 @@ export type Notices = {
   readonly kind: "ui";
   notify(text: string, level: "info" | "warning"): void;
 };
+```
+
+### PassDeps
+
+```ts
+export interface PassDeps<Model> {
+  /** The sidecar that holds this session's history. */
+  readonly store: () => LcmStore;
+  /** Every summarizer call goes through it. */
+  readonly host: ModelHost<Model>;
+  readonly session: string;
+  /** Diagnostic sink. Without one a pass leaves no metrics. */
+  readonly record?: (row: Record<string, unknown>) => void;
+}
+```
+
+### PassOptions
+
+```ts
+export interface PassOptions {
+  readonly targetTokens?: number;
+  readonly previousSummary?: string;
+  /** Where the memory of the session begins, and what stands in front of it. The pass then
+   * also summarizes older messages that have no summary yet. */
+  readonly frontierFrom?: string;
+  readonly hostSummary?: CompactionInput["hostSummary"];
+  /** Rows that tell of a compaction. No summary has to tell of them. */
+  readonly notSaid?: readonly string[];
+  readonly summarizer?: SummarizerOptions;
+  /** @default "blocking" */
+  readonly stage?: PassStage;
+  /** Once aborted, the pass fails and stores nothing, or with `refuseCuts` what is
+   * finished. The host has to end its own calls. */
+  readonly signal?: AbortSignal;
+  /** Never let cut text stand in for a summary. A pass that would need one keeps the
+   * summaries that are whole, also after an abort, and fails with `PassIncomplete`. */
+  readonly refuseCuts?: boolean;
+}
+```
+
+### PassStage
+
+Which regime started this pass: a command is `direct`, one that prepares ahead is
+`async`, and one that a compaction waits for is `blocking`.
+
+```ts
+export type PassStage = "blocking" | "async" | "direct";
 ```
 
 ### Reader

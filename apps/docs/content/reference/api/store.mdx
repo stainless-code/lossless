@@ -54,6 +54,15 @@ then a folder is never the one it was, and its stores are kept.
 export declare function folderIdentity(path: string): string | undefined;
 ```
 
+### hasEntryIn
+
+Whether the store in this file has a message, without opening all of it. False for a
+file that is gone or is no store.
+
+```ts
+export declare function hasEntryIn(path: string, entryId: string): boolean;
+```
+
 ### indexWordsOf
 
 The words of a quoted phrase as the index has them.
@@ -220,6 +229,7 @@ export declare class LcmStore {
   constructor(dbPath: string, opts?: {
     readOnly?: boolean;
     queryOnly?: boolean;
+    busyTimeoutMs?: number;
   });
   /** Whether somebody has closed this handle. Work that was going on then ends. */
   get isClosed(): boolean;
@@ -299,6 +309,12 @@ export declare class LcmStore {
    * group back rather than leaving a half-applied write. */
   transaction<T>(fn: () => T): T;
   insertSummary(s: InsertSummaryInput): InsertSummaryResult;
+  /** Take over summaries of another store that holds the same messages. They keep their
+   * ids, because the conversation that both share names them by it. Only a store
+   * without summaries of its own can do that, again as often as the other one has more. */
+  adoptSummaries(adopted: readonly AdoptedSummary[]): void;
+  /** From now on, a new summary gets a higher id than this one. */
+  reserveSummaryIds(last: number): void;
   insertFile(d: FileDescriptor, firstEntryId: string): void;
   linkMessageFile(messageId: number, fileId: string): void;
   filesForMessages(ids: readonly number[]): Array<FileDescriptor & {
@@ -542,6 +558,17 @@ export declare const WINDOW_SOURCE_PROVIDER = "provider-error";
 ```
 
 ## Types
+
+### AdoptedSummary
+
+A summary with everything it tells of, on its way into another store.
+
+```ts
+export interface AdoptedSummary extends Omit<SummaryNode, "createdAt" | "thoroughTokens"> {
+  readonly messageEntryIds: readonly string[];
+  readonly childSummaryIds: number[];
+}
+```
 
 ### EntrySpan
 

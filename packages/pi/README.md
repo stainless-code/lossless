@@ -8,13 +8,9 @@
 
 A model can only read so much at once. When a session gets too long, Pi writes a summary and goes on with that, and what the summary leaves out is gone for the model. Lossless keeps every message in a file on your computer. The model gets summaries with numbers, and a search that leads back to the original.
 
-**It asks models on your account.** Once a conversation comes near the swap point, its older
-messages go to a summarizer, in many small requests that Pi alone would not make: about one for
-every 3,000 tokens. In return, the requests of the conversation itself get smaller after the
-swap. Which of the two weighs more depends on your model and on what it charges for cached
-input. We have not measured it with a real model. Name a cheaper model in `summarizer` in
-[the config](#config-piagentlcmjson). With `"assemblyEnabled": false`, only Pi's own compactions
-ask for summaries.
+**It asks a model on your account for summaries,** about once for every 3,000 tokens of old messages. Pi alone asks less often. In return, later requests get shorter. With many tools, that usually costs more than it saves. It was measured [with a stand-in for the model](https://stainless-code.com/lossless/start/cost), not with a real one.
+
+To pay less, [name a smaller model](https://stainless-code.com/lossless/settings/summary-model), or [keep only the search](https://stainless-code.com/lossless/settings/search-only).
 
 ## Install
 
