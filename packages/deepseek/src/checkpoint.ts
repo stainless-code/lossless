@@ -26,6 +26,7 @@ import {
   markAsOurs,
   missing,
   nodesOver,
+  noteLeft,
   textOfAll,
   tokensOf,
   toTell,
@@ -46,6 +47,8 @@ export interface CheckpointDeps {
   readonly options: CheckpointOptions;
   readonly warn: (text: string) => void;
   readonly record: (row: Record<string, unknown>) => void;
+  /** Nothing more is prepared for this session until the returned function is called. */
+  readonly hold: (sessionId: string) => () => void;
 }
 
 type Next = () => AsyncIterable<StreamChunk>;
@@ -61,7 +64,7 @@ export function checkpoints(
 
 /** A summarizer that is silent holds up a compaction for as long as the harness waits
  * for a sign of life, by default two times five minutes. After that the harness is
- * asked at once for a while. One that fails fast costs nothing, and is asked again. */
+ * asked at once for a while. One that says why it fails is asked again. */
 class Rest {
   readonly #until = new Map<string, number>();
 
@@ -73,11 +76,10 @@ class Rest {
     this.#until.delete(keyOf(route));
   }
 
-  failed(route: Route, tookMs: number): void {
-    if (tookMs > SLOW_MS) this.#until.set(keyOf(route), Date.now() + REST_MS);
+  wasSilent(route: Route): void {
+    this.#until.set(keyOf(route), Date.now() + REST_MS);
   }
 }
-const SLOW_MS = 60_000;
 const REST_MS = 60 * 60_000;
 
 async function* answered(
@@ -126,12 +128,17 @@ async function write(deps: CheckpointDeps, rest: Rest, options: GenerateOptions)
   const session =
     options.sessionId === undefined ? undefined : deps.ctx.sessions.get(options.sessionId);
   if (session === undefined) return { reason: "unknown-session" };
-  const store = await deps.mirror.upToDate(session);
-  if (store === undefined) return { reason: "not-stored" };
+  const letGo = deps.hold(session.id);
   try {
-    return await writeFrom(deps, rest, options, session, store);
-  } catch (error) {
-    throw store.isClosed ? new StoreClosed() : error;
+    const store = await deps.mirror.upToDate(session);
+    if (store === undefined) return { reason: "not-stored" };
+    try {
+      return await writeFrom(deps, rest, options, session, store);
+    } catch (error) {
+      throw store.isClosed ? new StoreClosed() : error;
+    }
+  } finally {
+    letGo();
   }
 }
 
@@ -152,6 +159,11 @@ async function writeFrom(
   if (store.isClosed) throw new StoreClosed();
   const { entries, before } = toTell(store, span);
   if (entries.length === 0) return { reason: "nothing-new" };
+  /** The harness writes this one, and ours can take its place later. */
+  const leave = (reason: string): Outcome => {
+    noteLeft(store, entries.at(-1));
+    return { reason };
+  };
 
   const { summaryTokens } = deps.options;
   const absent = missing(store, entries, nodesOver(store, entries));
@@ -170,9 +182,12 @@ async function writeFrom(
       model,
       ...(reasoningEffort === undefined ? {} : { reasoningEffort }),
     };
-    if (rest.isResting(route)) return { reason: "resting" };
-    const calls = { ctx: deps.ctx, route, sessionId, signal, warn: deps.warn };
-    const started = Date.now();
+    if (rest.isResting(route)) return leave("resting");
+    let isSilent = false;
+    const onSilence = (): void => {
+      isSilent = true;
+    };
+    const calls = { ctx: deps.ctx, route, sessionId, signal, warn: deps.warn, onSilence };
     try {
       await runPass(
         {
@@ -191,20 +206,23 @@ async function writeFrom(
       );
       rest.answered(route);
     } catch (error) {
-      if (signal?.aborted !== true) rest.failed(route, Date.now() - started);
+      if (signal?.aborted !== true) {
+        if (isSilent) rest.wasSilent(route);
+        noteLeft(store, entries.at(-1));
+      }
       throw error;
     }
     // The pass ends quietly then, and every look into the store would fail.
     if (store.isClosed) throw new StoreClosed();
     if (missing(store, entries, nodesOver(store, entries)).length > 0) {
-      return { reason: "not-covered" };
+      return leave("not-covered");
     }
   }
 
   const nodes = nodesOver(store, entries);
   // The engine is content with one summary of up to twice its budget.
   const summaries = textOfAll(nodes, summaryTokens) ?? textOfAll(nodes, 2 * summaryTokens);
-  if (summaries === undefined) return { reason: "too-long" };
+  if (summaries === undefined) return leave("too-long");
   const howTo = howToRead((options.tools ?? []).map((tool) => tool.name)) ?? "";
   const text = [before, howTo, summaries].filter((part) => part !== "").join("\n\n");
   // The harness refuses a checkpoint that saves nothing.

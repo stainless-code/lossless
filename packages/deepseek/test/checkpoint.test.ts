@@ -242,8 +242,8 @@ test("a summarizer that was silent for minutes is not waited for again and again
     host.model.onRequest = (options) => {
       if (options.purpose !== "lossless-summary") return;
       vi.setSystemTime(Date.now() + 5 * 60_000);
-      throw new Error("TIMEOUT: stream idle timeout");
     };
+    host.model.failure = { code: "TIMEOUT", message: "stream idle timeout" };
     await talk(agent, 6);
     await compact(host, agent);
     const asked = host.model.ours.length;
@@ -255,9 +255,18 @@ test("a summarizer that was silent for minutes is not waited for again and again
 
     vi.setSystemTime(Date.now() + 61 * 60_000);
     host.model.onRequest = undefined;
+    // One that takes long to fail, but says why, is asked again at once.
+    host.model.failure = { code: "RATE_LIMIT", message: "too many requests" };
+    host.model.onRequest = (options) => {
+      if (options.purpose === "lossless-summary") vi.setSystemTime(Date.now() + 2 * 60_000);
+    };
     await talk(agent, 6);
     await compact(host, agent);
-    expect(decisions()).toEqual(["failed", "resting", "lossless"]);
+    host.model.onRequest = undefined;
+    host.model.failure = undefined;
+    await talk(agent, 6);
+    await compact(host, agent);
+    expect(decisions()).toEqual(["failed", "resting", "failed", "lossless"]);
   } finally {
     vi.useRealTimers();
   }

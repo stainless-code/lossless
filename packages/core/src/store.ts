@@ -609,6 +609,22 @@ export interface ModelState {
 
 export const WINDOW_SOURCE_PROVIDER = "provider-error";
 
+/** Whether the store in this file has a message, without opening all of it. False for a
+ * file that is gone or is no store. */
+export function hasEntryIn(path: string, entryId: string): boolean {
+  if (!existsSync(path)) return false;
+  let db: DatabaseSync | undefined;
+  try {
+    db = new DatabaseSync(path);
+    db.exec("PRAGMA query_only = ON;");
+    return db.prepare("SELECT 1 FROM messages WHERE entry_id = ?").get(entryId) !== undefined;
+  } catch {
+    return false;
+  } finally {
+    db?.close();
+  }
+}
+
 export class LcmStore {
   private db: DatabaseSync;
   private dbPath: string;
@@ -716,6 +732,11 @@ export class LcmStore {
       closeSync(openSync(dbPath, "a", 0o600));
       // `open` leaves the mode of an existing file alone, so repair it.
       chmodSync(dbPath, 0o600);
+    }
+    // Without this, the normal open of `queryOnly` would create a file that somebody has
+    // just deleted.
+    if (this.readOnly && dbPath !== ":memory:" && !existsSync(dbPath)) {
+      throw new Error(`lcm: there is no store at ${dbPath}`);
     }
     this.dbPath = dbPath;
     this.db = new DatabaseSync(dbPath, opts?.readOnly === true ? { readOnly: true } : {});
@@ -1345,15 +1366,19 @@ export class LcmStore {
 
   /** Take over summaries of another store that holds the same messages. They keep their
    * ids, because the conversation that both share names them by it. Only a store
-   * without summaries of its own can do that. */
+   * without summaries of its own can do that, again as often as the other one has more. */
   adoptSummaries(adopted: readonly AdoptedSummary[]): void {
     this.transaction(() => {
-      if (this.allSummaries().length > 0 || this.hasLiveRun()) {
+      const texts = new Map(adopted.map((one) => [one.id, one.text]));
+      const held = new Set(this.allSummaries().map((node) => node.id));
+      const hasOwn = this.allSummaries().some((node) => texts.get(node.id) !== node.text);
+      if (hasOwn || this.hasLiveRun()) {
         throw new Error("lcm: a store with summaries of its own cannot adopt others");
       }
       const rows = this.rowsOf(adopted.flatMap((one) => one.messageEntryIds));
       const ids = new Set(adopted.map((one) => one.id));
       for (const one of adopted.toSorted((a, b) => a.id - b.id)) {
+        if (held.has(one.id)) continue;
         const messageIds = one.messageEntryIds.map((entryId) => rows.get(entryId));
         const isWhole =
           messageIds.every((id) => id !== undefined) &&

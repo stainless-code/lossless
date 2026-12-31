@@ -14,7 +14,7 @@ import {
 import type { ExportRow, ImportResult, IngestibleEntry, LcmStore } from "lossless-core";
 
 import { checkpointTextOf, type EntryReader, entryReader } from "./entries.ts";
-import { hasToInherit, inherit } from "./inherit.ts";
+import { adoptFrom, hasToInherit, inherit } from "./inherit.ts";
 import { stemOf } from "./sidecar-name.ts";
 
 /** Events read at once. Between two pages the harness gets its turn. */
@@ -117,6 +117,27 @@ export class Mirror {
       store.setNote(IMPORTED, JSON.stringify([...new Set([...importedInto(store), ...foreign])]));
     }
     return result;
+  }
+
+  /** Whether this session began as a copy of the other one, and has every message of the
+   * copy from it. Both are open here. */
+  isCopyOf(session: Session, other: Session): boolean {
+    const { entryIds } = this.#followed.get(session.id)?.inherited ?? { entryIds: [] };
+    const entries = this.#followed.get(other.id)?.entries;
+    return entryIds.length > 0 && entryIds.every((id) => entries?.has(id) === true);
+  }
+
+  /** Take over what the origin of a copy has summarized by now. Without an effect when the
+   * copy has summaries of its own already. */
+  async inheritMore(session: Session, origin: Session): Promise<void> {
+    const store = this.#stores?.peek(session.id);
+    const followed = this.#followed.get(session.id);
+    if (store === undefined || followed === undefined) return;
+    try {
+      await adoptFrom(this.#open().pathFor(origin.id), store, followed.inherited);
+    } catch {
+      // It has gone its own way. Then it summarizes the rest by itself.
+    }
   }
 
   /** Whether a session is open here. */

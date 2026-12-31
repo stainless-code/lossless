@@ -7,7 +7,13 @@
  * origin only when it proves it: it holds each inherited message with the same text, and
  * it has written the inherited checkpoint itself. */
 
-import { closeUnused, type AdoptedSummary, LcmStore, listSidecarRefs } from "lossless-core";
+import {
+  closeUnused,
+  type AdoptedSummary,
+  hasEntryIn,
+  LcmStore,
+  listSidecarRefs,
+} from "lossless-core";
 
 import { isOurs, markAsOurs } from "./coverage.ts";
 
@@ -18,8 +24,11 @@ export interface Inherited {
   readonly checkpoints: readonly string[];
 }
 
-/** Sidecars to ask, the newest first. Reading more would take too long. */
-const MOST_ASKED = 300;
+/** Time to look for the origin. It is spent in small steps, but the first request of the
+ * copy can already need the summaries. */
+const LOOK_MS = 2_000;
+/** Messages that are compared in one step. */
+const STEP = 200;
 
 const NOTE = "inherited";
 
@@ -38,21 +47,19 @@ export async function inherit(
     ...others.filter((path) => path === own.parentPath),
     ...others.filter((path) => path !== own.parentPath),
   ];
-  const hasOwn = store.allSummaries().length > 0;
-  if (!hasOwn && inherited.entryIds.length > 0) {
-    for (const path of paths.slice(0, MOST_ASKED)) {
-      const found = summariesFrom(path, store, inherited);
-      if (found !== undefined && !store.isClosed) {
-        store.transaction(() => {
-          store.adoptSummaries(found.summaries);
-          for (const text of found.checkpoints) markAsOurs(store, text);
-          store.setNote(NOTE, path);
-        });
-        return { from: path, summaries: found.summaries.length };
+  const last = inherited.entryIds.at(-1);
+  if (store.allSummaries().length === 0 && last !== undefined) {
+    const until = Date.now() + LOOK_MS;
+    for (const path of paths) {
+      // Most of them can be told apart by one message.
+      if (hasEntryIn(path, last)) {
+        const summaries = await adoptFrom(path, store, inherited);
+        if (store.isClosed) return { from: undefined, summaries: 0 };
+        if (summaries !== undefined) return { from: path, summaries };
       }
-      // The harness gets its turn between two files.
-      await new Promise((resolve) => setImmediate(resolve));
+      await nextTurn();
       if (store.isClosed) return { from: undefined, summaries: 0 };
+      if (Date.now() > until) break;
     }
   }
   // The copy can still name summaries. Their ids must never mean something else here.
@@ -63,25 +70,64 @@ export async function inherit(
   return { from: undefined, summaries: 0 };
 }
 
+/** Take over what this sidecar has by now, also when that was done before and it has more
+ * since. Undefined when it is not proven to be the origin, or has nothing. */
+export async function adoptFrom(
+  path: string,
+  store: LcmStore,
+  inherited: Inherited,
+): Promise<number | undefined> {
+  const found = await summariesFrom(path, store, inherited);
+  if (found === undefined || store.isClosed) return undefined;
+  store.transaction(() => {
+    store.adoptSummaries(found.summaries);
+    for (const text of found.checkpoints) markAsOurs(store, text);
+    store.setNote(NOTE, path);
+  });
+  return found.summaries.length;
+}
+
+function nextTurn(): Promise<void> {
+  return new Promise((resolve) => setImmediate(resolve));
+}
+
 function namedIds(text: string): number[] {
   return [...text.matchAll(/\[lcm:summary #(\d+)/g)].map((match) => Number(match[1]));
 }
 
+/** Whether every summary that a text names is this one here. The harness can quote ours in
+ * its own summary. A store that merely has the same numbers does not have the same ones. */
+function namesOnly(source: LcmStore, text: string): boolean {
+  const whole = /\[lcm:summary #(\d+) depth (\d+) span (\S+?)\.\.(\S+)\]/g;
+  const isSame = [...text.matchAll(whole)].every(([, id, depth, first, last]) => {
+    const node = source.getSummary(Number(id));
+    return (
+      node?.depth === Number(depth) && node.firstEntryId === first && node.lastEntryId === last
+    );
+  });
+  return isSame && namedIds(text).every((id) => source.getSummary(id) !== undefined);
+}
+
 /** What this sidecar has of the inherited messages, or undefined when it is not proven
  * to be the origin. */
-function summariesFrom(
+async function summariesFrom(
   path: string,
   store: LcmStore,
   { entryIds, checkpoints }: Inherited,
-): { summaries: AdoptedSummary[]; checkpoints: string[] } | undefined {
+): Promise<{ summaries: AdoptedSummary[]; checkpoints: string[] } | undefined> {
   let source: LcmStore | undefined;
   try {
     source = new LcmStore(path, { queryOnly: true });
     if (source.rowsOf(entryIds).size !== new Set(entryIds).size) return undefined;
     const written = checkpoints.filter((text) => isOurs(source!, text));
-    const lastNamed = checkpoints.findLast((text) => namedIds(text).length > 0);
-    if (lastNamed !== undefined && !written.includes(lastNamed)) return undefined;
-    const summaries = eligible(source, store, new Set(entryIds));
+    if (!checkpoints.every((text) => written.includes(text) || namesOnly(source!, text))) {
+      return undefined;
+    }
+    // Only quotes would be no proof.
+    if (written.length === 0 && checkpoints.some((text) => namedIds(text).length > 0)) {
+      return undefined;
+    }
+    const summaries = await eligible(source, store, new Set(entryIds));
     const ids = new Set(summaries.map((one) => one.id));
     if (!written.flatMap(namedIds).every((id) => ids.has(id))) return undefined;
     return summaries.length === 0 ? undefined : { summaries, checkpoints: written };
@@ -94,35 +140,49 @@ function summariesFrom(
 }
 
 /** The summaries that tell only of inherited messages, each of which reads the same in
- * both stores. */
-function eligible(
+ * both stores. A long conversation is compared a few messages at a time, so that the
+ * harness goes on and the texts do not pile up. */
+async function eligible(
   source: LcmStore,
   store: LcmStore,
   inherited: ReadonlySet<string>,
-): AdoptedSummary[] {
-  const messages = new Map(source.allMessages().map((message) => [message.id, message]));
-  const texts = new Map(store.allMessages().map((message) => [message.entryId, message]));
-  const isShared = (row: number): boolean => {
-    const message = messages.get(row);
-    if (message === undefined || message.removedAt !== undefined) return false;
-    const here = texts.get(message.entryId);
-    return (
-      inherited.has(message.entryId) &&
-      here !== undefined &&
-      here.removedAt === undefined &&
-      here.text === message.text
+): Promise<AdoptedSummary[]> {
+  const nodes = source.allSummaries();
+  const covered = new Map<number, readonly number[]>();
+  for (const [place, node] of nodes.entries()) {
+    covered.set(node.id, source.coveredMessageIds(node.id));
+    if (place % STEP === STEP - 1) await nextTurn();
+  }
+  const rows = [...new Set([...covered.values()].flat())];
+  /** The id in the log for each message that both have. */
+  const shared = new Map<number, string>();
+  for (let start = 0; start < rows.length && !store.isClosed; start += STEP) {
+    const there = source.messagesByIds(rows.slice(start, start + STEP));
+    const places = store.rowsOf(there.map((message) => message.entryId));
+    const here = new Map(
+      store.messagesByIds([...places.values()]).map((message) => [message.entryId, message]),
     );
-  };
-  return source
-    .allSummaries()
+    for (const message of there) {
+      const own = here.get(message.entryId);
+      const isShared =
+        inherited.has(message.entryId) &&
+        message.removedAt === undefined &&
+        own !== undefined &&
+        own.removedAt === undefined &&
+        own.text === message.text;
+      if (isShared) shared.set(message.id, message.entryId);
+    }
+    await nextTurn();
+  }
+  return nodes
     .filter((node) => {
-      const rows = source.coveredMessageIds(node.id);
-      return rows.length > 0 && rows.every(isShared);
+      const messages = covered.get(node.id) ?? [];
+      return messages.length > 0 && messages.every((row) => shared.has(row));
     })
     .map(({ createdAt: _createdAt, thoroughTokens: _thoroughTokens, ...node }) => {
-      const { messages: rows, summaries } = source.summarySources(node.id);
+      const { messages, summaries } = source.summarySources(node.id);
       return Object.assign(node, {
-        messageEntryIds: rows.map((row) => messages.get(row)!.entryId),
+        messageEntryIds: messages.map((row) => shared.get(row)!),
         childSummaryIds: summaries,
       });
     });

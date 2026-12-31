@@ -32,6 +32,8 @@ try {
     isBuiltin(from) ||
     named.some((name) => from === name || from.startsWith(`${name}/`));
   for (const file of ["index.mjs", "index.d.mts"]) {
+    // A plugin that nobody imports names no types, and has none.
+    if (file.endsWith(".d.mts") && !JSON.stringify(manifest).includes(`dist/${file}`)) continue;
     const text = readFileSync(join(dir, "dist", file), "utf8");
     const imports = [
       ...text.matchAll(/^(?:import|export)\b[^"'`;=]*\bfrom\s*["']([^"']+)["']/gm),

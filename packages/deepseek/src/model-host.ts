@@ -39,13 +39,15 @@ export interface CallsOf {
   readonly sessionId: GenerateOptions["sessionId"];
   readonly signal: AbortSignal | undefined;
   readonly warn: (text: string) => void;
+  /** Called when a model has given no sign of life for as long as the harness waits. */
+  readonly onSilence?: () => void;
 }
 
 /** The host for one pass. The engine asks for its models without waiting, and the
  * harness has to look them up, so that happens here. A model that the harness does not
  * know is left out, and the engine says so. */
 export async function modelHost(
-  { ctx, route, sessionId, signal, warn }: CallsOf,
+  { ctx, route, sessionId, signal, warn, onSilence }: CallsOf,
   options: SummarizerOptions,
 ): Promise<ModelHost<Route>> {
   const refs = new Map<string, ModelRef<Route>>();
@@ -68,7 +70,11 @@ export async function modelHost(
     notices: { kind: "ui", notify: (text) => warn(text) },
     session: () => refs.get(keyOf(route)),
     find: ({ provider, id }) => refs.get(`${provider}/${id}`),
-    complete: (ref, request) => complete(ctx, ref.model, request, { sessionId, signal }),
+    complete: async (ref, request) => {
+      const answer = await complete(ctx, ref.model, request, { sessionId, signal });
+      if (answer.outcome === "failed" && answer.unanswered === true) onSilence?.();
+      return answer;
+    },
   };
 }
 

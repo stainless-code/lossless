@@ -182,6 +182,11 @@ export function registerTools(ctx: Context, deps: ToolDeps): void {
             type: "string",
             description: "Read this one stored message: the entry id a grep hit names",
           },
+          char_offset: {
+            type: "integer",
+            minimum: 0,
+            description: "Where in the message named by entry_id to begin, in characters",
+          },
           max_tokens: {
             type: "integer",
             minimum: MIN_RETRIEVAL_TOKENS,
@@ -269,12 +274,15 @@ async function readFor(
 }
 
 function scopeOf(args: Args): RetrievalScope | string | undefined {
-  const { summary_id: summaryId, entry_id: entryId } = args;
+  const { summary_id: summaryId, entry_id: entryId, char_offset: offset } = args;
   if (summaryId !== undefined && entryId !== undefined) {
     return "pass summary_id or entry_id, not both";
   }
   if (typeof summaryId === "number") return { kind: "summary", summaryId };
-  if (typeof entryId === "string" && entryId !== "") return { kind: "entry", entryId };
+  if (typeof entryId === "string" && entryId !== "") {
+    const isPlace = typeof offset === "number" && offset >= 0;
+    return { kind: "entry", entryId, ...(isPlace ? { charOffset: Math.trunc(offset) } : {}) };
+  }
   if (summaryId !== undefined) return "summary_id must be a number";
   return entryId === undefined ? undefined : "entry_id must be a non-empty string";
 }

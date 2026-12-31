@@ -17,10 +17,22 @@ each compaction and mostly pays the low price for cached input.
 An estimate for one very long session: 2.1 million tokens in a window of 1 million, with two
 compactions. Only what the summaries cost, in US dollars:
 
-| Model             | The harness alone | With the plugin | With the plugin, every answer at its limit |
-| ----------------- | ----------------- | --------------- | ------------------------------------------ |
-| `deepseek-flash`  | $0.01             | $0.80           | $2.97                                      |
-| `deepseek-v4-pro` | $0.07             | $3.00           | $10.17                                     |
+| Model             | The harness alone | With the plugin |
+| ----------------- | ----------------- | --------------- |
+| `deepseek-flash`  | $0.01             | about $0.60     |
+| `deepseek-v4-pro` | $0.07             | about $2.20     |
+
+**On `deepseek-v4-pro`, let `deepseek-flash` write the summaries: $0.55 instead of $2.12.** That is
+one setting:
+
+```yaml
+- id: deepseek-lossless
+  config:
+    summarizer: [deepseek-official/deepseek-flash]
+```
+
+It goes into the profile's `cordis.patch.yml`. Without it the default `["auto"]` is in force, and the
+model of the session writes them.
 
 The conversation itself comes on top and costs the same in both cases, here about $1.25 and $8.20.
 A session that stays below 70% of the way to a compaction costs nothing extra.
@@ -33,20 +45,23 @@ How to pay less:
 - `prepareAt: 1` turns off the summaries ahead of time. In a long session the harness then writes
   its own summary, because too much is missing. Everything is still stored, and the agent can
   still search and read it.
-- `summarizer` names a cheaper model than the one of the session.
+- `summarizer` names a cheaper model than the one of the session, as above.
 
 <details>
 <summary>How this was estimated</summary>
 
-The requests were counted with a stand-in model that answers at once, on 31 December 2026: 788
-requests with 2.2 million input tokens with the plugin, 2 requests with 1.9 million without it. The
-prices are those of [DeepSeek's price list](https://api-docs.deepseek.com/quick_start/pricing) of
-the same day, outside its peak hours. In peak hours everything costs twice as much. Assumed, not
-measured: summaries of 400 tokens, 1,000 output tokens for each request of the plugin and 6,000 for
-each one of the harness, both with the model's thinking. The harness finds its input in the cache
-but for the newest messages, the plugin finds nothing there. At their limits, the two requests of
-the harness would cost $0.09 and $0.31. The price of the conversation counts all its new tokens as
-input.
+The requests were counted with a stand-in model on 31 December 2026, for a made-up conversation of
+short messages and tool results of up to 12,000 tokens: about 490 requests with 1.7 million input
+tokens with the plugin, 2 requests with 1.9 million without it. The prices are those of
+[DeepSeek's price list](https://api-docs.deepseek.com/quick_start/pricing) of the same day, outside
+its peak hours. In peak hours everything costs twice as much.
+
+Assumed, not measured: 600 tokens of thinking for each request of the plugin, and summaries of 400
+tokens ($0.55 and $2.12) or of 15% of what they stand for ($0.62 and $2.34). For the harness, 6,000
+output tokens for each request. The harness finds its input in the cache but for the newest messages,
+the plugin finds nothing there. If a model thinks much longer, it costs more: at the limit of every
+answer, an earlier count with 788 requests came to $2.97 and $10.17. The price of the conversation
+counts all its new tokens as input.
 
 </details>
 
@@ -98,8 +113,11 @@ gets the same summaries.
 
 A session that begins as a copy of another one also gets the summaries of what it copied, so
 they are not paid for twice, and the ids in its text lead to the right ones. The harness does not
-always say where a copy comes from. The plugin then compares it with the files of the 300 newest
-sessions, word for word. If none of them fits, the copied summary stays as it is.
+always say where a copy comes from. The plugin then compares it with the other files, word for word
+and the newest first, for two seconds at most. If it finds none that fits, the copied summary stays
+as it is, and the messages behind it are summarized again.
+
+While the first session is being summarized, its copies wait and then take over the result.
 
 ### Ahead of time
 
@@ -107,8 +125,14 @@ So that the harness does not have to wait, old messages are summarized while the
 goes on. This begins at 70% of the way to the compaction that the harness makes by itself, and
 goes on in the background, one part after the other. The newest messages, about 20,000 tokens,
 are left for the compaction. A model that fails is asked again three times, then after ten
-minutes, and the terminal says so once. When a session is closed in the middle, the running part
-is finished and kept, as long as `dsh` itself goes on.
+minutes, and the terminal says so once. A message that no model can summarize does not hold up the
+ones behind it. When a session is closed in the middle, the running part is finished and kept, as
+long as `dsh` itself goes on.
+
+When the harness compacts in the meantime, it waits for the running part, and no other one begins.
+
+`dsh --profile headless` ends with its answer, and what is not finished then would be paid for and
+lost. So nothing is summarized ahead there.
 
 If you have told the harness to compact earlier than it does by itself, lower `prepareAt` too.
 
@@ -124,11 +148,13 @@ The harness writes its own summary, as if the plugin were not there, when
 - anything else goes wrong.
 
 The plugin never hands over a summary with a hole in it. The parts that were already summarized
-are kept, also when you cancel a compaction. If a summarizer was silent for more than a minute, the
-harness writes its own summary for the next hour, instead of waiting for it each time.
+are kept, also when you cancel a compaction. If a summarizer did not say anything for more than a
+minute, the harness writes its own summary for the next hour, instead of waiting for it each time. A
+model that answers slowly, or with an error, does not cause that.
 
-Such a summary is kept, word for word, in front of the later ones of the plugin. Its messages
-are not paid for a second time.
+A summary by the harness is kept, word for word, in front of the later ones of the plugin, until the
+plugin has summarized the same messages itself. Then its own take that place. In a long session this
+happens ahead of time, like everything else.
 
 If another plugin answers the same request, the one that was mounted first wins.
 
