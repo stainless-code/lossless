@@ -37,10 +37,21 @@ const MARK =
 /** In a table of a skill, only the words stay: the list of pages has the addresses. */
 const LINK = /\[([^\]]+)\]\(\/[^)]*\)/gu;
 
+/** A package that isn't published has no page yet, so its texts are its own. */
+const isPublished = (file: string): boolean => {
+  const [folder, name] = file.split("/");
+  if (folder !== "packages") return true;
+  const manifest = join(repository, folder, name!, "package.json");
+  return JSON.parse(readFileSync(manifest, "utf8")).private !== true;
+};
+
 /** The files that this script writes into, from the root of the repository. */
 export const packageTexts = (): string[] =>
   ["README.md", "packages/*/README.md", "packages/*/skills/**/*.md"].flatMap(
-    (pattern) => [...new Bun.Glob(pattern).scanSync(repository)].toSorted(),
+    (pattern) =>
+      [...new Bun.Glob(pattern).scanSync(repository)]
+        .filter(isPublished)
+        .toSorted(),
   );
 
 export const readPackageText = (file: string): string =>

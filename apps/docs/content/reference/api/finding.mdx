@@ -304,6 +304,14 @@ export declare function readAddressed(store: LcmStore, redact: (text: string) =>
 export declare function readSessionHeader(sessionFile: string): Omit<Static<typeof HEADER_LINE>, "type"> | undefined;
 ```
 
+### retrievalText
+
+What the agent that asked reads of a run. `session` names a past session.
+
+```ts
+export declare function retrievalText(run: RetrievalRun, budgetTokens: number, session?: string): string;
+```
+
 ### runQuery
 
 One list from two places: every match of the index in its order, then the

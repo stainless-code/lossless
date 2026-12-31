@@ -15,6 +15,8 @@ related:
 
 `pi-lossless` is an extension for Pi. It keeps every message of your session in a file on your computer. When the session gets too long, the old part becomes a few short summaries, and your agent can still look up the exact words.
 
+**It asks a model on your account for summaries,** about once for every 3,000 tokens of old messages. Pi alone asks less often. In return, later requests get shorter. With many tools, that usually costs more than it saves. It was measured [with a stand-in for the model](/start/cost), not with a real one.
+
 Everything on this page ran in Pi 1.12.0 with `pi-lossless` 0.1.15. Where an output begins a path with `~/`, the program prints the whole path.
 
 ## Install it
