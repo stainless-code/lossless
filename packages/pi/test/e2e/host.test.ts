@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { spawn, spawnSync } from "node:child_process";
+import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
   existsSync,
@@ -17,7 +17,7 @@ import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
 
 import { ingestEntries, LcmStore } from "lossless-core";
-import { beforeAll, test } from "vite-plus/test";
+import { test } from "vite-plus/test";
 
 const REPO = dirname(dirname(dirname(dirname(dirname(fileURLToPath(import.meta.url))))));
 const PACKAGE_DIR = join(REPO, "packages", "pi");
@@ -187,20 +187,6 @@ function sse(res: ServerResponse, reply: Reply, promptTokens: number): void {
   res.write("data: [DONE]\n\n");
   res.end();
 }
-
-beforeAll(() => {
-  const dist = join(REPO, "packages", "core", "dist", "index.mjs");
-  if (existsSync(dist)) return;
-  const built = spawnSync(process.execPath, [join(REPO, "node_modules", ".bin", "vp"), "pack"], {
-    cwd: join(REPO, "packages", "core"),
-    encoding: "utf8",
-  });
-  if (!existsSync(dist)) {
-    throw new Error(
-      `engine pack failed (${built.status ?? built.error?.message}): ${built.stdout}${built.stderr}`,
-    );
-  }
-}, 120_000);
 
 async function runPi(opts: {
   home: string;

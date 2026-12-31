@@ -12,7 +12,6 @@ import {
   type SummaryStage,
 } from "./metrics.ts";
 import {
-  type EntrySpan,
   type PassStore,
   type LcmRole,
   type StoredMessage,
@@ -41,6 +40,8 @@ export const MAX_DAG_FANOUT = 8;
 /** Summaries one pass asks for at a time. Leaves cover disjoint ranges and the
  * groups of one batch cover disjoint nodes, so no call waits on another's text. */
 export const PARALLEL_SUMMARIES = 4;
+/** Chunks from before the span that a pass takes on, also when its own fill its limit. */
+const OLDER_CHUNKS = 8;
 
 export interface CompactionSpanEntry {
   entryId: string;
@@ -51,10 +52,17 @@ export interface CompactionSpanEntry {
 
 export interface CompactionInput {
   span: readonly CompactionSpanEntry[];
+  /** What stands in the conversation for the messages before the span. */
   previousSummary?: string;
   targetTokens?: number;
-  /** Where the returned summary must reach back to; defaults to the span start. */
+  /** The first stored message of the branch. Once the store has summaries for all from
+   * there to the span, they are the memory, and no text from before is kept. Leave it out
+   * when the store does not hold every message in between. */
   frontierFrom?: string;
+  /** The last summary that the host wrote by itself, and the first stored message that it
+   * does not tell. It stays in front, whole, for as long as the store cannot tell all of
+   * its messages. */
+  hostSummary?: { text: string; keptFrom: string };
   /** Read at compaction time only; ingest stores every message verbatim. */
   mechanicalTools?: readonly string[];
 }
@@ -158,24 +166,24 @@ export async function runCompaction(
   // after Pi compacted it, or a row retention removed. Every comparison in the
   // query is then null and the answer is no nodes, which leaves a pass that just
   // wrote memory rendering nothing. The span start is always a row, and a render
-  // that begins there carries `previousSummary` by the rule below, which is the
-  // memory the missing row stood for.
-  let from =
-    input.frontierFrom && store.hasEntry(input.frontierFrom)
-      ? input.frontierFrom
-      : bounds.firstEntryId;
-  // A message before the span that no summary holds is only in `previousSummary`, which
-  // the host has written itself. Then that text has to stay in front, as it is.
-  if (
-    input.previousSummary &&
-    from !== bounds.firstEntryId &&
+  // that begins there keeps `previousSummary` in front, which is the memory the
+  // missing row stood for.
+  const spanStart = bounds.firstEntryId;
+  const isBeforeSpan = (entryId: string): boolean => isBeforeOrAt(store, entryId, spanStart);
+  const isRoot =
+    input.frontierFrom !== undefined &&
+    isBeforeSpan(input.frontierFrom) &&
+    // Then the older text tells of messages that the branch does not have.
+    !(input.previousSummary && input.frontierFrom === spanStart);
+  const root = isRoot ? input.frontierFrom : undefined;
+  const host =
+    input.hostSummary && isBeforeSpan(input.hostSummary.keptFrom) ? input.hostSummary : undefined;
+  /** The messages between there and the span that no summary holds. */
+  const untold = (since: string): StoredMessage[] =>
     store
-      .uncoveredMessagesInSpan(from, bounds.firstEntryId)
-      .some((message) => message.entryId !== bounds.firstEntryId)
-  ) {
-    from = bounds.firstEntryId;
-  }
-  const uncoveredAll = uncoveredFrom(store, from, bounds);
+      .uncoveredMessagesInSpan(since, spanStart)
+      .filter((message) => message.entryId !== spanStart);
+  const uncoveredAll = store.uncoveredMessagesInSpan(spanStart, bounds.lastEntryId);
   const payloadByEntry = new Map(input.span.map((e) => [e.entryId, e.payload]));
   const mechanicalIds = mechanicalMessageIds(uncoveredAll, mechanicalTools, payloadByEntry);
   const maxChunks = opts?.maxChunks ?? 24;
@@ -188,6 +196,34 @@ export async function runCompaction(
     ),
     maxChunks,
   );
+  // A round without an answer leaves messages behind that no later span has again.
+  const oldest = root ?? host?.keptFrom;
+  const older = oldest === undefined ? [] : chunkContiguous(untold(oldest), leafChunkBudget);
+  const olderNow = older.slice(-Math.max(OLDER_CHUNKS, maxChunks - chunks.length));
+  const isWaiting = opts?.refuseCuts === true && opts.stage === "blocking";
+  if (isWaiting && input.previousSummary) {
+    // Every pass would add to that text. Better one new text of the host, and that is
+    // known here, before anybody has paid for ours.
+    const left = new Set(
+      older
+        .slice(0, older.length - olderNow.length)
+        .flat()
+        .map((m) => m.id),
+    );
+    const canTell = (since: string | undefined): boolean =>
+      since !== undefined && untold(since).every((message) => !left.has(message.id));
+    const isGrowing = !canTell(root) && !canTell(host?.keptFrom);
+    if (isGrowing && estimateTokens(input.previousSummary) > targetTokens * 4) {
+      return {
+        kind: "stored",
+        isIncomplete: true,
+        summaryText: "",
+        leafSummaryIds: [],
+        condensedSummaryIds: [],
+        ingested: ingestStats.inserted,
+      };
+    }
+  }
   // Same redacted source the ladder would fall back to, stored without a call;
   // provenance keeps rows covered for heal.
   async function storeMechanicalLeaf(
@@ -492,24 +528,48 @@ export async function runCompaction(
       return;
     }
   }
-  const leaves = await sideBySide(chunks, async (chunk) => {
-    const into: ChunkLeaves = { stored: [], claimed: [] };
-    const rangeHead = chunk[0];
-    const rangeTail = chunk[chunk.length - 1];
-    if (rangeHead && rangeTail && !hasRefused) {
-      await storeLeaf(rangeHead.entryId, rangeTail.entryId, into);
-    }
-    return into;
-  });
+  const leavesOf = (parts: StoredMessage[][]): Promise<ChunkLeaves[]> =>
+    sideBySide(parts, async (chunk) => {
+      const into: ChunkLeaves = { stored: [], claimed: [] };
+      const rangeHead = chunk[0];
+      const rangeTail = chunk[chunk.length - 1];
+      if (rangeHead && rangeTail && !hasRefused) {
+        await storeLeaf(rangeHead.entryId, rangeTail.entryId, into);
+      }
+      return into;
+    });
+  const leaves = await leavesOf(chunks);
+  if (!hasRefused && olderNow.length > 0) {
+    leaves.push(...(await leavesOf(olderNow)));
+    // Without them the older text stays in front, and the span has its summaries.
+    hasRefused = false;
+  }
   const leafIds = leaves.flatMap((chunk) => chunk.stored);
 
+  const { from, front } = ((): { from: string; front?: string } => {
+    if (root !== undefined && untold(root).length === 0) {
+      const isCutBefore = (kept: string): boolean =>
+        mechanicalTools.length === 0 &&
+        kept !== root &&
+        store
+          .frontier(root, bounds.lastEntryId)
+          .some((node) => isMechanicalNode(node) && !isBeforeOrAt(store, kept, node.firstEntryId));
+      if (!host || !isCutBefore(host.keptFrom)) return { from: root };
+    }
+    if (host && untold(host.keptFrom).length === 0) {
+      return { from: host.keptFrom, front: host.text };
+    }
+    return input.previousSummary
+      ? { from: spanStart, front: input.previousSummary }
+      : { from: root ?? spanStart };
+  })();
   let frontier = store.frontier(from, bounds.lastEntryId);
   const condensedIds: number[] = [];
   let frontierTok = frontierTokens(frontier);
   /** The node this pass wrote for the group, or undefined when it wrote none. */
   async function storeCondensed(group: readonly SummaryNode[]): Promise<number | undefined> {
     const groupHead = group[0];
-    if (!groupHead) return undefined;
+    if (!groupHead || hasRefused) return undefined;
     const depth = parentDepth(group);
     const started = Date.now();
     const end = endOf(group, placesOf(store, group));
@@ -736,24 +796,20 @@ export async function runCompaction(
     return nothing("covered", ingestStats.inserted);
   }
   let finalText = renderFrontier(rendered);
-  // A frontier that starts at the span start represents nothing older;
-  // whatever Pi summarized before this span lives only in previousSummary.
-  if (
-    input.previousSummary &&
-    (from === bounds.firstEntryId || rendered[0]?.firstEntryId === bounds.firstEntryId)
-  ) {
-    finalText = `${input.previousSummary}\n\n${finalText}`;
-  }
+  const ownTokens = estimateTokens(finalText);
+  if (front) finalText = `${front}\n\n${finalText}`;
   // A model reads this text next. Masked before the cut, like every source.
   finalText = redact(finalText);
-  // The host drops the messages for this text. What it wrote itself comes on top.
-  if (opts?.refuseCuts === true && opts.stage === "blocking") {
-    const isTooLong =
-      estimateTokens(renderFrontier(rendered)) > targetTokens * 2 ||
-      estimateTokens(finalText) > targetTokens * 4;
-    if (isTooLong) return incomplete();
-  }
-  if (estimateTokens(finalText) > targetTokens * 2) {
+  if (isWaiting) {
+    // The host drops the messages for this text, so it is whole, or the host writes its
+    // own. What it wrote before is not ours to shorten, and does not count. Ours is too
+    // long only if it does not even halve what it stands for.
+    const replaced =
+      input.span.reduce((sum, entry) => sum + estimateTokens(entry.text), 0) +
+      estimateTokens(input.previousSummary ?? "") -
+      estimateTokens(front ?? "");
+    if (ownTokens > Math.max(targetTokens * 2, replaced / 2)) return incomplete();
+  } else if (estimateTokens(finalText) > targetTokens * 2) {
     const beforeTokens = estimateTokens(finalText);
     finalText = deterministicTruncate(finalText, targetTokens);
     // The blocking and async regimes hand this text to the model as the
@@ -980,16 +1036,9 @@ function chunkContiguous(messages: readonly StoredMessage[], budget: number): St
   return chunks;
 }
 
-/** The messages of a pass that no summary holds. A summary from before its span can
- * lie around one too: no later pass would reach that one. */
-function uncoveredFrom(store: PassStore, from: string, bounds: EntrySpan): StoredMessage[] {
-  const spans: EntrySpan[] = [bounds];
-  if (from !== bounds.firstEntryId) spans.push(...store.frontier(from, bounds.lastEntryId));
-  const found = new Map<number, StoredMessage>();
-  for (const { firstEntryId, lastEntryId } of spans) {
-    for (const m of store.uncoveredMessagesInSpan(firstEntryId, lastEntryId)) found.set(m.id, m);
-  }
-  return [...found.values()].sort((a, b) => a.id - b.id);
+/** Whether the first of two stored messages is the older one, or both are the same. */
+function isBeforeOrAt(store: PassStore, first: string, second: string): boolean {
+  return store.spanBounds([first, second])?.firstEntryId === first;
 }
 
 function inRowOrder(store: PassStore, summaries: readonly PlainSummary[]): PlainSummary[] {

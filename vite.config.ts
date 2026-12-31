@@ -24,6 +24,7 @@ export default defineConfig({
     alias: { "lossless-core": coreSourceForTests },
   },
   test: {
+    globalSetup: ["./packages/core/test/fresh-dist.ts"],
     setupFiles: ["./packages/core/test/setup.ts"],
     include: ["packages/*/test/**/*.test.ts"],
   },

@@ -559,7 +559,7 @@ describe("a summarizer that gives up in the middle of a compaction", () => {
     };
   };
   const nodesOf = (dir: string, id: string) => {
-    const store = new LcmStore(join(dir, `${id}.sqlite`), { readOnly: true });
+    const store = new LcmStore(join(dir, `${id}.sqlite`), { queryOnly: true });
     try {
       return store.allSummaries().map((node) => ({
         told: marksIn(node.text),

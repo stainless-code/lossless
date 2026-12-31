@@ -4,6 +4,30 @@
 "lossless-core": patch
 ---
 
+**A long Pi session no longer loses its older messages, and one that has gets them back.**
+
+What could happen: from about the seventh compaction on, the model saw only a part of the
+conversation, without any failure and without a word about it. In a test with the real Pi and a
+stand-in model it saw 18 of 55 messages after 11 compactions. `/lcm status` did not show it, and
+`/lcm heal` could not repair it. Since version 0.86, Pi begins a session with a system message.
+Lossless does not store that one, but looked for it as the start of the session. Without a start,
+it put each new summary behind the old ones, never merged them, and cut the text in the middle
+when it became too long.
+
+Since when: every published version of `pi-lossless` does this with Pi 0.86.0 (19 September 2026)
+or newer. `opencode-lossless` is not concerned.
+
+**What to do:** update, and start Pi again. There is no command to run. Every message is stored,
+and the next compaction makes the summary from all of them. In the same test it saw 65 of 65 after
+it. That one compaction needs a few more requests than usual, 8 instead of 4 there.
+
+- The same test now runs over many compactions with every change to Lossless. Over 30 of them the
+  summary stays between 300 and 1,600 tokens.
+- A summary that Pi has written by itself, also a long one, stays in front, whole, until Lossless
+  has summaries of all of its messages. It makes the missing ones along with the next compactions,
+  at most 8 more requests each, or more when the compaction itself needs less than 24. Then they
+  take its place.
+
 **A summarizer that fails no longer costs the model part of the conversation.**
 
 What could happen: when your model gave no answer for a part of a long conversation, for example
@@ -24,8 +48,6 @@ What is different now:
   `mechanicalTools` are still shortened, as you asked for.
 - A summary a little longer than `summaryTokens` keeps its text. Before, it was shortened to a
   line of 200 characters. Now that begins at twice the budget.
-- When Pi has written its own summary, it stays in front of the later ones of Lossless, also when
-  Lossless had summaries of a part of the same messages.
 
 **Are your sessions concerned?** `/lcm status` in Pi and `/lossless-status` in OpenCode say so for
 the open session, and how many messages it is. Pi also says it once when you open such a session.
@@ -33,6 +55,6 @@ OpenCode writes it once to the server output.
 
 **What to run:** `/lcm heal --apply` in Pi, `/lossless-heal --apply` in OpenCode. It writes the
 missing summaries again from the stored messages. This asks your model, so it costs money, and it
-only happens when you start it. Without `--apply` the command says about how many requests it takes. A run has a budget, so a long session can need more than one. The
-conversation itself still has the cut text until its next compaction, which then takes the
-repaired summaries along.
+only happens when you start it. Without `--apply` the command says about how many requests it
+takes. A run has a budget, so a long session can need more than one. The conversation itself still
+has the cut text until its next compaction, which then takes the repaired summaries along.

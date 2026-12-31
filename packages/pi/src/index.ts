@@ -22,7 +22,7 @@ import {
   type IngestWatermark,
   type IngestibleEntry,
 } from "lossless-core";
-import { runCompaction } from "lossless-core";
+import { runCompaction, type CompactionInput } from "lossless-core";
 import { makeLlm, resetSummarizerState } from "lossless-core";
 import {
   cutIndexFor,
@@ -283,6 +283,46 @@ function collectSentEntries(sessionManager: ExtensionContext["sessionManager"]):
           (sessionManager as { buildContextEntries(): SessionEntry[] }).buildContextEntries(),
         );
   return aligned.filter((entry) => entry.role !== "system");
+}
+
+/** Where the memory of a branch begins for a compaction that starts at `spanStart`, and
+ * the last summary that Pi wrote by itself. */
+function memoryBefore(
+  db: LcmStore,
+  branch: readonly SessionEntry[],
+  spanStart: string,
+): Pick<CompactionInput, "frontierFrom" | "hostSummary"> {
+  const places = new Map(branch.map((entry, at) => [entry.id, at]));
+  const end = places.get(spanStart);
+  if (end === undefined) return {};
+  // Not every entry is stored: the first message of a branch is the system message.
+  const told = collectMessageEntries(branch.slice(0, end)).filter(isIngestible);
+  const rows = db.rowsOf(told.map((entry) => entry.entryId));
+  /** The first stored message from there on, if none after it is missing in the store. */
+  const from = (place: number): string | undefined => {
+    const rest = told.filter((entry) => (places.get(entry.entryId) ?? 0) >= place);
+    if (!rest.every((entry) => rows.has(entry.entryId))) return undefined;
+    return rest[0]?.entryId ?? spanStart;
+  };
+  // A summary that comes first tells of messages that this session does not have.
+  const frontierFrom = told[0]?.role === "compactionSummary" ? undefined : from(0);
+  const written = branch.findLast(
+    (entry) =>
+      entry.type === "compaction" &&
+      !(entry.fromHook === true && entry.summary.includes("[lcm:summary #")),
+  );
+  // Without the message it names, Pi goes on with what comes after the summary itself.
+  const kept =
+    written?.type === "compaction"
+      ? (places.get(written.firstKeptEntryId) ?? (places.get(written.id) ?? 0) + 1)
+      : undefined;
+  const keptFrom = kept === undefined ? undefined : from(kept);
+  return {
+    ...(frontierFrom === undefined ? {} : { frontierFrom }),
+    ...(written?.type !== "compaction" || keptFrom === undefined
+      ? {}
+      : { hostSummary: { text: written.summary, keptFrom } }),
+  };
 }
 
 function alignEntries(entries: readonly EntryMessages[]): AlignedEntry[] {
@@ -775,7 +815,7 @@ export default function (pi: ExtensionAPI) {
               })),
               previousSummary,
               targetTokens: scaledBudget(config.summaryTokens ?? 1500, charsPerToken),
-              frontierFrom: branchMsgs[0]?.entryId,
+              ...memoryBefore(db, branchEntries, firstSpanEntry.entryId),
             },
             llm,
             {

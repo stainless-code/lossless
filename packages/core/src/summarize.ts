@@ -2,6 +2,7 @@ import { estimateTokens } from "./estimate-tokens.ts";
 import { SummarizerFailure } from "./llm.ts";
 import { appendMetric, type MetricsSink } from "./metrics.ts";
 import { errorText } from "./redact.ts";
+import { TRUNCATED_SUMMARY_PREFIX } from "./store.ts";
 
 export interface LlmComplete {
   (systemPrompt: string, userText: string, maxTokens: number): Promise<string>;
@@ -183,18 +184,23 @@ function cutTailChars(targetTokens: number): number {
   return Math.floor(targetTokens * 4 * 0.2);
 }
 
-/** Where the cut text that `text` begins with can end, the furthest place first. A cut of
- * cuts holds the mark of each of them. */
-export function endsOfCut(text: string): number[] {
-  return [...text.matchAll(/\[…truncated…\]\n\n/g)]
-    .map((mark) => mark.index + mark[0].length + cutTailChars(LEVEL3_TOKENS))
-    .toReversed();
+function cutHeadChars(targetTokens: number): number {
+  return Math.floor(targetTokens * 4 * 0.7);
+}
+
+/** Where the cut summary that `text` begins with ends. Both of its parts have a fixed
+ * length, so another mark, in a cut of cuts or behind it, is no answer. Undefined when
+ * the mark is not in its place, because a secret was masked in front of it. */
+export function endOfCut(text: string): number | undefined {
+  const mark = `\n\n${CUT_MARK}\n\n`;
+  const at = TRUNCATED_SUMMARY_PREFIX.length + 1 + cutHeadChars(LEVEL3_TOKENS);
+  return text.startsWith(mark, at) ? at + mark.length + cutTailChars(LEVEL3_TOKENS) : undefined;
 }
 
 export function deterministicTruncate(text: string, targetTokens: number): string {
   const maxChars = targetTokens * 4;
   if (text.length <= maxChars) return text;
-  const head = text.slice(0, Math.floor(maxChars * 0.7));
+  const head = text.slice(0, cutHeadChars(targetTokens));
   const tail = text.slice(-cutTailChars(targetTokens));
   return `${head}\n\n${CUT_MARK}\n\n${tail}`;
 }
