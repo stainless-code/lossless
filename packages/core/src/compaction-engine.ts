@@ -554,7 +554,9 @@ export async function runCompaction(
         store
           .frontier(root, bounds.lastEntryId)
           .some((node) => isMechanicalNode(node) && !isBeforeOrAt(store, kept, node.firstEntryId));
-      if (!host || !isCutBefore(host.keptFrom)) return { from: root };
+      // A cut tells less than the host's text, but that one can be made from a cut as well,
+      // and then it tells less than all the others. So both stay until the cut is repaired.
+      return host && isCutBefore(host.keptFrom) ? { from: root, front: host.text } : { from: root };
     }
     if (host && untold(host.keptFrom).length === 0) {
       return { from: host.keptFrom, front: host.text };

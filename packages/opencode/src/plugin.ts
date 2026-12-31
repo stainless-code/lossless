@@ -107,6 +107,8 @@ export function pluginLabel(): string {
 }
 
 const HEAL = "/lossless-heal --apply";
+const LEFT_TO_HOST =
+  "Not in a session in which OpenCode has written its own summary: there only the search tools read them.";
 
 /** Wire lossless memory into an OpenCode v2 plugin context: mirror traffic into per-session sidecars and register recall tools plus lifecycle commands. Resolves to the cleanup that unregisters everything and closes the sidecars. */
 export async function setupOpencodeLossless(
@@ -212,7 +214,7 @@ export async function setupOpencodeLossless(
     restored.add(sessionID);
     // In the server output: a prompt would reach the user, but also the model, for money.
     const store = sidecars.peek(sessionID);
-    const cuts = store && cutNotice(store, HEAL, options.mechanicalTools);
+    const cuts = store && cutNotice(store, HEAL, options.mechanicalTools, LEFT_TO_HOST);
     if (cuts) console.warn(`${cuts} Session ${sessionID}.`);
     if ((sidecars.peek(sessionID)?.removedMessageCount() ?? 0) === 0) return;
     const isDone = await followUndo(sessionID, (store, history) => ({
@@ -294,7 +296,7 @@ export async function setupOpencodeLossless(
                 messages: stats.messages,
                 summaries: stats.summaries,
               });
-              return cuts === 0 ? line : `${line}\n${cutText(cuts, HEAL)}`;
+              return cuts === 0 ? line : `${line}\n${cutText(cuts, HEAL, LEFT_TO_HOST)}`;
             }),
           ],
           prompt: say,

@@ -4,6 +4,7 @@
 
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
+import { DatabaseSync } from "node:sqlite";
 
 import { LcmStore } from "lossless-core";
 import { test } from "vite-plus/test";
@@ -164,6 +165,48 @@ test("long session: what an older version has lost comes back at the next compac
   const { summary, missing } = await compact(piText(1_000));
   assert.deepEqual(missing, []);
   assert.ok(!summary.includes("truncated"));
+});
+
+test("long session: a cut from an older version costs no other message", async () => {
+  const { say, start, compact, entries, model, path } = longSession();
+  await start();
+  for (let round = 1; round <= 3; round += 1) {
+    say(8);
+    await compact(piText(1_000));
+  }
+  const db = new DatabaseSync(path);
+  const set = db.prepare("UPDATE summaries SET text = ?, quality = ? WHERE id = ?");
+  const whole = db.prepare("SELECT id, text FROM summaries ORDER BY id LIMIT 1").get()!;
+  const text = String(whole["text"]);
+  const lost = marksIn(text);
+  // The nodes over it were made without what it lacks.
+  for (const { id, text } of db.prepare("SELECT id, text FROM summaries").all()) {
+    const left = lost.reduce((rest, mark) => rest.replaceAll(mark, ""), String(text));
+    set.run(id === whole["id"] ? `[lcm:truncated]\n${left}` : left, "mechanical", Number(id));
+  }
+  const last = entries.findLast((entry) => entry.type === "compaction")!;
+  last["summary"] = "ours: cut in the middle";
+  // Pi writes its own from that one, and knows of nothing else.
+  say(8);
+  model.isDown = true;
+  await compact(() => `Pi: from what it saw ${"text ".repeat(800)}`);
+  model.isDown = false;
+  for (let round = 5; round <= 7; round += 1) {
+    say(8);
+    const { isOurs, missing } = await compact(piText(1_000));
+    assert.ok(isOurs, `round ${round}`);
+    assert.deepEqual(missing.toSorted(), lost.toSorted(), `round ${round}: only what was cut`);
+  }
+  // As heal leaves them behind.
+  for (const { id, text: left } of db.prepare("SELECT id, text FROM summaries").all()) {
+    const repaired = `${String(left).replace("[lcm:truncated]\n", "")} ${lost.join(" ")}`;
+    set.run(repaired, "clean", Number(id));
+  }
+  db.close();
+  say(8);
+  const { summary, missing } = await compact(piText(1_000));
+  assert.deepEqual(missing, []);
+  assert.ok(!summary.includes("Pi: "));
 });
 
 test("long session: Pi's text stays whole in front while we have no summaries for it", async () => {

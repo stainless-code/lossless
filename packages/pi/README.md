@@ -323,7 +323,9 @@ refused rather than quietly printing the block.
 - **Blocking regime**: at Pi's own compaction limit, LCM replaces default
   compaction with escalated DAG summaries. It never cancels, and on failure it
   falls back to the Pi default. That text of Pi stays in front, whole, until later
-  compactions have made the missing summaries.
+  compactions have made the missing summaries. The same goes for messages from before
+  the install. That costs requests: a session of 300 messages took 111 over its first
+  four compactions, about 300,000 tokens of input, and 5 or 6 for each one after that.
 - **Recursive DAG** (paper §2.1): each compaction summarizes only the
   messages no leaf covers yet, then condenses the frontier one depth at a
   time. A group is a run of adjacent nodes that share a depth: the oldest such
