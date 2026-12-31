@@ -38,5 +38,9 @@ it also summarizes the messages that were only carried along: 26 in the test wit
 after 10 compactions.
 
 Lossless still leaves a session alone when the provider compacts it itself, because there is no text
-then. And when messages were said and compacted while the plugin was switched off, the text of
-OpenCode for them stays, because the plugin has never seen them.
+then. And when OpenCode has compacted a session while the plugin was switched off, its text stays, with
+the messages that it kept, because the plugin cannot know what it has missed.
+
+Also new: what OpenCode puts beside the conversation is stored and summarized too, that is, notes
+from plugins, skills and shell commands of the user. Until now a compaction dropped it, and no
+summary told of it.
