@@ -4,6 +4,7 @@
  * leaves it in. That is how opencode-lossless 0.1.11 went out without the engine. */
 import {
   cpSync,
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -26,6 +27,15 @@ try {
     const link = join(dir, "node_modules", name);
     mkdirSync(dirname(link), { recursive: true });
     symlinkSync(realpathSync(join("node_modules", name)), link, "junction");
+  }
+  // What the manifest leads to has to be in the package, or a host cannot find it.
+  const pathsIn = (value) =>
+    typeof value === "string" ? [value] : Object.values(value ?? {}).flatMap(pathsIn);
+  const led = [manifest.main, manifest.types, manifest.exports, manifest.dsh?.bundle?.patch];
+  for (const path of led.flatMap(pathsIn)) {
+    const top = path.replace(/^\.\//, "").split("/")[0];
+    const isPacked = top === "package.json" || manifest.files.includes(top);
+    if (!isPacked || !existsSync(path)) throw new Error(`${path} would not be in the package`);
   }
   const isKnown = (from) =>
     from.startsWith(".") ||

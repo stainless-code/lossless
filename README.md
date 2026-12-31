@@ -10,7 +10,7 @@ This repository holds the engine and the adapters that consume it:
 | -------------------------------------------------- | ------------------- | ------------------------------------------------------------------------------------------------------------ |
 | [`pi-lossless`](packages/pi/README.md)             | `packages/pi`       | The Pi extension (`pi install npm:pi-lossless`): recall tools, cockpit, commands.                            |
 | [`opencode-lossless`](packages/opencode/README.md) | `packages/opencode` | The OpenCode v2 plugin: recall tools, lifecycle commands, DAG projection, per-session sidecar.               |
-| [`deepseek-lossless`](packages/deepseek/README.md) | `packages/deepseek` | The plugin for the DeepSeek harness (`dsh`): storing, summaries, recall tools, `/lcm`. Not published yet.    |
+| [`deepseek-lossless`](packages/deepseek/README.md) | `packages/deepseek` | The plugin for the DeepSeek harness (`dsh`): storing, summaries, recall tools, `/lcm`. A first version.      |
 | [`lossless-core`](packages/core/README.md)         | `packages/core`     | The engine: ingest, compaction, and retrieval behind a two-port host contract, with no agent SDK dependency. |
 
 `lossless-core` is a workspace `devDependency` of the adapters, and the pack inlines
