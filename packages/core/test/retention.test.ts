@@ -27,7 +27,7 @@ import {
   SCRATCH_MAX_AGE_MS,
   UnreadablePlace,
 } from "../src/retention.ts";
-import { folderIdentity, LcmStore } from "../src/store.ts";
+import { folderIdentity, hasEntryIn, LcmStore } from "../src/store.ts";
 
 const NOW = 1_800_000_000_000;
 
@@ -264,4 +264,13 @@ test("retention: to look at a store that a crash left behind does not make it lo
   closeUnused(path, looking);
   assert.equal(existsSync(`${path}-wal`), false);
   assert.ok(Date.now() - statSync(path).mtimeMs < 60_000);
+});
+
+test("a store that is gone does not come back because somebody looks into it", () => {
+  const path = join(mkdtempSync(join(tmpdir(), "lcm-gone-")), "gone.db");
+  for (const how of [{ queryOnly: true }, { readOnly: true }]) {
+    assert.throws(() => new LcmStore(path, how), /no store at/);
+    assert.equal(hasEntryIn(path, "e1"), false);
+    assert.equal(existsSync(path), false);
+  }
 });

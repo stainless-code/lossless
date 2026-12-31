@@ -33,9 +33,24 @@ export function toTell(
   { foreign, entries }: CheckpointSpan,
 ): { entries: AlignedEntry[]; before: string } {
   if (foreign === undefined) return { entries, before: "" };
-  const all = [...foreign.entries, ...entries];
-  const isHeld = missing(store, all, nodesOver(store, all)).length === 0;
-  return isHeld ? { entries: all, before: "" } : { entries, before: redact(foreign.text) };
+  const isHeld = missing(store, foreign.entries, nodesOver(store, foreign.entries)).length === 0;
+  return isHeld
+    ? { entries: [...foreign.entries, ...entries], before: "" }
+    : { entries, before: redact(foreign.text) };
+}
+
+const LEFT = "left-to-harness";
+
+/** The harness writes a summary up to this message, because ours had none to give. */
+export function noteLeft(store: LcmStore, last: AlignedEntry | undefined): void {
+  if (last !== undefined && !store.isClosed) store.setNote(LEFT, last.entryId);
+}
+
+/** Whether a summary of somebody else stands there only because ours was missing then. One
+ * from before the installation stays instead, or its messages would be paid for twice. */
+export function wasLeft(store: LcmStore, { foreign }: CheckpointSpan): boolean {
+  const last = foreign?.entries.at(-1);
+  return last !== undefined && store.note(LEFT) === last.entryId;
 }
 
 /** The summaries that tell of these messages, also those that reach beyond them. */

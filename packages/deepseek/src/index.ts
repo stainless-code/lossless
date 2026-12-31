@@ -90,10 +90,13 @@ export const Config: z<Config> = z.object({
 });
 
 function optionsOf(config: Config): PrepareOptions {
+  const { prepareAt = DEFAULT_SWAP_RATIO } = config;
+  // The schema lets it through, and every comparison with it would be false.
+  if (Number.isNaN(prepareAt)) throw new Error(`${name}: prepareAt has to be a number`);
   const { summarizer, summarizerTokensPerCall, summarizerTokensPerPass, mechanicalTools } = config;
   return {
     summaryTokens: config.summaryTokens ?? DEFAULT_SUMMARY_TOKENS,
-    prepareAt: config.prepareAt ?? DEFAULT_SWAP_RATIO,
+    prepareAt,
     ...(summarizer === undefined ? {} : { summarizer }),
     ...(summarizerTokensPerCall === undefined ? {} : { summarizerTokensPerCall }),
     ...(summarizerTokensPerPass === undefined ? {} : { summarizerTokensPerPass }),
@@ -174,7 +177,8 @@ export function apply(ctx: Context, config: Config): void {
     },
     { global: true },
   );
-  ctx.on("llm/stream", checkpoints(shared), { global: true });
+  const hold = (id: string): (() => void) => preparer.hold(id);
+  ctx.on("llm/stream", checkpoints({ ...shared, hold }), { global: true });
   // A profile can do without one of these.
   ctx.inject(["tools"], (scope) => registerTools(scope, shared));
   ctx.inject(["commands"], (scope) =>

@@ -77,6 +77,8 @@ export class StandIn extends LlmAdapter {
   failure: { code: string; message: string } | undefined;
   /** What each of our summaries says beside its marks. */
   padding = "";
+  /** What the harness repeats of ours in its own summary. */
+  quote = "";
   onRequest: ((options: GenerateOptions) => Promise<void> | void) | undefined;
   #count = 0;
 
@@ -106,7 +108,7 @@ export class StandIn extends LlmAdapter {
       }
       yield* chunksOf(`ours: ${marksIn(textOf(options)).join(" ")} ${this.padding}`, "");
     } else if (options.purpose === "compaction") {
-      yield* chunksOf(`the harness: ${marksIn(textOf(options)).join(" ")}`, "");
+      yield* chunksOf(`the harness: ${marksIn(textOf(options)).join(" ")} ${this.quote}`, "");
     } else {
       this.#count += 1;
       const reply = this.replies.shift() ?? `answer ${this.#count}`;

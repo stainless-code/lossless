@@ -1,7 +1,7 @@
 import { rmSync } from "node:fs";
 
 import type { Agent } from "@deepseek-ai/dsh-agent";
-import { readMetricRows } from "lossless-core";
+import { readMetricRows, withUnread } from "lossless-core";
 import { afterEach, beforeEach, expect, test } from "vite-plus/test";
 
 import { howToRead } from "../src/tools.ts";
@@ -119,6 +119,16 @@ test("a reader looks into the history, and only its answer reaches the agent", a
     (one) => one["tool"] === "lcm_expand_query",
   );
   expect(row).toMatchObject({ outcome: "hit", steps: 2, session: "s" });
+});
+
+test("the call that a summary prints about an unread part begins where that part does", async () => {
+  await say(agent, `The walrus ${"holds oil ".repeat(1_200)}and lives in Tromsø.`);
+  const entryId = messageIdOf(await call("lcm_grep", { query: "walrus" }));
+  const part = { entryId, from: 8_000, to: 12_000, total: 12_000, offset: 8_000 };
+  const text = withUnread("A walrus.", { parts: [part], more: { messages: 0, missing: 0 } });
+  const [, name, args] = /: (\w+)\((\{.*\})\)\]/.exec(text)!;
+  await call(name!, JSON.parse(args!), "In Tromsø.");
+  expect(JSON.stringify(readerRequests()[0]!.messages)).toContain("char_offset: 8000");
 });
 
 test("an address that names nothing costs no request", async () => {

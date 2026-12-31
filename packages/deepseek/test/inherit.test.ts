@@ -210,3 +210,54 @@ test("a fork takes over no half summaries when the summarizer gave up in the mid
   const all = Array.from({ length: mark }, (_, index) => `<m${index + 1}>`);
   expect(marksIn(await visible(child.session)).toSorted()).toEqual(all.toSorted());
 });
+
+test("forks that begin while their origin is being summarized pay for nothing twice", async () => {
+  // The harness compacts at 27,232 tokens then, and preparing begins at 19,062.
+  host.model.contextWindow = 60_000;
+  await install();
+  let isSlow = true;
+  host.model.onRequest = async (options) => {
+    if (isSlow && options.purpose === "lossless-summary") {
+      await new Promise((resolve) => setTimeout(resolve, 40));
+    }
+  };
+  const parent = await host.open("parent");
+  const long = async (agent: Agent, turns: number): Promise<void> => {
+    for (let turn = 0; turn < turns; turn += 1) {
+      await say(agent, `<m${(mark += 1)}> ${"word ".repeat(795)}`);
+    }
+  };
+  while (host.model.ours.length === 0) await long(parent, 1);
+  const children = await Promise.all(
+    [1, 2, 3, 4, 5].map((n) => host.fork(parent.session, `child${n}`)),
+  );
+  for (const child of children) await long(child, 1);
+  isSlow = false;
+  for (const child of children) {
+    const { id } = child.session;
+    await untilReady(id);
+    await until(() => summariesOf(id).length > 0);
+  }
+  // Long enough for one of them to begin a pass that it should not make.
+  await new Promise((resolve) => setTimeout(resolve, 600));
+  const paid = host.model.ours
+    .filter((one) => JSON.stringify(one.messages).includes("word word"))
+    .flatMap((one) => [...new Set(marksIn(JSON.stringify(one.messages)))]);
+  expect(paid.length).toBe(new Set(paid).size);
+});
+
+test("a summary of the harness that quotes ours does not hide the origin", async () => {
+  await install();
+  const { parent } = await parentWithSummaries();
+  const quoted = (await visible(parent.session)).match(/\[lcm:summary #\d+ [^\]]*\]/)![0];
+  host.model.failure = { code: "AUTH", message: "no key" };
+  host.model.quote = quoted;
+  await compact(host, parent);
+  host.model.quote = "";
+  host.model.failure = undefined;
+  expect(await visible(parent.session)).toContain("the harness: ");
+  const child = await host.fork(parent.session, "child");
+  await talk(child, 1);
+  await untilReady("child");
+  expect(summariesOf("child").length).toBeGreaterThan(0);
+});

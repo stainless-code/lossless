@@ -221,3 +221,80 @@ test("unloading the plugin does not wait for a model", async () => {
   await plugin.dispose();
   expect(onScreen).toEqual([]);
 });
+
+test("nothing is prepared in a process that ends with its answer", async () => {
+  host.ctx.provide("headlessStartup" as never, { task: "go" } as never);
+  await install();
+  const agent = await host.open("s");
+  await talk(agent, 24);
+  expect(host.model.ours).toEqual([]);
+  // Whoever has to be told of the old messages is told of them at a compaction.
+  await compact(host, agent);
+  expect(rows("checkpoint")[0]).toMatchObject({ action: "lossless" });
+});
+
+test("a number that is none is refused", async () => {
+  await expect(install({ prepareAt: Number.NaN })).rejects.toThrow("prepareAt has to be a number");
+});
+
+test("while a compaction waits, no other part is begun", async () => {
+  host.model.contextWindow = 200_000;
+  const agent = await host.open("s");
+  await talk(agent, 120);
+  await install({ summarizerTokensPerPass: 40_000 });
+  let isSlow = true;
+  host.model.onRequest = async (options) => {
+    if (isSlow && options.purpose === "lossless-summary") {
+      await new Promise((resolve) => setTimeout(resolve, 30));
+    }
+  };
+  await talk(agent, 1);
+  await until(() => host.model.ours.length > 0);
+  await compact(host, agent);
+  // Too much is missing for the pass of a compaction, so the harness writes it at once.
+  expect(rows("checkpoint")[0]).toMatchObject({ action: "harness", reason: "too-much" });
+  expect(rows("pass")).toHaveLength(1);
+  isSlow = false;
+});
+
+test("a message that no model can summarize does not hold up those behind it", async () => {
+  host.model.contextWindow = 200_000;
+  await install({ prepareAt: 0.1 });
+  const agent = await host.open("s");
+  host.model.onRequest = (options) => {
+    const isBad = JSON.stringify(options.messages).includes("<m3> ");
+    if (options.purpose === "lossless-summary" && isBad) throw new Error("refused by a filter");
+  };
+  // It is tried three times, a part at a time. Then what is behind it goes on.
+  while (mark < 140 && !rows("pass").some((row) => row.outcome === "stored")) {
+    const [passes, requests] = [rows("pass").length, host.model.ours.length];
+    await talk(agent, 4);
+    // On a busy machine a pass takes longer than the conversation.
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    if (host.model.ours.length > requests) await until(() => rows("pass").length > passes);
+  }
+  expect(rows("pass").map((row) => row.outcome)).toEqual([
+    "incomplete",
+    "incomplete",
+    "incomplete",
+    "stored",
+  ]);
+});
+
+test("ours takes the place of a summary that the harness wrote only for want of one", async () => {
+  await install();
+  const agent = await host.open("s");
+  host.model.failure = { code: "RATE_LIMIT", message: "429 too many requests" };
+  await talk(agent, 20);
+  await compact(host, agent);
+  expect(await visible(agent.session)).toContain("the harness: ");
+  host.model.failure = undefined;
+  await talk(agent, 22);
+  await until(() => rows("pass").some((row) => row.outcome === "stored"));
+  await until(() => new Set(asked()).has("<m1>"));
+  await new Promise((resolve) => setTimeout(resolve, 200));
+  await compact(host, agent);
+  const seen = await visible(agent.session);
+  expect(seen).not.toContain("the harness: ");
+  expect(new Set(marksIn(seen))).toEqual(new Set(allMarks()));
+});
