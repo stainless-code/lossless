@@ -12,7 +12,7 @@ import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
-import { LcmStore, ingestEntries } from "lossless-core";
+import { LcmStore, ListedStores, ingestEntries } from "lossless-core";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import type { CommandInvocation } from "../src/host.ts";
@@ -75,6 +75,7 @@ function harness(overrides: Partial<LifecycleDeps> = {}): Harness {
   const texts: string[] = [];
   const records: Array<Record<string, unknown>> = [];
   const deps: LifecycleDeps = {
+    gcListed: new ListedStores(),
     sidecars,
     options: {
       assembly: true,
@@ -118,6 +119,12 @@ async function run(
     delivery: {},
   });
   return harnessValue.texts[harnessValue.texts.length - 1] ?? "";
+}
+
+/** What `--apply` says after a look at the list. */
+async function applyGc(harnessValue: Harness, flags = ""): Promise<string> {
+  await run(gcCommand, harnessValue, `/lossless-gc${flags}`);
+  return run(gcCommand, harnessValue, `/lossless-gc${flags} --apply`);
 }
 
 describe("lifecycle commands", () => {
@@ -272,12 +279,37 @@ describe("lifecycle commands", () => {
       const open = await run(gcCommand, h, "/lossless-gc --session ses_live --apply");
       expect(open).toContain("open in this process");
 
-      const applied = await run(gcCommand, h, "/lossless-gc --older-than 30 --apply");
+      const applied = await applyGc(h, " --older-than 30");
       expect(applied).toContain("removed 1 of 1");
       expect(existsSync(oldPath)).toBe(false);
       expect(existsSync(h.sidecars.pathFor(SESSION))).toBe(true);
       expect(gcExport(h.dir, "ses_old")).toContain("the old session");
       expect(h.records.some((row) => row.kind === "gc" && row.action === "deleted")).toBe(true);
+    } finally {
+      h.sidecars.close();
+    }
+  });
+
+  it("gc --apply takes only what a list has shown", async () => {
+    const states: Record<string, SessionState> = { ses_later: "exists" };
+    const h = harness({ sessionState: (id) => Promise.resolve(states[id] ?? "gone") });
+    try {
+      seed(h.sidecars, SESSION, "the current session");
+      for (const id of ["ses_shown", "ses_later"]) {
+        seedDetached(h.sidecars, id, `the session ${id}`);
+        ageAll(h.sidecars, id, new Date(0));
+      }
+      const blind = await run(gcCommand, h, "/lossless-gc --apply");
+      expect(blind).toContain("nothing was deleted. Run `/lossless-gc` first");
+      await run(gcCommand, h, "/lossless-gc");
+      states["ses_later"] = "gone";
+      const text = await run(gcCommand, h, "/lossless-gc --apply");
+      expect(text).toContain("removed 1 of 1");
+      expect(text).toContain("did not list them before: 1.");
+      expect(existsSync(h.sidecars.pathFor("ses_shown"))).toBe(false);
+      expect(existsSync(h.sidecars.pathFor("ses_later"))).toBe(true);
+      // The list was good for once, and one that shows nothing replaces it.
+      expect(await run(gcCommand, h, "/lossless-gc --apply")).toContain("nothing was deleted. Run");
     } finally {
       h.sidecars.close();
     }
@@ -299,8 +331,8 @@ describe("lifecycle commands", () => {
       const dry = await run(gcCommand, h, "/lossless-gc");
       expect(dry).toContain("1 sidecar(s) removable:\n  ses_gone: ");
       for (const line of kept) expect(dry.split("\n")).toContain(line);
-      expect(await run(gcCommand, h, "/lossless-gc --apply")).toContain("removed 1 of 1");
-      const nothing = await run(gcCommand, h, "/lossless-gc --apply");
+      expect(await applyGc(h)).toContain("removed 1 of 1");
+      const nothing = await applyGc(h);
       expect(nothing).toContain("nothing eligible");
       for (const line of kept) expect(nothing.split("\n")).toContain(line);
 
@@ -369,7 +401,7 @@ describe("lifecycle commands", () => {
       expect(await run(gcCommand, h, "/lossless-gc")).toContain("  ses.a b/c: ");
       const text = await run(gcCommand, h, "/lossless-gc --session ses.a b/c --apply");
       expect(text).toContain("no sidecar for session ses.a");
-      expect(await run(gcCommand, h, "/lossless-gc --apply")).toContain("removed 1 of 1");
+      expect(await applyGc(h)).toContain("removed 1 of 1");
       expect(existsSync(h.sidecars.pathFor("ses.a b/c"))).toBe(false);
       expect(existsSync(h.sidecars.pathFor("ses_a_b_c"))).toBe(true);
       const exported = readdirSync(h.dir).filter((name) => name.endsWith(".jsonl"));
@@ -385,7 +417,7 @@ describe("lifecycle commands", () => {
       seed(h.sidecars, SESSION, "the current session");
       new LcmStore(h.sidecars.pathFor("ses_empty")).close();
       ageAll(h.sidecars, "ses_empty", new Date(0));
-      expect(await run(gcCommand, h, "/lossless-gc --apply")).toContain("nothing eligible");
+      expect(await applyGc(h)).toContain("nothing eligible");
       expect(existsSync(h.sidecars.pathFor("ses_empty"))).toBe(true);
     } finally {
       h.sidecars.close();
@@ -440,7 +472,7 @@ describe("lifecycle commands", () => {
       // The export cannot get its name, and from then on nothing can be asked.
       const taken = join(h.dir, "lossless-export-gc-2026-12-30T12-00-00-000Z-ses_first.jsonl");
       mkdirSync(taken);
-      const text = await run(gcCommand, h, "/lossless-gc --apply");
+      const text = await applyGc(h);
       expect(text).toContain("removed 2 of 3");
       expect(text).toMatch(
         /Not deleted, because something went wrong:\n {2}ses_first: there is a file at/,
@@ -452,7 +484,7 @@ describe("lifecycle commands", () => {
       vi.setSystemTime(new Date("2026-12-30T13:00:00.000Z"));
       const part = join(h.dir, "lossless-export-gc-2026-12-30T13-00-00-000Z-ses_first.jsonl.part");
       writeFileSync(part, "somebody else's");
-      const again = await run(gcCommand, h, "/lossless-gc --apply");
+      const again = await applyGc(h);
       expect(again).toMatch(/something went wrong:\n {2}ses_first: EEXIST/);
       expect(readFileSync(part, "utf8")).toBe("somebody else's");
       expect(existsSync(h.sidecars.pathFor("ses_first"))).toBe(true);
@@ -460,7 +492,7 @@ describe("lifecycle commands", () => {
       seedDetached(h.sidecars, "ses_second", "again");
       ageAll(h.sidecars, "ses_second", new Date(0));
       mkdirSync(join(h.dir, "full"));
-      const kept = await run(gcCommand, h, "/lossless-gc --apply");
+      const kept = await applyGc(h);
       expect(kept).toContain("  ses_second: it could not be checked: database or disk is full");
       expect(existsSync(h.sidecars.pathFor("ses_second"))).toBe(true);
     } finally {
@@ -471,12 +503,12 @@ describe("lifecycle commands", () => {
 
   it("gc asks again before it deletes, because a session can come back", async () => {
     let asked = 0;
-    const h = harness({ sessionState: () => Promise.resolve(asked++ === 0 ? "gone" : "exists") });
+    const h = harness({ sessionState: () => Promise.resolve(asked++ < 2 ? "gone" : "exists") });
     try {
       seed(h.sidecars, SESSION, "the current session");
       seedDetached(h.sidecars, "ses_back", "back again");
       ageAll(h.sidecars, "ses_back", new Date(0));
-      const text = await run(gcCommand, h, "/lossless-gc --apply");
+      const text = await applyGc(h);
       expect(text).toContain("removed 0 of 1");
       expect(text).toContain("  ses_back: OpenCode still has this session");
       expect(existsSync(h.sidecars.pathFor("ses_back"))).toBe(true);
@@ -506,7 +538,7 @@ describe("lifecycle commands", () => {
         store.close();
         ageAll(h.sidecars, id, new Date(0));
       }
-      expect(await run(gcCommand, h, "/lossless-gc --apply")).toContain("removed 2 of 2");
+      expect(await applyGc(h)).toContain("removed 2 of 2");
       for (const [id, text] of Object.entries(texts)) {
         const file = readdirSync(h.dir).find((name) => name.endsWith(`-${id}.jsonl`))!;
         expect(statSync(join(h.dir, file)).mode & 0o777).toBe(0o600);
@@ -751,7 +783,7 @@ describe("lifecycle commands", () => {
         ),
       ).toBe(true);
 
-      const applied = await run(gcCommand, h, "/lossless-gc --older-than 30 --apply");
+      const applied = await applyGc(h, " --older-than 30");
       expect(applied).toContain("removed 1 of 1");
       expect(existsSync(h.sidecars.pathFor("ses_gc_wal"))).toBe(true);
       expect(existsSync(h.sidecars.pathFor("ses_gc_old"))).toBe(false);

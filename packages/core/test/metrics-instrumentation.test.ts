@@ -271,6 +271,25 @@ test("metrics: a skipped attempt and the replacement it allows both carry a dura
   }
 });
 
+test("metrics: a short text that stands there whole is told from a cut one", async () => {
+  for (const [text, isWhole] of [
+    ["ok", true],
+    ["x".repeat(4_000), undefined],
+  ] as const) {
+    const s = new LcmStore(":memory:");
+    const rows: MetricRecord[] = [];
+    // An answer that is never shorter than what it was asked about.
+    const llm: LlmComplete = Object.assign(async () => "a long answer ".repeat(400), {
+      metrics: (record: MetricRecord) => rows.push(record),
+    });
+    await storedPass(s, { span: [{ entryId: "e1", role: "user", text }], targetTokens: 10 }, llm);
+    const [row, ...more] = collected(rows, "summary-fallback-stored");
+    assert.deepEqual(more, []);
+    assert.equal(row!.isWhole, isWhole);
+    s.close();
+  }
+});
+
 test("metrics: a mechanical fallback and an oversized node name the row they stored", async () => {
   const s = new LcmStore(":memory:");
   const rows: MetricRecord[] = [];

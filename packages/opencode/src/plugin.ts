@@ -9,6 +9,7 @@ import {
   SUMMARIZER_PASS_TOKENS,
   createWindowLookup,
   LcmStore,
+  ListedStores,
   makeLlm,
   makeRedactConfigAdapter,
   packageVersionNear,
@@ -311,10 +312,13 @@ export async function setupOpencodeLossless(
     }),
   );
 
+  // The host can ask for the commands again at any time, and these have to outlive that.
+  const healingSessions = new Set<string>();
+  const gcListed = new ListedStores();
   registrations.push(
     await ctx.command.transform((editor) => {
-      const healingSessions = new Set<string>();
       const lifecycle: LifecycleDeps = {
+        gcListed,
         sidecars,
         history: (sessionID) => ctx.session.context({ sessionID }),
         options: {

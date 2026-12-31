@@ -150,6 +150,7 @@ const BOOLEAN_FIELDS = [
   "dryRun",
   "tainted",
   "sourceClipped",
+  "isWhole",
 ] as const;
 
 type AssertNever<T extends never> = T;
@@ -262,6 +263,23 @@ function causesOf(rows: readonly MetricsEvent[]): string {
     .join(", ");
 }
 
+/** A summary that is only a cut text. A short text that stands there whole is none. */
+export function isFallback(row: { readonly kind?: unknown; readonly isWhole?: unknown }): boolean {
+  return row.kind === "summary-fallback-stored" && row.isWhole !== true;
+}
+
+/** Says what the fallbacks do not count, or nothing. */
+export function keptWholeLine(
+  rows: ReadonlyArray<{ readonly kind?: unknown; readonly isWhole?: unknown }>,
+): string {
+  const count = rows.filter(
+    (row) => row.kind === "summary-fallback-stored" && row.isWhole === true,
+  ).length;
+  return count === 0
+    ? ""
+    : `${count} short ${count === 1 ? "text" : "texts"} kept whole, because no summary was shorter`;
+}
+
 export function buildReport(events: readonly MetricsEvent[]): string {
   const decisions = events.filter((e) => e.event === "lcm" && e.kind === "context-decision");
   const swaps = events.filter((e) => e.event === "lcm" && e.kind === "swap-applied");
@@ -273,7 +291,7 @@ export function buildReport(events: readonly MetricsEvent[]): string {
       (e.kind === "summarizer-error" ||
         e.kind === "summarizer-capped" ||
         e.kind === "summarizer-fallback" ||
-        e.kind === "summary-fallback-stored" ||
+        isFallback(e) ||
         e.kind === "compaction-error" ||
         e.kind === "compaction-stale" ||
         e.kind === "compaction-abandoned"),
@@ -496,13 +514,12 @@ export function buildReport(events: readonly MetricsEvent[]): string {
     const writeCount = events.filter(
       (e) => e.event === "lcm" && (e.kind === "summary-stored" || e.kind === "summary-replaced"),
     ).length;
-    const fallbacks = events.filter(
-      (e) => e.event === "lcm" && e.kind === "summary-fallback-stored",
-    ).length;
+    const fallbacks = events.filter((e) => e.event === "lcm" && isFallback(e)).length;
+    const keptWhole = keptWholeLine(events.filter((e) => e.event === "lcm"));
     lines.push("");
     lines.push(
       writeCount > 0
-        ? `Level-3 fallback share: ${fallbacks} of ${writeCount} stored-node writes (${((fallbacks / writeCount) * 100).toFixed(1)}%).`
+        ? `Level-3 fallback share: ${fallbacks} of ${writeCount} stored-node writes (${((fallbacks / writeCount) * 100).toFixed(1)}%).${keptWhole === "" ? "" : ` No failure: ${keptWhole}.`}`
         : "Level-3 fallback share: no stored-node writes in these rows.",
     );
     const slowest = nodeRows.reduce((best, node) => (node.ms > best.ms ? node : best));

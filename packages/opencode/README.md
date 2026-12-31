@@ -50,7 +50,7 @@ the last compaction, and puts a store that an older version filled in the wrong 
 /lossless-import    # restore rows from an export
 /lossless-diagnose  # redacted, pasteable diagnostics block; --save writes it at mode 0600
 /lossless-migrate   # upgrade older-schema sidecars in place (dry-run by default)
-/lossless-gc        # list sidecars not used for 30 days whose session is gone; --apply exports and deletes them
+/lossless-gc        # list sidecars not used for 30 days whose session is gone; then --apply exports and deletes what was listed
 /lossless-dump      # read-only dump of this session's sidecar; --include-removed keeps removed rows, --save writes mode 0600
 ```
 

@@ -337,6 +337,7 @@ export async function runCompaction(
           sourceChars,
           inserted.id,
           emit,
+          truncated === plain,
         );
       }
       return;
@@ -349,6 +350,7 @@ export async function runCompaction(
       sourceChars,
       inserted.id,
       emit,
+      truncated === plain,
     );
     into.stored.push(inserted.id);
     mechanicalLeafCount++;
@@ -451,6 +453,7 @@ export async function runCompaction(
       const stored = storedSummaryText(text, level, redact, notes);
       const tokens = estimateTokens(stored);
       const quality = leafQuality(level, sourceClipped || mixedSkipped);
+      const isWhole = isKeptWhole(answer) && !sourceClipped && !mixedSkipped && refs.length === 0;
       const inserted = store.insertSummary({
         kind: "leaf",
         text: stored,
@@ -511,6 +514,7 @@ export async function runCompaction(
             sourceChars,
             inserted.id,
             emit,
+            isWhole,
           );
         }
         return;
@@ -523,6 +527,7 @@ export async function runCompaction(
         sourceChars,
         inserted.id,
         emit,
+        isWhole,
       );
       if (tokens > targetTokens || answer.retried) {
         reportOversize(
@@ -625,6 +630,7 @@ export async function runCompaction(
     const stored = storedSummaryText(text, level, redact, notes);
     const tokens = estimateTokens(stored);
     const quality = condensedQuality(level, group);
+    const isWhole = answer !== null && isKeptWhole(answer);
     const inserted = store.insertSummary({
       kind: "condensed",
       text: stored,
@@ -674,13 +680,31 @@ export async function runCompaction(
         )
       ) {
         if (mechanicalGroup) mechanicalCondensedCount++;
-        reportFallbackStored("condensed", level, session, span, sourceChars, inserted.id, emit);
+        reportFallbackStored(
+          "condensed",
+          level,
+          session,
+          span,
+          sourceChars,
+          inserted.id,
+          emit,
+          isWhole,
+        );
         return inserted.id;
       }
       return undefined;
     }
     if (mechanicalGroup) mechanicalCondensedCount++;
-    reportFallbackStored("condensed", level, session, span, sourceChars, inserted.id, emit);
+    reportFallbackStored(
+      "condensed",
+      level,
+      session,
+      span,
+      sourceChars,
+      inserted.id,
+      emit,
+      isWhole,
+    );
     if (!mechanicalGroup && answer && (tokens > targetTokens || answer.retried)) {
       reportOversize(
         "condensed",
@@ -770,6 +794,7 @@ export async function runCompaction(
         lone.text.length,
         lone.id,
         emit,
+        isKeptWhole(answer),
       );
       emit({
         event: "lcm",
@@ -996,6 +1021,7 @@ function reportFallbackStored(
   sourceChars: number,
   summaryId: number,
   emit: MetricsSink,
+  isWhole: boolean,
 ): void {
   if (level !== 3) return;
   emit({
@@ -1006,7 +1032,14 @@ function reportFallbackStored(
     span,
     sourceChars,
     summaryId,
+    ...(isWhole ? { isWhole } : {}),
   });
+}
+
+/** The model has answered, and no answer was shorter than the source. So the source stands
+ * there itself, without a cut. */
+function isKeptWhole({ level, isCut }: { level: SummaryLevel; isCut?: boolean }): boolean {
+  return level === 3 && isCut !== true;
 }
 
 function reportSkippedExisting(

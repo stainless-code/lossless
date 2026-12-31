@@ -162,6 +162,28 @@ export function exportThenDrop(path: string, exportTo: string): void {
   dropSidecarFiles(path);
 }
 
+/** What the last list of a gc has shown. Only that can be deleted: a session can go between
+ * the list and `--apply`, and nobody has seen its store then. */
+export class ListedStores {
+  #paths: ReadonlySet<string> = new Set();
+
+  show(stores: ReadonlyArray<{ readonly path: string }>): void {
+    this.#paths = new Set(stores.map(({ path }) => path));
+  }
+
+  /** The found ones that were listed, and how many were not. A list is good for once.
+   * Undefined when there is none. */
+  take<Store extends { readonly path: string }>(
+    found: readonly Store[],
+  ): { listed: Store[]; others: number } | undefined {
+    const paths = this.#paths;
+    this.#paths = new Set();
+    if (paths.size === 0) return undefined;
+    const listed = found.filter(({ path }) => paths.has(path));
+    return { listed, others: found.length - listed.length };
+  }
+}
+
 /** Close a store that was only looked into, without making it look used. After a
  * crash its log is still beside it, and whoever closes the store next folds the log
  * in, which sets the time of the file. The time is read last, so that what another
