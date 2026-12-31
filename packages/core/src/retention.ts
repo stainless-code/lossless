@@ -2,7 +2,9 @@ import { createHash } from "node:crypto";
 import { readdirSync, statSync, utimesSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 
+import { exportTranscript, writeWholeFile } from "./export.ts";
 import { folderIdentity, LcmStore, type SessionFileRecord } from "./store.ts";
+import { dropSidecarFiles } from "./util/sidecar-store.ts";
 
 export const SCRATCH_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
 /** A store used this recently is left alone. Pi writes a session's file only with
@@ -113,6 +115,12 @@ export function storeFate(store: DbFootprint, now: number): StoreFate {
   if (hashSessionPath(session.path) !== basename(store.name, ".db")) {
     return { kind: "kept", why: "names the session of another store" };
   }
+  return sessionFate(session, age);
+}
+
+/** Whether a session was deleted, or is only away for now. `age` is the time since the
+ * last use of its store. */
+export function sessionFate(session: SessionFileRecord, age: number): StoreFate {
   if (entryExists(session.path)) return { kind: "in-use" };
   const folder = dirname(session.path);
   if (!entryExists(folder)) return { kind: "kept", why: `the folder ${folder} is missing` };
@@ -137,6 +145,19 @@ export function storeFate(store: DbFootprint, now: number): StoreFate {
     reason: "session-gone",
     why: `its session file is gone: ${session.path}`,
   };
+}
+
+/** Write everything that is stored to a file, and only then delete the store. */
+export function exportThenDrop(path: string, exportTo: string): void {
+  const store = new LcmStore(path, { queryOnly: true });
+  let rows = "";
+  try {
+    rows = exportTranscript(store).toJSONL();
+  } finally {
+    store.close();
+  }
+  writeWholeFile(exportTo, `${rows}\n`);
+  dropSidecarFiles(path);
 }
 
 /** Close a store that was only looked into, without making it look used. After a

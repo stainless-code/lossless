@@ -21,8 +21,8 @@ import {
   checkIntegrity,
   depthStats,
   dbFootprint,
-  dropSidecarFiles,
   effectiveThresholds,
+  exportThenDrop,
   exportTranscript,
   importTranscript,
   undoneNote,
@@ -35,7 +35,6 @@ import {
   type FactConfig,
   type HealOutcome,
   type ThresholdConfig,
-  writeWholeFile,
 } from "lossless-core";
 
 import type { CommandDefinition, ModelRef, SessionMessageInfo } from "./host.ts";
@@ -691,16 +690,8 @@ export function gcCommand(deps: LifecycleDeps): CommandDefinition {
             kept.push({ id: ref.id, why });
             continue;
           }
-          const store = new LcmStore(ref.path, { queryOnly: true });
-          let rows = "";
-          try {
-            rows = exportTranscript(store).toJSONL();
-          } finally {
-            store.close();
-          }
           const exportedTo = `${exportBase}-${basename(ref.path, ".sqlite")}.jsonl`;
-          writeWholeFile(exportedTo, `${rows}\n`);
-          dropSidecarFiles(ref.path);
+          exportThenDrop(ref.path, exportedTo);
           removed++;
           deps.record({
             kind: "gc",

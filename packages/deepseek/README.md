@@ -180,12 +180,19 @@ is what goes to a summarizer.
 
 ## Commands
 
-| Command              | What it does                                                                                                                                                   |
-| -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `/lcm status`        | What is stored of this session and where, who wrote the summaries of its compactions, and what has gone wrong since `dsh` started                              |
-| `/lcm export [file]` | Writes the messages and summaries of this session to a file, not masked. Without a name it lands beside the stored sessions                                    |
-| `/lcm import <file>` | Takes such a file into a new session. The agent can then search and read it. It does not become part of the conversation                                       |
-| `/lcm gc`            | Lists the files of sessions that were deleted while the plugin was not running. `/lcm gc --apply` deletes them for good. It takes no session that still exists |
+| Command              | What it does                                                                                                                                                                        |
+| -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `/lcm status`        | What is stored of this session and where, who wrote the summaries of its compactions, and what has gone wrong since `dsh` started                                                   |
+| `/lcm export [file]` | Writes the messages and summaries of this session to a file, not masked. Without a name it lands beside the stored sessions                                                         |
+| `/lcm import <file>` | Takes such a file into a new session. The agent can then search and read it. It does not become part of the conversation                                                            |
+| `/lcm gc`            | Lists the files of sessions that were deleted while the plugin was not running. `/lcm gc --apply` writes what was listed to export files, one for each session, and then deletes it |
+
+`/lcm gc` takes a file only when it is certain that the session was deleted: its folder is gone,
+while the folder of its project is still the same one. So it takes nothing while the harness's
+folder is moved or not mounted, or when another machine or another home of `dsh` had the session too.
+A session with an empty or damaged log stays, and so does a copy that you made of a file. `/lcm gc`
+says how many files it keeps, and why. The export files lie beside the stored sessions and are not
+masked. `/lcm import` reads one into a new session. Delete them yourself if nothing should be left.
 
 They are there wherever the harness takes slash commands, such as in the web client. `dsh headless`
 and `dsh acp` take none. The harness has no place where a plugin can

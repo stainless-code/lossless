@@ -1,4 +1,4 @@
-/** The file stem for a session id, and back. The harness takes any text as an id and
+/** The file stem for a session id. The harness takes any text as an id and
  * writes its own folders almost this way (`encodeSegment` in
  * `dsh-session-persistence-jsonl`): two ids never share a name, and none leaves the
  * folder. Capitals are written as codes too, because macOS and Windows take `A` and `a`
@@ -22,13 +22,4 @@ export function stemOf(sessionId: string): string {
   }
   // Also `.x`: the harness does without it, but such a file would be hidden.
   return coded.startsWith(".") ? `~002E${coded.slice(1)}` : coded;
-}
-
-/** The id behind a stem, or undefined for one that is too long to be in the name, and
- * for a file that somebody else has named. */
-export function sessionIdOf(stem: string): string | undefined {
-  const id = stem.replace(/~([0-9A-F]{4})/g, (_, code: string) =>
-    String.fromCharCode(Number.parseInt(code, 16)),
-  );
-  return stemOf(id) === stem ? id : undefined;
 }

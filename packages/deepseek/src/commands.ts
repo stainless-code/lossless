@@ -1,6 +1,7 @@
 /** `/lcm`: what is stored of a session, and the files that it is stored in. */
 
-import { readFile } from "node:fs/promises";
+import { constants } from "node:buffer";
+import { readFile, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 
@@ -10,21 +11,23 @@ import type { Session } from "@deepseek-ai/dsh-session";
 import {
   closeUnused,
   dbFootprint,
-  dropSidecarFiles,
   errorText,
+  exportThenDrop,
   exportTranscript,
   LcmStore,
   listSidecarRefs,
   parseExport,
   readMetricRows,
-  RECENT_USE_MS,
+  type StoreFate,
   undoneNote,
+  UnreadablePlace,
   writeWholeFile,
 } from "lossless-core";
 
 import { expandPath } from "./default-sidecar-dir.ts";
-import { type Mirror, OWNER } from "./mirror.ts";
-import { sessionIdOf, stemOf } from "./sidecar-name.ts";
+import { fateOfSession, sessionNotedIn } from "./log-place.ts";
+import type { Mirror, SessionFiles } from "./mirror.ts";
+import { stemOf } from "./sidecar-name.ts";
 
 export interface CommandDeps {
   readonly dir: string;
@@ -35,17 +38,14 @@ export interface CommandDeps {
   readonly sessions: () => SessionFiles | undefined;
 }
 
-export interface SessionFiles {
-  readonly id: string | undefined;
-  has(sessionId: string): Promise<boolean>;
-}
-
 const USAGE = `/lcm status shows what is stored of this session.
 /lcm export [file] writes it to a file, word for word.
 /lcm import <file> takes over such a file into a new session.
 /lcm gc lists the files of deleted sessions, and /lcm gc --apply deletes them.`;
 
 export function registerCommand(ctx: Context, deps: CommandDeps): void {
+  /** What the last `/lcm gc` has shown. */
+  const listed = new Set<string>();
   ctx.effect(() =>
     ctx.commands.register({
       name: "lcm",
@@ -53,7 +53,7 @@ export function registerCommand(ctx: Context, deps: CommandDeps): void {
       input: { hint: "status | export [file] | import <file> | gc [--apply]" },
       handler: async (invocation) => {
         try {
-          return await run(deps, invocation);
+          return await run(deps, listed, invocation);
         } catch (error) {
           return { kind: "error", text: `It did not work: ${errorText(error)}` };
         }
@@ -62,7 +62,11 @@ export function registerCommand(ctx: Context, deps: CommandDeps): void {
   );
 }
 
-function run(deps: CommandDeps, { agent, rawInput }: CommandInvocation): Promise<CommandResult> {
+function run(
+  deps: CommandDeps,
+  listed: Set<string>,
+  { agent, rawInput }: CommandInvocation,
+): Promise<CommandResult> {
   const { session } = agent;
   const [, name = "", rest = ""] = /^\s*(\S*)\s*([\s\S]*?)\s*$/.exec(rawInput) ?? [];
   switch (name) {
@@ -74,7 +78,7 @@ function run(deps: CommandDeps, { agent, rawInput }: CommandInvocation): Promise
     case "import":
       return importFrom(deps, session, rest);
     case "gc":
-      return gc(deps, rest);
+      return gc(deps, listed, rest);
     default:
       return Promise.resolve(failed(`There is no /lcm ${name}.\n${USAGE}`));
   }
@@ -143,7 +147,7 @@ async function exportTo(
 ): Promise<CommandResult> {
   const store = await mirror.readable(session);
   if (store === undefined) return failed(NOTHING);
-  const stamp = new Date().toISOString().replace(/[:.]/g, "-");
+  const stamp = stampOf(new Date());
   const target =
     file === "" ? join(dir, `export-${stemOf(session.id)}-${stamp}.jsonl`) : pathOf(session, file);
   const all = exportTranscript(store);
@@ -159,7 +163,15 @@ async function importFrom(
   file: string,
 ): Promise<CommandResult> {
   if (file === "") return failed("Name a file that /lcm export has written: /lcm import <file>");
-  const parsed = parseExport(await readFile(pathOf(session, file), "utf8"));
+  const path = pathOf(session, file);
+  const { size } = await stat(path);
+  // It is read as one text, and Node has none that is longer.
+  if (size > constants.MAX_STRING_LENGTH) {
+    return failed(
+      `Nothing was imported: the file has ${sizeOf(size)}, and at most ${sizeOf(constants.MAX_STRING_LENGTH)} can be read.`,
+    );
+  }
+  const parsed = parseExport(await readFile(path, "utf8"));
   if ("error" in parsed) return failed(`Nothing was imported: ${parsed.error}.`);
   const result = await mirror.import(session, parsed.rows);
   if (result === undefined) {
@@ -175,89 +187,127 @@ async function importFrom(
 
 /** The harness says when a session is deleted, and its sidecar goes then. This is for
  * those that were deleted while the plugin was not there. */
-async function gc({ dir, mirror, sessions }: CommandDeps, rest: string): Promise<CommandResult> {
+async function gc(deps: CommandDeps, listed: Set<string>, rest: string): Promise<CommandResult> {
   if (rest !== "" && rest !== "--apply") return failed(`/lcm gc takes only --apply.`);
-  const files = sessions();
-  if (files?.id === undefined) {
+  const files = deps.sessions();
+  if (files === undefined) {
     return failed("The harness does not say which sessions it has, so nothing can be deleted.");
   }
   const gone: Array<{ id: string; path: string; size: number }> = [];
   const kept = new Map<string, number>();
-  for (const { id: stem, path } of listSidecarRefs(dir)) {
-    const id = sessionIdOf(stem);
-    if (id !== undefined && mirror.has(id)) continue;
-    const why = await keptBecause(files, id, path);
-    if (why === undefined && id !== undefined) {
-      gone.push({ id, path, size: dbFootprint(path)?.sizeBytes ?? 0 });
-    } else if (why !== undefined) kept.set(why, (kept.get(why) ?? 0) + 1);
+  for (const { id: stem, path } of listSidecarRefs(deps.dir)) {
+    const fate = await fateOf(deps.mirror, files, stem, path);
+    if (fate.why === undefined) {
+      gone.push({ id: fate.id, path, size: dbFootprint(path)?.sizeBytes ?? 0 });
+    } else kept.set(fate.why, (kept.get(fate.why) ?? 0) + 1);
   }
   const others = [...kept].map(
     ([why, count]) => `Kept: ${countOf(count, "file")}, because ${why}.`,
   );
-  if (gone.length === 0) return done(["Nothing to delete.", ...others].join("\n"));
   if (rest === "") {
-    const list = gone.slice(0, 20).map(({ id, size }) => `- ${id}, ${sizeOf(size)}`);
-    const more = gone.length > 20 ? [`- and ${gone.length - 20} more`] : [];
+    listed.clear();
+    if (gone.length === 0) return done(["Nothing to delete.", ...others].join("\n"));
+    for (const { path } of gone) listed.add(path);
+    const list = gone.map(({ id, size }) => `- ${id}, ${sizeOf(size)}`);
     const all = `${countOf(gone.length, "file")} of deleted sessions, ${sizeOf(sumOf(gone))}:`;
     return done(
-      [all, ...list, ...more, ...others, "/lcm gc --apply deletes them for good."].join("\n"),
+      [
+        all,
+        ...list,
+        ...others,
+        "/lcm gc --apply writes each one to a file with its messages and summaries, and then deletes it.",
+      ].join("\n"),
     );
   }
+  // What nobody has seen in the list is not deleted.
+  if (listed.size === 0) {
+    return failed("Nothing was deleted. Look first at what /lcm gc lists, and then apply it.");
+  }
+  // One file for each, because `/lcm import` reads one session from a file.
+  const exportBase = join(deps.dir, `export-gc-${stampOf(new Date())}`);
   const deleted: typeof gone = [];
   const problems: string[] = [];
+  const fresh = gone.filter(({ path }) => !listed.has(path));
   for (const one of gone) {
+    if (!listed.has(one.path)) continue;
     try {
       // It can have come back while the others were looked at.
-      const why = mirror.has(one.id) ? "it is open" : await keptBecause(files, one.id, one.path);
+      const { why } = await fateOf(deps.mirror, files, stemOf(one.id), one.path);
       if (why !== undefined) problems.push(`- ${one.id}: ${why}`);
       else {
-        dropSidecarFiles(one.path);
+        exportThenDrop(one.path, `${exportBase}-${stemOf(one.id)}.jsonl`);
         deleted.push(one);
       }
     } catch (error) {
       problems.push(`- ${one.id}: ${errorText(error)}`);
     }
   }
+  listed.clear();
   return done(
     [
       `${countOf(deleted.length, "file")} deleted, ${sizeOf(sumOf(deleted))}.`,
+      ...(deleted.length === 0
+        ? []
+        : [
+            `Before that, each one was written to ${shown(exportBase)}-<session>.jsonl, not masked. /lcm import <file> brings its messages and summaries back into a new session. Delete these files too if nothing should be left.`,
+          ]),
       ...(problems.length === 0 ? [] : ["Not deleted:", ...problems]),
+      ...(fresh.length === 0
+        ? []
+        : [`Not deleted: ${countOf(fresh.length, "file")} that /lcm gc did not list before.`]),
       ...others,
     ].join("\n"),
   );
 }
 
-/** Why a sidecar stays. Only one goes whose session this very store of the harness had,
- * and does not have any more. */
-async function keptBecause(
+type Fate = { readonly id: string; readonly why?: undefined } | { readonly why: string };
+
+const EXISTS = "the session still exists";
+
+/** Whether a sidecar may go, and otherwise why it stays. */
+async function fateOf(
+  mirror: Mirror,
   files: SessionFiles,
-  sessionId: string | undefined,
+  stem: string,
   path: string,
-): Promise<string | undefined> {
-  if (sessionId === undefined) return "the name does not say which session it is from";
+): Promise<Fate> {
+  // Before the look into it, which can leave files with a time of now.
   const lastUse = dbFootprint(path)?.modifiedAt;
-  if (lastUse === undefined) return "it cannot be read";
-  try {
-    if (await files.has(sessionId)) return "the session still exists";
-  } catch {
-    return "the harness could not say whether the session exists";
+  if (lastUse === undefined) return { why: UNREADABLE };
+  const { id, fate } = lookInto(path, Date.now() - lastUse);
+  // A copy that somebody made of a sidecar has a name of its own.
+  if (id === undefined || stemOf(id) !== stem) {
+    return { why: fate.kind === "kept" && id === undefined ? fate.why : "it is a copy" };
   }
-  if (ownerOf(path) !== files.id) return "another home folder of dsh had the session";
-  // Another dsh can have a session open that it has not written yet.
-  if (Date.now() - lastUse < RECENT_USE_MS) return "it was used in the last 24 hours";
-  return undefined;
+  if (mirror.has(id)) return { why: "the session is open" };
+  try {
+    if (await files.has(id)) return { why: EXISTS };
+  } catch {
+    return { why: "the harness could not say whether the session exists" };
+  }
+  if (fate.kind === "removable") return { id };
+  return { why: fate.kind === "kept" ? fate.why : EXISTS };
 }
 
-function ownerOf(path: string): string | undefined {
+const UNREADABLE = "it cannot be read";
+
+function lookInto(path: string, age: number): { id: string | undefined; fate: StoreFate } {
   let store: LcmStore | undefined;
+  let id: string | undefined;
   try {
     store = new LcmStore(path, { queryOnly: true });
-    return store.note(OWNER);
-  } catch {
-    return undefined;
+    id = sessionNotedIn(store);
+    return { id, fate: fateOfSession(store, age) };
+  } catch (error) {
+    const why = error instanceof UnreadablePlace ? error.message : UNREADABLE;
+    return { id, fate: { kind: "kept", why } };
   } finally {
     if (store !== undefined) closeUnused(path, store);
   }
+}
+
+function stampOf(time: Date): string {
+  return time.toISOString().replace(/[:.]/g, "-");
 }
 
 function sumOf(files: ReadonlyArray<{ size: number }>): number {

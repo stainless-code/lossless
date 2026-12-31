@@ -223,8 +223,11 @@ async function writeFrom(
   // The engine is content with one summary of up to twice its budget.
   const summaries = textOfAll(nodes, summaryTokens) ?? textOfAll(nodes, 2 * summaryTokens);
   if (summaries === undefined) return leave("too-long");
-  const howTo = howToRead((options.tools ?? []).map((tool) => tool.name)) ?? "";
-  const text = [before, howTo, summaries].filter((part) => part !== "").join("\n\n");
+  const howTo = howToRead(
+    (options.tools ?? []).map((tool) => tool.name),
+    systemPromptOf(options),
+  );
+  const text = [before, howTo ?? "", summaries].filter((part) => part !== "").join("\n\n");
   // The harness refuses a checkpoint that saves nothing.
   if (estimateTokens(text) >= tokensIn(options.messages) / 2) return { reason: "not-smaller" };
   markAsOurs(store, text);
@@ -234,6 +237,13 @@ async function writeFrom(
     summaryIds: nodes.map((node) => node.id),
     waited: hasToAsk,
   };
+}
+
+function systemPromptOf({ system = "", messages }: Pick<GenerateOptions, "system" | "messages">) {
+  const said = messages.flatMap((one) =>
+    one.role === "system" ? [JSON.stringify(one.content)] : [],
+  );
+  return [system, ...said].join("\n");
 }
 
 /** What the messages of a request take, without the prompt and the question at its end. */
