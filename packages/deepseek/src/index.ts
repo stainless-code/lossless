@@ -1,5 +1,6 @@
 import type { Context } from "@deepseek-ai/cordis";
 import type {} from "@deepseek-ai/dsh-session";
+import type {} from "@deepseek-ai/dsh-workspace";
 import z from "@deepseek-ai/schemastery";
 
 import { defaultSidecarDir, expandPath } from "./default-sidecar-dir.ts";
@@ -29,11 +30,29 @@ export function apply(ctx: Context, config: Config): void {
     config.sidecarDir === undefined || config.sidecarDir.trim().length === 0
       ? defaultSidecarDir()
       : expandPath(config.sidecarDir);
-  const mirror = new Mirror({ dir, warn: (text) => ctx.logger.warn(text) });
+  const mirror = new Mirror({
+    dir,
+    // A session that the store has let go of was written before.
+    flush: async (session) => {
+      if (ctx.sessions.get(session.id) === session) await ctx.sessions.flush(session);
+    },
+    warn: (text) => {
+      ctx.logger.warn(text);
+      // After its start the harness shows its log to nobody. This reaches the terminal.
+      console.error(`${name}: ${text}`);
+    },
+  });
   ctx.effect(() => () => mirror.close(), "deepseek-lossless.mirror");
   ctx.on("session/created", (session) => mirror.read(session), { global: true });
   ctx.on("session/event", (session) => mirror.read(session), { global: true });
   ctx.on("session/disposed", (session) => void mirror.release(session), { global: true });
+  ctx.on(
+    "workspace/session-deleted",
+    async ({ sessionIds }) => {
+      for (const id of sessionIds) await mirror.forget(id);
+    },
+    { global: true },
+  );
   // Mounted while the harness runs: the sessions that are open already.
   for (const session of ctx.sessions.list()) mirror.read(session);
 }

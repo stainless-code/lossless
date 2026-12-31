@@ -3,27 +3,44 @@
  * start, in order, and an event only says that there is more to read. A plugin that
  * was installed late, a crash and a restart are therefore the same case. */
 
-import type { Session } from "@deepseek-ai/dsh-session";
-import { errorText, ingestEntries, SidecarStores } from "lossless-core";
+import type { Session, SessionEvent } from "@deepseek-ai/dsh-session";
+import { dropSidecarFiles, errorText, ingestEntries, SidecarStores } from "lossless-core";
 import type { IngestibleEntry, LcmStore } from "lossless-core";
 
-import { entryOf, type ToolNames } from "./entries.ts";
+import { type EntryReader, entryReader } from "./entries.ts";
+import { stemOf } from "./sidecar-name.ts";
 
 /** Events read at once. Between two pages the harness gets its turn. */
 const PAGE_EVENTS = 500;
+
+/** A write waits this long for another process that holds the file, and the harness
+ * stands still meanwhile. The messages are in its log, so nothing is lost by waiting
+ * for a better time instead. */
+const BUSY_MS = 250;
+
+/** The pause after a failure, twice as long after each further one. */
+const FIRST_PAUSE_MS = 5_000;
+const LONGEST_PAUSE_MS = 10 * 60_000;
 
 interface Followed {
   readonly session: Session;
   /** The first event that has not been read. */
   next: Session["seq"];
-  readonly toolNames: ToolNames;
+  readonly entries: EntryReader;
+  /** Whether the sidecar was compared with the whole log. */
+  isCompared: boolean;
   /** The reading under way. A second one never runs beside it. */
   reading: Promise<void> | undefined;
+  failures: number;
+  /** No reading before this time. */
+  pausedUntil: number;
 }
 
 export interface MirrorDeps {
   readonly dir: string;
-  /** Told once per session why nothing is being stored. */
+  /** Have the harness write a session to the disk. */
+  readonly flush: (session: Session) => Promise<unknown>;
+  /** Told once for each problem of a session. */
   readonly warn: (text: string) => void;
 }
 
@@ -43,16 +60,9 @@ export class Mirror {
   read(session: Session): void {
     if (this.#isClosed) return;
     const known = this.#followed.get(session.id);
-    const followed =
-      known?.session === session
-        ? known
-        : {
-            session,
-            next: 0 as Session["seq"],
-            toolNames: new Map(),
-            reading: undefined,
-          };
+    const followed = known?.session === session ? known : follow(session);
     this.#followed.set(session.id, followed);
+    if (Date.now() < followed.pausedUntil) return;
     followed.reading ??= this.#readOn(followed);
   }
 
@@ -67,60 +77,148 @@ export class Mirror {
     return this.#stores?.for(session.id);
   }
 
-  /** The harness has let go of a session: read the rest and close its sidecar. */
+  /** The harness has let go of a session: read the rest and close its sidecar. Never
+   * rejects, and neither does `forget`: nobody waits for them, and a rejection that
+   * nobody takes ends the harness. */
   async release(session: Session): Promise<void> {
     this.read(session);
     const followed = this.#followed.get(session.id);
-    await followed?.reading;
+    if (followed?.session === session) await this.#readRest(followed);
     // It may have been opened again in the meantime.
     if (this.#isClosed || this.#followed.get(session.id) !== followed) return;
     this.#followed.delete(session.id);
-    this.#stores?.release(session.id);
+    try {
+      this.#stores?.release(session.id);
+    } catch (error) {
+      this.#warnOnce(session.id, `Its sidecar could not be closed: ${errorText(error)}`);
+    }
+  }
+
+  /** Somebody has deleted a session for good, and with it what is stored of it. */
+  async forget(sessionId: string): Promise<void> {
+    const followed = this.#followed.get(sessionId);
+    this.#followed.delete(sessionId);
+    await followed?.reading;
+    // One with the same id can have been started since.
+    if (this.#followed.has(sessionId)) return;
+    try {
+      const stores = this.#open();
+      stores.release(sessionId);
+      dropSidecarFiles(stores.pathFor(sessionId));
+    } catch (error) {
+      this.#deps.warn(
+        `The harness deleted session ${sessionId}, but its stored messages could not be deleted: ${errorText(error)}`,
+      );
+    }
   }
 
   /** Read the rest of every session and close all sidecars. */
   async close(): Promise<void> {
     this.#isClosed = true;
-    for (const followed of this.#followed.values()) await followed.reading;
+    for (const followed of this.#followed.values()) await this.#readRest(followed);
     this.#stores?.close();
+  }
+
+  /** The last chance until somebody opens the session again, so also during a pause. */
+  async #readRest(followed: Followed): Promise<void> {
+    await followed.reading;
+    if (followed.next < followed.session.seq) await (followed.reading ??= this.#readOn(followed));
+  }
+
+  #open(): SidecarStores {
+    this.#stores ??= new SidecarStores({ dir: this.#deps.dir, stemOf, busyTimeoutMs: BUSY_MS });
+    return this.#stores;
   }
 
   /** One transaction per page: each one costs a write to the disk that is waited for. */
   #store(sessionId: string, entries: readonly IngestibleEntry[]): void {
-    this.#stores ??= new SidecarStores({ dir: this.#deps.dir });
-    const store = this.#stores.for(sessionId);
+    const store = this.#open().for(sessionId);
     const missing = entries.filter((entry) => !store.hasEntry(entry.entryId));
     if (missing.length > 0) store.transaction(() => ingestEntries(store, missing));
   }
 
+  /** The log is right about what was said. A message that it does not have was lost with
+   * a crash of the harness, or belongs to an older session of the same name. It stays
+   * readable, but counts as taken back: no summary may tell of it. */
+  #compare({ session, entries }: Followed): void {
+    const store = this.#stores?.peek(session.id);
+    // What this version cannot read is not gone.
+    if (store === undefined || entries.problems.size > 0) return;
+    const marks = store.entryMarks();
+    const gone = marks.filter(({ entryId, removed }) => !removed && !entries.has(entryId));
+    const back = marks.filter(({ entryId, removed }) => removed && entries.has(entryId));
+    store.setRemoved(
+      gone.map((mark) => mark.entryId),
+      Date.now(),
+    );
+    store.setRemoved(
+      back.map((mark) => mark.entryId),
+      null,
+    );
+  }
+
   async #readOn(followed: Followed): Promise<void> {
-    const { session, toolNames } = followed;
+    const { session, entries } = followed;
     try {
       // The session is not there yet while the harness announces it.
       await nextTurn();
       while (followed.next < session.seq) {
-        const events = await session.readEvents(
-          followed.next,
-          Math.min(followed.next + PAGE_EVENTS, session.seq) as Session["seq"],
-        );
-        const entries = events
-          .map((event) => entryOf(event, toolNames))
-          .filter((entry) => entry !== undefined);
-        if (entries.length > 0) this.#store(session.id, entries);
+        const end = Math.min(followed.next + PAGE_EVENTS, session.seq) as Session["seq"];
+        // First the harness, then the sidecar. A crash in between must not leave a
+        // message here that the session has lost.
+        try {
+          await this.#deps.flush(session);
+        } catch {
+          // Its disk does not work, which it says itself, or it is closing the session.
+          // Then the rest is read when it lets go of it.
+          this.#pause(followed);
+          return;
+        }
+        const events: readonly SessionEvent[] = await session.readEvents(followed.next, end);
+        if (events.length === 0) throw new Error("the harness gave no events for its own log");
+        const page = events.flatMap((event) => entries.read(event) ?? []);
+        if (page.length > 0) this.#store(session.id, page);
         followed.next = (followed.next + events.length) as Session["seq"];
         await nextTurn();
       }
+      if (!followed.isCompared) this.#compare(followed);
+      followed.isCompared = true;
+      followed.failures = 0;
+      for (const problem of entries.problems) this.#warnOnce(session.id, problem);
     } catch (error) {
-      // The place in the log is kept, so the next event tries again.
-      if (!this.#warned.has(session.id)) {
-        this.#warned.add(session.id);
-        this.#deps.warn(`Lossless could not store session ${session.id}: ${errorText(error)}`);
-      }
+      // The place in the log is kept, so nothing is missing once it works again.
+      this.#pause(followed);
+      this.#warnOnce(session.id, `Its messages cannot be stored now: ${errorText(error)}`);
     } finally {
       // In the same step as the last look at the log, or an event in between is missed.
       followed.reading = undefined;
     }
   }
+
+  #pause(followed: Followed): void {
+    const pause = Math.min(FIRST_PAUSE_MS * 2 ** followed.failures, LONGEST_PAUSE_MS);
+    followed.failures += 1;
+    followed.pausedUntil = Date.now() + pause;
+  }
+
+  #warnOnce(sessionId: string, problem: string): void {
+    const text = `Session ${sessionId}: ${problem}`;
+    if (this.#warned.has(text)) return;
+    this.#warned.add(text);
+    this.#deps.warn(text);
+  }
+}
+
+function follow(session: Session): Followed {
+  return {
+    session,
+    next: 0 as Session["seq"],
+    entries: entryReader(),
+    isCompared: false,
+    reading: undefined,
+    failures: 0,
+    pausedUntil: 0,
+  };
 }
 
 function nextTurn(): Promise<void> {

@@ -3,7 +3,7 @@
 
 import type { ContentBlock, Message } from "@deepseek-ai/dsh-llm";
 import type { SessionEvent } from "@deepseek-ai/dsh-session";
-import type { IngestibleEntry, LcmRole } from "lossless-core";
+import { errorText, type IngestibleEntry, type LcmRole } from "lossless-core";
 
 /** Tool names by call id. The answer to a call names only the call. */
 export type ToolNames = Map<string, string>;
@@ -27,6 +27,68 @@ export function entryOf(event: SessionEvent, toolNames: ToolNames): IngestibleEn
   const text = textOf(message, toolNames);
   if (text.trim().length === 0) return undefined;
   return { entryId: message.id, role: roleOf(message), text, timestamp: event.time };
+}
+
+/** Reads the log of one session, event by event and in order. */
+export interface EntryReader {
+  /** Reading an event again gives the same entry: a page that could not be stored is
+   * read once more. */
+  read(event: SessionEvent): IngestibleEntry | undefined;
+  /** Whether one of the events read so far gave this entry. */
+  has(entryId: string): boolean;
+  /** What could not be read, each kind once. The harness changes often, and a plugin
+   * that stores nothing any more must not look like one that works. */
+  readonly problems: ReadonlySet<string>;
+}
+
+export function entryReader(): EntryReader {
+  const toolNames: ToolNames = new Map();
+  const seen = new Map<string, number>();
+  const problems = new Set<string>();
+  return {
+    problems,
+    has: (entryId) => seen.has(entryId),
+    read(event) {
+      try {
+        const problem = strangenessOf(event);
+        if (problem !== undefined) problems.add(problem);
+        const entry = entryOf(event, toolNames);
+        if (entry === undefined) return undefined;
+        if (typeof entry.entryId !== "string" || entry.entryId === "") {
+          throw new Error("it has no id");
+        }
+        if ((seen.get(entry.entryId) ?? event.seq) !== event.seq) {
+          throw new Error("another message has the same id");
+        }
+        seen.set(entry.entryId, event.seq);
+        return entry;
+      } catch (error) {
+        problems.add(`A message (${event.type}) was not stored: ${errorText(error)}`);
+        return undefined;
+      }
+    },
+  };
+}
+
+const MESSAGES: ReadonlySet<string> = new Set([
+  "user/message",
+  "assistant/message",
+  "developer/message",
+  "tool/result",
+]);
+
+/** Whether a message comes in a form that this version does not know. */
+function strangenessOf(event: SessionEvent): string | undefined {
+  const { type, surfaceOp } = event as { type: string; surfaceOp?: unknown };
+  if (type === "system/message") return undefined;
+  if (!MESSAGES.has(type)) {
+    if (surfaceOp === undefined) return undefined;
+    return `Messages of a new kind (${type}) are not stored. This version does not know them.`;
+  }
+  const isKnown =
+    surfaceOp === "append" || (surfaceOp as { op?: unknown } | undefined)?.op === "replace";
+  if (isKnown) return undefined;
+  return `Messages (${type}) are not stored: the harness no longer says where they belong in a way that this version knows.`;
 }
 
 /** The message an event adds. The system prompt is not part of the conversation: the

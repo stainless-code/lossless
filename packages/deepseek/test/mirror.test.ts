@@ -1,11 +1,23 @@
-import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 
+import type { Agent } from "@deepseek-ai/dsh-agent";
 import { createUserMessage } from "@deepseek-ai/dsh-llm";
-import { sidecarPathFor } from "lossless-core";
-import { afterEach, expect, test } from "vite-plus/test";
+import { LcmStore, SidecarStores } from "lossless-core";
+import { afterEach, beforeEach, expect, test, vi } from "vite-plus/test";
 
-import { expectedIds, type Host, newHome, say, startHost, stored, until } from "./support/host.ts";
+import { sessionIdOf } from "../src/sidecar-name.ts";
+import {
+  expectedIds,
+  type Host,
+  newHome,
+  say,
+  sidecarOf,
+  startHost,
+  stored,
+  until,
+} from "./support/host.ts";
 
 const hosts: Host[] = [];
 const homes: string[] = [];
@@ -19,7 +31,13 @@ const start = async (path: string): Promise<Host> => {
   hosts.push(host);
   return host;
 };
+let onScreen: string[] = [];
+beforeEach(() => {
+  onScreen = [];
+  vi.spyOn(console, "error").mockImplementation((text: string) => void onScreen.push(text));
+});
 afterEach(async () => {
+  vi.useRealTimers();
   for (const host of hosts.splice(0)) await host.stop();
   for (const path of homes.splice(0)) rmSync(path, { recursive: true, force: true });
 });
@@ -124,6 +142,25 @@ test("a shortened tool result does not take the place of the full one", async ()
   expect(results.map((row) => row.text)).toEqual(["[tool:look]\nfound it all"]);
 });
 
+/** Lets the pause after a failure pass. */
+function later(): void {
+  vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + 60 * 60_000 });
+}
+
+/** A failure can come just after the clock was moved, and then another pause begins. */
+async function untilStored(host: Host, agent: Agent): Promise<void> {
+  for (;;) {
+    later();
+    await say(agent, "again");
+    const expected = await expectedIds(agent.session);
+    for (let look = 0; look < 20; look += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      const found = ids(host, agent.session.id);
+      if (found.length === expected.length) return expect(found).toEqual(expected);
+    }
+  }
+}
+
 test("a folder that cannot be used costs the session nothing, and is told once", async () => {
   const path = home();
   const host = await start(path);
@@ -131,17 +168,173 @@ test("a folder that cannot be used costs the session nothing, and is told once",
   const plugin = await host.install();
   const agent = await host.open("s");
   await say(agent, "one");
-  await say(agent, "two");
   await until(() => host.warnings.length > 0);
-  expect(host.warnings).toHaveLength(1);
-  expect(host.warnings[0]).toContain("Lossless could not store session s");
+  later();
+  await say(agent, "two");
   expect(host.model.requests).toHaveLength(2);
+  expect(host.warnings).toHaveLength(1);
+  expect(onScreen).toHaveLength(1);
+  expect(onScreen[0]).toContain("deepseek-lossless: Session s: Its messages cannot be stored now");
   // Once it can be used, the next message brings everything in.
   rmSync(join(path, "lossless"));
   mkdirSync(join(path, "lossless"));
-  await say(agent, "three");
+  await untilStored(host, agent);
   await plugin.dispose();
-  expect(ids(host, "s")).toEqual(await expectedIds(agent.session));
+});
+
+test("a file that another process holds does not hold up the session", async () => {
+  const host = await start(home());
+  const plugin = await host.install();
+  const agent = await host.open("s");
+  await say(agent, "one");
+  const expected = await expectedIds(agent.session);
+  await until(() => ids(host, "s").length === expected.length);
+  const other = new DatabaseSync(sidecarOf(host.dir, "s"));
+  other.exec("BEGIN IMMEDIATE");
+  const tries = vi.spyOn(LcmStore.prototype, "transaction");
+  for (let turn = 0; turn < 5; turn += 1) {
+    host.model.replies.push({ tool: "look", args: { what: "it" } });
+    await say(agent, `turn ${turn}`);
+    await until(() => onScreen.length > 0);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+  // It waits once, not for every event.
+  expect(tries).toHaveBeenCalledTimes(1);
+  tries.mockRestore();
+  expect(onScreen).toHaveLength(1);
+  other.exec("ROLLBACK");
+  other.close();
+  await untilStored(host, agent);
+  await plugin.dispose();
+});
+
+test("nothing is stored before the harness has it on its disk", async () => {
+  const host = await start(home());
+  const plugin = await host.install();
+  const agent = await host.open("s");
+  await say(agent, "one");
+  const known = (await expectedIds(agent.session)).length;
+  await until(() => ids(host, "s").length === known);
+  const atFlush: number[] = [];
+  host.ctx.on("session/flush", async () => {
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    atFlush.push(ids(host, "s").length);
+  });
+  agent.session.append(
+    "user/message",
+    createUserMessage({ content: [{ type: "text", text: "two" }], source: { kind: "user" } }),
+    { surfaceOp: "append" },
+  );
+  await plugin.dispose();
+  expect(atFlush[0]).toBe(known);
+  expect(ids(host, "s")).toHaveLength(known + 1);
+});
+
+test("a message that the log does not have is not part of the conversation", async () => {
+  const path = home();
+  const first = await start(path);
+  await first.install();
+  await say(await first.open("s"), "one");
+  await first.stop();
+  // Written by a version that did not wait for the harness, just before a crash.
+  const store = new LcmStore(sidecarOf(first.dir, "s"));
+  store.insertMessage({ entryId: "lost", role: "user", text: "lost", tokens: 1, timestamp: 1 });
+  store.close();
+  const second = await start(path);
+  const plugin = await second.install();
+  const agent = await second.resume("s");
+  await say(agent, "two");
+  await plugin.dispose();
+  const rows = stored(second.dir, "s");
+  expect(rows.filter((row) => row.removedAt !== undefined).map((row) => row.entryId)).toEqual([
+    "lost",
+  ]);
+  expect(rows.filter((row) => row.removedAt === undefined).map((row) => row.entryId)).toEqual(
+    await expectedIds(agent.session),
+  );
+});
+
+test("a harness that gives fewer events than asked, or none, does not hang the plugin", async () => {
+  const host = await start(home());
+  const agent = await host.open("s");
+  await say(agent, "one");
+  await say(agent, "two");
+  const { session } = agent;
+  const readEvents = session.readEvents.bind(session);
+  session.readEvents = async (from, to) => (await readEvents(from, to)).slice(0, 2);
+  const plugin = await host.install();
+  await plugin.dispose();
+  session.readEvents = async () => [];
+  const again = await host.install({ sidecarDir: join(host.dir, "other") });
+  await again.dispose();
+  session.readEvents = readEvents;
+  expect(ids(host, "s")).toEqual(await expectedIds(session));
+  expect(onScreen).toHaveLength(1);
+  expect(onScreen[0]).toContain("gave no events");
+});
+
+test("sessions whose ids look alike do not share a file, and none leaves the folder", async () => {
+  const host = await start(home());
+  const plugin = await host.install();
+  const alike = ["team.alpha", "team_alpha", "team:alpha", "team~003Aalpha", "../team", ".."];
+  const agents = await Promise.all(alike.map((id) => host.open(id)));
+  for (const agent of agents) await say(agent, `in ${agent.session.id}`);
+  await plugin.dispose();
+  for (const id of alike) {
+    const said = stored(host.dir, id).filter((row) => row.role === "user");
+    expect(said.map((row) => row.text)).toEqual([`in ${id}`]);
+  }
+  const files = readdirSync(host.dir).filter((name) => name.endsWith(".sqlite"));
+  expect(files).toHaveLength(alike.length);
+  const stems = files.map((name) => name.slice(0, -".sqlite".length));
+  expect(stems.map(sessionIdOf).toSorted()).toEqual(alike.toSorted());
+});
+
+test("a sidecar that cannot be closed or deleted does not end the harness", async () => {
+  const host = await start(home());
+  await host.install();
+  const handle = await host.ctx.agents.create({
+    sessionId: "s" as never,
+    agentOptions: { provider: "stand-in", model: "m" },
+  });
+  await say(handle.agent, "one");
+  const release = vi.spyOn(SidecarStores.prototype, "release").mockImplementation(() => {
+    throw new Error("it is stuck");
+  });
+  const unhandled: unknown[] = [];
+  const take = (error: unknown): void => void unhandled.push(error);
+  process.on("unhandledRejection", take);
+  await handle.dispose();
+  await until(() => onScreen.length === 1);
+  await host.ctx.parallel("workspace/session-deleted", { sessionIds: ["s"] as never });
+  await until(() => onScreen.length === 2);
+  release.mockRestore();
+  process.off("unhandledRejection", take);
+  expect(onScreen.join()).toMatch(/could not be closed.*could not be deleted/);
+  expect(unhandled).toEqual([]);
+});
+
+test("what the harness deletes is deleted here too, and nothing else", async () => {
+  const host = await start(home());
+  const plugin = await host.install();
+  const handle = await host.ctx.agents.create({
+    sessionId: "gone" as never,
+    agentOptions: { provider: "stand-in", model: "m" },
+  });
+  await say(handle.agent, "a secret");
+  const kept = await host.open("kept");
+  await say(kept, "stays");
+  await handle.dispose();
+  await until(() => existsSync(sidecarOf(host.dir, "gone")));
+  // One that the plugin has not opened since it was started belongs to it as well.
+  copyFileSync(sidecarOf(host.dir, "gone"), sidecarOf(host.dir, "older"));
+  await host.ctx.parallel("workspace/session-deleted", { sessionIds: ["gone", "older"] as never });
+  await until(() => !existsSync(sidecarOf(host.dir, "older")));
+  const left = readdirSync(host.dir).filter((name) => !name.startsWith("kept"));
+  expect(left).toEqual([]);
+  await plugin.dispose();
+  expect(ids(host, "kept")).toEqual(await expectedIds(kept.session));
+  expect(onScreen).toEqual([]);
 });
 
 test("a session that the harness closes keeps its last words, and can be opened again", async () => {
@@ -154,9 +347,9 @@ test("a session that the harness closes keeps its last words, and can be opened 
   await say(handle.agent, "last words");
   const expected = await expectedIds(handle.agent.session);
   await handle.dispose();
+  await until(() => ids(host, "s").length === expected.length);
   // SQLite removes this file when the last one closes the database.
-  await until(() => !existsSync(`${sidecarPathFor(host.dir, "s")}-wal`));
-  expect(ids(host, "s")).toEqual(expected);
+  await until(() => !existsSync(`${sidecarOf(host.dir, "s")}-wal`));
   const again = await host.resume("s");
   await say(again, "back");
   await plugin.dispose();

@@ -30,7 +30,7 @@ test("the harness finds the bundle, and its patch only adds our row", () => {
 
 test("the package names the versions of the harness it was built for", () => {
   // The harness reads this range alone, so peers would only be a second truth.
-  expect(manifest.engines["dsh"]).toBe(">=0.4.0-rc.2 <0.5.0-0");
+  expect(manifest.engines["dsh"]).toBe(">=0.4.0-rc.2 <0.4.1-0");
   expect(manifest.peerDependencies).toBeUndefined();
 });
 
