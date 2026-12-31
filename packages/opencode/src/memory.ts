@@ -47,6 +47,14 @@ export function notSaidIn(store: LcmStore, sessionID: string): string[] {
 /** The compaction that began when the sidecar had the whole session. */
 const ASKED = "asked-with-all";
 
+/** A text of ours has one in front that tells of messages which are missing here. Version
+ * 0.1.12 takes over such a text without saying so in its own. */
+const MISSING = "front-tells-more";
+
+export function noteFront(store: LcmStore, front: Front | undefined): void {
+  store.setNote(MISSING, front?.isWhole === false ? "" : null);
+}
+
 /** `outgoing` is the last compaction as the host sends it. Undefined when that one cannot
  * be put in front of anything. */
 export function memoryBefore(
@@ -86,7 +94,8 @@ function lookBack(
   // The mark is only on what this adapter wrote. A summary of the host can repeat ours.
   // What stands in front of ours can name summaries of another session.
   const own = summary.text.slice(summary.front?.chars ?? 0);
-  const nodes = mapped.checkpoint === undefined ? undefined : nodesOf(store, own);
+  const isKnown = summary.front !== undefined || store.note(MISSING) === undefined;
+  const nodes = mapped.checkpoint === undefined || !isKnown ? undefined : nodesOf(store, own);
   if (nodes !== undefined) {
     const end = Math.max(...nodes.map((node) => placeOf(node.lastEntryId)));
     const next = ids[end + 1];

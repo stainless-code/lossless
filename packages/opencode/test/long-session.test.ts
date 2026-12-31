@@ -330,6 +330,33 @@ describe("many compactions of one session", () => {
       expect(Math.max(...sizes)).toBeLessThan(8_000);
     }));
 
+  it("keep the text of the host when an older version has written one in between", () =>
+    withSession(async (session) => {
+      session.say(6);
+      await session.compact();
+      await session.stop();
+      session.say(6);
+      await session.compact();
+      await session.start();
+      session.say(6);
+      await session.compact();
+      // 0.1.12 puts the last one as it was sent in front of its own, and does not say so.
+      const sent = session.outgoing();
+      session.say(6);
+      await session.compact();
+      const last = session.last as { summary: string; metadata: Record<string, unknown> };
+      const { front, ...metadata } = last.metadata as { front: { chars: number } };
+      Object.assign(last, {
+        summary: `${sent}\n\n${last.summary.slice(front.chars)}`,
+        metadata,
+      });
+      for (let round = 1; round <= 4; round += 1) {
+        session.say(6);
+        const { isOurs, missing } = await session.compact();
+        expect({ round, isOurs, missing }).toEqual({ round, isOurs: true, missing: [] });
+      }
+    }));
+
   it("keep the text that came with a copy of another session", async () => {
     const first = new Session("ses_first");
     let copied: SessionMessageInfo | undefined;
