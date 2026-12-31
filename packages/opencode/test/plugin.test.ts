@@ -395,12 +395,12 @@ describe("setupOpencodeLossless", () => {
     expect(summaryText(dir, sessionID)).toBe("[lcm:truncated]\nmechanical");
   });
 
-  it("says before and after a repair that OpenCode's own summary keeps it out", async () => {
+  it("says before and after a repair that a window of the provider keeps it out", async () => {
     const dir = tempDir();
     const sessionID = "ses_heal_host";
     seedTruncatedSummary(dir, sessionID, `SOURCE-0 ${"z".repeat(700)}`);
     const model = { providerID: "test", id: "model" };
-    const own = { id: "c1", type: "compaction", status: "completed", summary: "## Objective" };
+    const own = { id: "c1", type: "compaction", status: "completed", summary: "", native: {} };
     const host = fakeHost(
       { sidecarDir: dir },
       {
@@ -414,7 +414,7 @@ describe("setupOpencodeLossless", () => {
       for (const text of ["/lossless-heal", "/lossless-heal --apply"]) {
         await command?.execute({ sessionID, prompt: { text }, delivery: "steer" } as never);
         const said = (host.prompts.at(-1) as { text: string }).text;
-        expect(said).toContain("OpenCode has written its own summary in this session");
+        expect(said).toContain("has compacted this session itself");
         expect(said).not.toContain("after the next compaction");
       }
     } finally {

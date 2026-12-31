@@ -108,7 +108,7 @@ export function pluginLabel(): string {
 
 const HEAL = "/lossless-heal --apply";
 const LEFT_TO_HOST =
-  "Not in a session in which OpenCode has written its own summary: there only the search tools read them.";
+  "Not in a session that the provider of your model has compacted itself: there only the search tools read them.";
 
 /** Wire lossless memory into an OpenCode v2 plugin context: mirror traffic into per-session sidecars and register recall tools plus lifecycle commands. Resolves to the cleanup that unregisters everything and closes the sidecars. */
 export async function setupOpencodeLossless(
