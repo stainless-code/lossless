@@ -1,11 +1,10 @@
 /** Which messages a checkpoint of the harness is about to stand for, told by its log. */
 
-import type {} from "@deepseek-ai/dsh-compaction/types";
 import type { RequestMessage } from "@deepseek-ai/dsh-llm";
 import type { Session, SessionEvent } from "@deepseek-ai/dsh-session";
 import type { IngestibleEntry } from "lossless-core";
 
-import { entryOf, type ToolNames } from "./entries.ts";
+import { checkpointTextOf, entryOf, type ToolNames } from "./entries.ts";
 
 export interface CheckpointSpan {
   /** A summary that somebody else wrote and what it stands for: the harness itself, when
@@ -71,10 +70,8 @@ function readLog(events: readonly SessionEvent[], isOurs: (summary: string) => b
   const summaries = new Map<number, string>();
   let foreign: ForeignSummary | undefined;
   for (const event of events) {
-    if (event.type === "compaction/summary") {
-      const texts = event.data.summary.map((block) => (block.type === "text" ? block.text : ""));
-      summaries.set(event.seq, texts.join("\n"));
-    }
+    const text = checkpointTextOf(event);
+    if (text !== undefined) summaries.set(event.seq, text);
     const id = messageId(event);
     if (id === undefined || reach.has(id)) continue;
     const op = (event as { surfaceOp?: unknown }).surfaceOp;

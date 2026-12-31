@@ -7,7 +7,8 @@ import type { Session, SessionEvent } from "@deepseek-ai/dsh-session";
 import { dropSidecarFiles, errorText, ingestEntries, SidecarStores } from "lossless-core";
 import type { IngestibleEntry, LcmStore } from "lossless-core";
 
-import { type EntryReader, entryReader } from "./entries.ts";
+import { checkpointTextOf, type EntryReader, entryReader } from "./entries.ts";
+import { hasToInherit, inherit } from "./inherit.ts";
 import { stemOf } from "./sidecar-name.ts";
 
 /** Events read at once. Between two pages the harness gets its turn. */
@@ -27,8 +28,10 @@ interface Followed {
   /** The first event that has not been read. */
   next: Session["seq"];
   readonly entries: EntryReader;
-  /** Whether the sidecar was compared with the whole log. */
+  /** Whether the whole log was read once, and the sidecar compared with it. */
   isCompared: boolean;
+  /** What the harness has copied from another session: messages, and checkpoints. */
+  readonly inherited: { readonly entryIds: string[]; readonly checkpoints: string[] };
   /** The reading under way. A second one never runs beside it. */
   reading: Promise<void> | undefined;
   failures: number;
@@ -157,32 +160,70 @@ export class Mirror {
     );
   }
 
+  async #inherit({ session, inherited }: Followed): Promise<void> {
+    const store = this.#stores?.peek(session.id);
+    if (!session.header.isSeeded || store === undefined || !hasToInherit(store)) return;
+    const { parentSession } = session.header;
+    const stores = this.#open();
+    const parentPath = parentSession === undefined ? undefined : stores.pathFor(parentSession);
+    const path = stores.pathFor(session.id);
+    try {
+      await inherit(store, { dir: this.#deps.dir, path, parentPath }, inherited);
+    } catch (error) {
+      if (store.isClosed) return;
+      this.#warnOnce(
+        session.id,
+        `The summaries of the session that it was forked from could not be taken over: ${errorText(error)}`,
+      );
+    }
+  }
+
+  /** Read up to the end of the log. False when that has to wait. */
+  async #readAll(followed: Followed): Promise<boolean> {
+    const { session, entries } = followed;
+    while (followed.next < session.seq) {
+      const end = Math.min(followed.next + PAGE_EVENTS, session.seq) as Session["seq"];
+      // First the harness, then the sidecar. A crash in between must not leave a
+      // message here that the session has lost.
+      try {
+        await this.#deps.flush(session);
+      } catch {
+        // Its disk does not work, which it says itself, or it is closing the session.
+        // Then the rest is read when it lets go of it.
+        this.#pause(followed);
+        return false;
+      }
+      const events: readonly SessionEvent[] = await session.readEvents(followed.next, end);
+      if (events.length === 0) throw new Error("the harness gave no events for its own log");
+      const page = events.flatMap((event) => {
+        const entry = entries.read(event);
+        if (!followed.isCompared && !session.isOwnSeq(event.seq)) {
+          if (entry !== undefined) followed.inherited.entryIds.push(entry.entryId);
+          const text = checkpointTextOf(event);
+          if (text !== undefined) followed.inherited.checkpoints.push(text);
+        }
+        return entry ?? [];
+      });
+      if (page.length > 0) this.#store(session.id, page);
+      followed.next = (followed.next + events.length) as Session["seq"];
+      await nextTurn();
+    }
+    return true;
+  }
+
   async #readOn(followed: Followed): Promise<void> {
     const { session, entries } = followed;
     try {
       // The session is not there yet while the harness announces it.
       await nextTurn();
-      while (followed.next < session.seq) {
-        const end = Math.min(followed.next + PAGE_EVENTS, session.seq) as Session["seq"];
-        // First the harness, then the sidecar. A crash in between must not leave a
-        // message here that the session has lost.
-        try {
-          await this.#deps.flush(session);
-        } catch {
-          // Its disk does not work, which it says itself, or it is closing the session.
-          // Then the rest is read when it lets go of it.
-          this.#pause(followed);
-          return;
-        }
-        const events: readonly SessionEvent[] = await session.readEvents(followed.next, end);
-        if (events.length === 0) throw new Error("the harness gave no events for its own log");
-        const page = events.flatMap((event) => entries.read(event) ?? []);
-        if (page.length > 0) this.#store(session.id, page);
-        followed.next = (followed.next + events.length) as Session["seq"];
-        await nextTurn();
+      // Again as long as something was said while this waited.
+      while (!followed.isCompared || followed.next < session.seq) {
+        if (!(await this.#readAll(followed))) return;
+        if (followed.isCompared) continue;
+        this.#compare(followed);
+        await this.#inherit(followed);
+        followed.isCompared = true;
       }
-      if (!followed.isCompared) this.#compare(followed);
-      followed.isCompared = true;
       followed.failures = 0;
       for (const problem of entries.problems) this.#warnOnce(session.id, problem);
     } catch (error) {
@@ -215,6 +256,7 @@ function follow(session: Session): Followed {
     next: 0 as Session["seq"],
     entries: entryReader(),
     isCompared: false,
+    inherited: { entryIds: [], checkpoints: [] },
     reading: undefined,
     failures: 0,
     pausedUntil: 0,

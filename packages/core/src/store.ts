@@ -94,6 +94,12 @@ export interface SummaryNode {
   thoroughTokens?: number;
 }
 
+/** A summary with everything it tells of, on its way into another store. */
+export interface AdoptedSummary extends Omit<SummaryNode, "createdAt" | "thoroughTokens"> {
+  readonly messageEntryIds: readonly string[];
+  readonly childSummaryIds: number[];
+}
+
 export interface EntrySpan {
   firstEntryId: string;
   lastEntryId: string;
@@ -1334,6 +1340,54 @@ export class LcmStore {
         this.stmts.insertProvenance.run(id, "summary", sid);
       for (const fid of s.fileIds ?? []) this.stmts.linkSummaryFile.run(id, fid);
       return { id, created: true, own: true };
+    });
+  }
+
+  /** Take over summaries of another store that holds the same messages. They keep their
+   * ids, because the conversation that both share names them by it. Only a store
+   * without summaries of its own can do that. */
+  adoptSummaries(adopted: readonly AdoptedSummary[]): void {
+    this.transaction(() => {
+      if (this.allSummaries().length > 0 || this.hasLiveRun()) {
+        throw new Error("lcm: a store with summaries of its own cannot adopt others");
+      }
+      const rows = this.rowsOf(adopted.flatMap((one) => one.messageEntryIds));
+      const ids = new Set(adopted.map((one) => one.id));
+      for (const one of adopted.toSorted((a, b) => a.id - b.id)) {
+        const messageIds = one.messageEntryIds.map((entryId) => rows.get(entryId));
+        const isWhole =
+          messageIds.every((id) => id !== undefined) &&
+          one.childSummaryIds.every((id) => ids.has(id));
+        if (!isWhole) throw new Error(`lcm: summary #${one.id} tells of something that is missing`);
+        this.reserveSummaryIds(one.id - 1);
+        const { id } = this.insertSummary({
+          kind: one.kind,
+          text: one.text,
+          tokens: one.tokens,
+          depth: one.depth,
+          firstEntryId: one.firstEntryId,
+          lastEntryId: one.lastEntryId,
+          quality: one.quality,
+          ...(one.thoroughText === undefined ? {} : { thoroughText: one.thoroughText }),
+          messageIds: messageIds.filter((row) => row !== undefined),
+          childSummaryIds: one.childSummaryIds,
+        });
+        if (id !== one.id) throw new Error(`lcm: summary #${one.id} could not keep its id`);
+      }
+    });
+  }
+
+  /** From now on, a new summary gets a higher id than this one. */
+  reserveSummaryIds(last: number): void {
+    this.transaction(() => {
+      this.db
+        .prepare(
+          "INSERT INTO sqlite_sequence (name, seq) SELECT 'summaries', 0 WHERE NOT EXISTS (SELECT 1 FROM sqlite_sequence WHERE name = 'summaries')",
+        )
+        .run();
+      this.db
+        .prepare("UPDATE sqlite_sequence SET seq = max(seq, ?) WHERE name = 'summaries'")
+        .run(last);
     });
   }
 
