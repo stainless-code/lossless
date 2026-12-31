@@ -35,7 +35,7 @@ const manifest = JSON.parse(text) as {
 };
 const tags = (await fromRegistry("-/package/@deepseek-ai/dsh/dist-tags")) as Record<string, string>;
 const offered = [...TAGS, EARLY].flatMap((tag) => tags[tag] ?? []);
-const newest = offered.toSorted(Bun.semver.order).at(-1);
+const newest = offered.toSorted((a, b) => Bun.semver.order(a, b)).at(-1);
 const version = process.argv[2] ?? newest;
 if (version === undefined) throw new Error("the registry names no version of dsh");
 const missed = TAGS.flatMap((tag) => tags[tag] ?? []).find(

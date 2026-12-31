@@ -175,7 +175,9 @@ export async function startHost(home: string): Promise<Host> {
     dir,
     warnings,
     install: async (config = { sidecarDir: dir }) => {
-      const fiber = await ctx.plugin(lossless, config);
+      // What waiting for it gives differs between versions of the harness.
+      const fiber = ctx.plugin(lossless, config);
+      await fiber;
       return { dispose: () => fiber.dispose() };
     },
     open: async (id) =>
