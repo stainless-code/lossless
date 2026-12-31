@@ -139,14 +139,16 @@ test("gc deletes the files of deleted sessions, and only when it is told to", as
   await install();
   const agent = await host.resume("open");
 
-  const before = readdirSync(host.dir).toSorted();
+  // Without the files that SQLite keeps beside an open one.
+  const sidecars = () => readdirSync(host.dir).filter((name) => name.endsWith(".sqlite"));
+  const before = sidecars();
   const { text } = await lcm(host, agent, "gc");
   expect(text).toContain("1 file of deleted sessions");
   expect(text).toContain("- gone,");
   expect(text).toContain("Kept: 1 file, because the session still exists.");
   expect(text).toContain("Kept: 1 file, because another home folder of dsh had the session.");
   expect(text).toContain("Kept: 1 file, because it was used in the last 24 hours.");
-  expect(readdirSync(host.dir).toSorted()).toEqual(before);
+  expect(sidecars()).toEqual(before);
 
   expect((await lcm(host, agent, "gc --all")).kind).toBe("error");
   expect((await lcm(host, agent, "gc --apply")).text).toContain("1 file deleted");
