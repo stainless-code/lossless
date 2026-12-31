@@ -187,9 +187,24 @@ const INGEST_PART = 500;
  * messages needs them together. In parts, so that another process gets its turn and a
  * stop in between keeps what is stored. The next call stores the rest. */
 export function ingestHistory(
-  store: IngestStore & { transaction<T>(fn: () => T): T },
+  store: HistoryStore,
   entries: readonly IngestibleEntry[],
-  opts?: { externalize?: { largeFileChars: number } },
+  opts?: IngestOptions,
+): IngestStats {
+  return ingestInParts(store, entries, INGEST_PART, opts);
+}
+
+type HistoryStore = IngestStore & {
+  readonly isInTransaction: boolean;
+  transaction<T>(fn: () => T): T;
+};
+type IngestOptions = { externalize?: { largeFileChars: number } };
+
+function ingestInParts(
+  store: HistoryStore,
+  entries: readonly IngestibleEntry[],
+  size: number,
+  opts: IngestOptions | undefined,
 ): IngestStats {
   const total: IngestStats = {
     inserted: 0,
@@ -198,8 +213,8 @@ export function ingestHistory(
     files: [],
     largeInline: [],
   };
-  for (let start = 0; start < entries.length; start += INGEST_PART) {
-    const part = entries.slice(start, start + INGEST_PART);
+  for (let start = 0; start < entries.length; start += size) {
+    const part = entries.slice(start, start + size);
     const stats = ingestPart(store, part, opts);
     total.inserted += stats.inserted;
     total.skipped += stats.skipped;
@@ -211,16 +226,18 @@ export function ingestHistory(
 }
 
 function ingestPart(
-  store: Parameters<typeof ingestHistory>[0],
+  store: HistoryStore,
   part: readonly IngestibleEntry[],
-  opts: Parameters<typeof ingestHistory>[2],
+  opts: IngestOptions | undefined,
 ): IngestStats {
   const isNew = part.some((entry) => isIngestible(entry) && !store.hasEntry(entry.entryId));
   if (!isNew) return ingestEntries(store, part, opts);
   try {
     return store.transaction(() => ingestEntries(store, part, opts));
-  } catch {
+  } catch (error) {
+    // Nothing is undone yet: the caller has a transaction open, and has to end it.
+    if (store.isInTransaction || part.length === 1) throw error;
     // One message that cannot be stored must not take those before it along.
-    return ingestEntries(store, part, opts);
+    return ingestInParts(store, part, 1, opts);
   }
 }

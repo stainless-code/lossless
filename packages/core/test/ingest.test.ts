@@ -348,14 +348,56 @@ test("what a part says about files counts once, also when the part was tried twi
   const store = new LcmStore(":memory:");
   const entries = history(3).map((entry) => ({ ...entry, fileHint: { path: "/a.txt" } }));
   const transaction = store.transaction.bind(store);
+  let commits = 0;
   store.transaction = (fn) =>
     transaction(() => {
-      fn();
-      throw new Error("the commit failed");
+      const value = fn();
+      if ((commits += 1) === 1) throw new Error("the commit failed");
+      return value;
     });
   const stats = ingestHistory(store, entries, { externalize: { largeFileChars: 1 } });
   assert.equal(stats.inserted, 3);
   assert.equal(stats.files.length, 3);
   assert.equal(store.messageCount(), 3);
+  store.close();
+});
+
+/** A file that cannot be stored, after its message was. */
+function refuseFiles(store: LcmStore): () => void {
+  const insertFile = store.insertFile.bind(store);
+  store.insertFile = () => {
+    throw new Error("no room for files");
+  };
+  return () => (store.insertFile = insertFile);
+}
+const FILES = { externalize: { largeFileChars: 1 } };
+
+test("a message whose file cannot be stored waits with it", () => {
+  const store = new LcmStore(":memory:");
+  const entries = history(3).map((entry, index) =>
+    index === 1 ? { ...entry, fileHint: { path: "/a.txt" } } : entry,
+  );
+  const allow = refuseFiles(store);
+  assert.throws(() => ingestHistory(store, entries, FILES), /no room for files/);
+  assert.deepEqual(
+    store.allMessages().map((row) => row.entryId),
+    ["e0"],
+  );
+  allow();
+  assert.equal(ingestHistory(store, entries, FILES).files.length, 1);
+  assert.equal(store.allFiles().length, 1);
+  assert.equal(store.messageCount(), 3);
+  store.close();
+});
+
+test("inside the transaction of a caller, a failure ends that transaction", () => {
+  const store = new LcmStore(":memory:");
+  const entries = history(2).map((entry) => ({ ...entry, fileHint: { path: "/a.txt" } }));
+  const allow = refuseFiles(store);
+  assert.throws(() => store.transaction(() => ingestHistory(store, entries, FILES)), /no room/);
+  assert.equal(store.messageCount(), 0);
+  allow();
+  assert.equal(ingestHistory(store, entries, FILES).inserted, 2);
+  assert.equal(store.allFiles().length, 2);
   store.close();
 });
