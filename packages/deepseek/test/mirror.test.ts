@@ -276,7 +276,19 @@ test("a harness that gives fewer events than asked, or none, does not hang the p
 test("sessions whose ids look alike do not share a file, and none leaves the folder", async () => {
   const host = await start(home());
   const plugin = await host.install();
-  const alike = ["team.alpha", "team_alpha", "team:alpha", "team~003Aalpha", "../team", ".."];
+  const long = "x".repeat(240);
+  const alike = [
+    "team.alpha",
+    "team_alpha",
+    "team:alpha",
+    "team~003Aalpha",
+    "../team",
+    "..",
+    "Team.alpha",
+    "TEAM.ALPHA",
+    long,
+    long.toUpperCase(),
+  ];
   const agents = await Promise.all(alike.map((id) => host.open(id)));
   for (const agent of agents) await say(agent, `in ${agent.session.id}`);
   await plugin.dispose();
@@ -287,7 +299,11 @@ test("sessions whose ids look alike do not share a file, and none leaves the fol
   const files = readdirSync(host.dir).filter((name) => name.endsWith(".sqlite"));
   expect(files).toHaveLength(alike.length);
   const stems = files.map((name) => name.slice(0, -".sqlite".length));
-  expect(stems.map(sessionIdOf).toSorted()).toEqual(alike.toSorted());
+  // As on a disk that takes `A` and `a` for the same.
+  expect(new Set(stems.map((stem) => stem.toLowerCase())).size).toBe(alike.length);
+  expect(stems.every((stem) => stem.length <= 200)).toBe(true);
+  const known = stems.map(sessionIdOf).filter((id) => id !== undefined);
+  expect(known.toSorted()).toEqual(alike.filter((id) => id.length < 200).toSorted());
 });
 
 test("a sidecar that cannot be closed or deleted does not end the harness", async () => {
