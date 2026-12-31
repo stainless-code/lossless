@@ -111,6 +111,12 @@ const ExpandQueryParams = Type.Object({
   entry_id: Type.Optional(
     Type.String({ description: "Read this one stored message: the entry id a grep hit names" }),
   ),
+  char_offset: Type.Optional(
+    Type.Integer({
+      minimum: 0,
+      description: "Where in the message named by entry_id to begin, in characters",
+    }),
+  ),
   session: Type.Optional(
     Type.String({
       description:
@@ -129,6 +135,7 @@ const ExpandQueryParams = Type.Object({
 function expandScope(params: {
   summary_id?: number;
   entry_id?: string;
+  char_offset?: number;
 }): RetrievalScope | string | undefined {
   if (params.summary_id !== undefined && params.entry_id !== undefined) {
     return "pass summary_id or entry_id, not both";
@@ -136,7 +143,11 @@ function expandScope(params: {
   if (params.summary_id !== undefined) return { kind: "summary", summaryId: params.summary_id };
   if (params.entry_id === undefined) return undefined;
   if (params.entry_id.length === 0) return "entry_id is empty";
-  return { kind: "entry", entryId: params.entry_id };
+  return {
+    kind: "entry",
+    entryId: params.entry_id,
+    ...(params.char_offset === undefined ? {} : { charOffset: params.char_offset }),
+  };
 }
 
 export interface ToolResultShape {

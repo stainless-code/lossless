@@ -575,7 +575,7 @@ test("expand query tool: returns findings with the arithmetic that produced them
 
 test("expand query tool: the call that a summary prints for a long message works as it is", async () => {
   const { store } = seedLeaf([`${"x".repeat(44_000)} build failed in step 7`]);
-  const part = { entryId: "e00", from: 8_000, to: 40_000, total: 44_024 };
+  const part = { entryId: "e00", from: 8_000, to: 40_000, total: 44_024, offset: 8_000 };
   const line = withUnread("text", { parts: [part], more: { messages: 0, missing: 0 } });
   const call = /lcm_expand_query\((\{.*\})\)\]/.exec(line)![1]!;
   const seen: string[] = [];
@@ -595,7 +595,8 @@ test("expand query tool: the call that a summary prints for a long message works
   const r = await tool.execute("t", JSON.parse(call), undefined, undefined, NO_CTX);
   assert.equal(r.details["stop"], "answered", r.content[0]!.text);
   assert.ok(seen[0]!.includes("What do characters 8,000 to 40,000 say?"));
-  assert.ok(seen[0]!.includes("e00"));
+  // The reader is given the call with the place, and need not work it out.
+  assert.match(seen[0]!, /lcm_expand \{id: \d+, entry_id: \\"e00\\", char_offset: 8000\}/);
   store.close();
 });
 

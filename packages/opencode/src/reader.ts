@@ -96,6 +96,8 @@ type Address =
   | {
       readonly kind: "entry";
       readonly entryId: string;
+      /** Where in the message to begin. */
+      readonly charOffset?: number;
     };
 
 export function createReader(deps: ReaderDeps): Reader {
@@ -304,10 +306,11 @@ function addressedLine(store: LcmStore, address: Address | undefined): string | 
     );
   }
   const leaf = store.coveringSummaryId(address.entryId);
+  const place = address.charOffset === undefined ? "" : `, char_offset: ${address.charOffset}`;
   const via =
     leaf === undefined
-      ? `No summary covers it yet, so read it with lcm_expand {entry_id: "${address.entryId}"} without an id.`
-      : `It is covered by summary #${leaf}, so lcm_expand {id: ${leaf}, entry_id: "${address.entryId}"} reads it.`;
+      ? `No summary covers it yet, so read it with lcm_expand {entry_id: "${address.entryId}"${place}} without an id.`
+      : `It is covered by summary #${leaf}, so lcm_expand {id: ${leaf}, entry_id: "${address.entryId}"${place}} reads it.`;
   return `Read entry ${address.entryId}. ${via}`;
 }
 
@@ -320,9 +323,14 @@ function addressProblem(store: LcmStore, address: Address | undefined): string |
       ? undefined
       : `no summary with id ${address.summaryId}`;
   }
-  return store.hasEntry(address.entryId)
-    ? undefined
-    : `no stored message with entry id ${address.entryId}`;
+  if (store.hasEntry(address.entryId)) return undefined;
+  const problem = `no stored message with entry id ${address.entryId}`;
+  // A fork begins with a copy of what its origin was told, ids included.
+  const [, origin] = /^(.+?):(?:prompt|text|tool|note):/.exec(address.entryId) ?? [];
+  if (origin === undefined) return problem;
+  const { entryId: entry_id, charOffset: char_offset } = address;
+  const call = JSON.stringify({ session: origin, entry_id, char_offset });
+  return `${problem} in this session. It is from session ${origin}: lcm_expand(${call}) reads it`;
 }
 
 function readAddress(args: Record<string, unknown>): Address | string | undefined {
@@ -338,7 +346,13 @@ function readAddress(args: Record<string, unknown>): Address | string | undefine
   }
   if (!hasEntry) return undefined;
   const entryId = nonEmptyString(args.entry_id);
-  return entryId === undefined ? "entry_id is empty" : { kind: "entry", entryId };
+  if (entryId === undefined) return "entry_id is empty";
+  const offset = args.char_offset;
+  return {
+    kind: "entry",
+    entryId,
+    ...(typeof offset === "number" && offset >= 0 ? { charOffset: Math.trunc(offset) } : {}),
+  };
 }
 
 function clampBudget(raw: unknown): number {
