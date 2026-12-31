@@ -8,3 +8,5 @@ another process (`busyTimeoutMs`).
 A store without summaries can take over those of another one that holds the same messages, under
 their ids (`adoptSummaries`, `reserveSummaryIds`). How a pass runs is part of the core now
 (`runPass`).
+
+`retrievalText` gives the text that an agent reads of a retrieval run.
