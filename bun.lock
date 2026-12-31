@@ -33,7 +33,7 @@
     },
     "packages/opencode": {
       "name": "opencode-lossless",
-      "version": "0.1.13",
+      "version": "0.1.14",
       "devDependencies": {
         "@opencode/ai": "2.6.7",
         "@opencode/plugin": "2.6.7",
