@@ -315,6 +315,48 @@ describe("lifecycle commands", () => {
     }
   });
 
+  it("gc uses up its list also when nothing is left to remove", async () => {
+    const states: Record<string, SessionState> = {};
+    const h = harness({ sessionState: (id) => Promise.resolve(states[id] ?? "gone") });
+    try {
+      seed(h.sidecars, SESSION, "the current session");
+      seedDetached(h.sidecars, "ses_back", "back again");
+      ageAll(h.sidecars, "ses_back", new Date(0));
+      await run(gcCommand, h, "/lossless-gc");
+      states["ses_back"] = "exists";
+      expect(await run(gcCommand, h, "/lossless-gc --apply")).toContain("nothing eligible");
+      states["ses_back"] = "gone";
+      expect(await run(gcCommand, h, "/lossless-gc --apply")).toContain("nothing was deleted. Run");
+      expect(existsSync(h.sidecars.pathFor("ses_back"))).toBe(true);
+    } finally {
+      h.sidecars.close();
+    }
+  });
+
+  it("gc names the command that deletes just what it has listed", async () => {
+    const h = harness();
+    try {
+      seed(h.sidecars, SESSION, "the current session");
+      for (const [id, days] of [
+        ["ses_old", 60],
+        ["ses_young", 10],
+      ] as const) {
+        seedDetached(h.sidecars, id, `the session ${id}`);
+        ageAll(h.sidecars, id, new Date(Date.now() - days * 86_400_000));
+      }
+      const printed = (text: string): string => /Run `(.+ --apply)`/.exec(text)![1]!;
+      const one = printed(await run(gcCommand, h, "/lossless-gc --session ses_young"));
+      expect(one).toBe("/lossless-gc --session ses_young --apply");
+      const both = await run(gcCommand, h, "/lossless-gc --older-than 7d");
+      expect(both).toContain("2 sidecar(s) removable");
+      expect(await run(gcCommand, h, printed(both))).toContain("removed 2 of 2");
+      const after = await run(gcCommand, h, "/lossless-gc --older-than 7 --apply");
+      expect(after).toContain("nothing eligible");
+    } finally {
+      h.sidecars.close();
+    }
+  });
+
   it("gc keeps the sidecar of a session that exists, or that the host cannot tell about", async () => {
     const states: Record<string, SessionState> = { ses_idle: "exists", ses_odd: "unknown" };
     const h = harness({ sessionState: (id) => Promise.resolve(states[id] ?? "gone") });
