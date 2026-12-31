@@ -430,6 +430,7 @@ export function registerLcmCommand(
           plan = retentionPlan({ dirs, liveDbPath: db, now: Date.now() });
         } catch (error) {
           if (!(error instanceof UnreadablePlace)) throw error;
+          if (apply) gcListed.take([]);
           ctx.ui.notify(
             `LCM gc stopped, nothing was deleted: ${error.message}. The sessions in there can still exist.`,
             "warning",
@@ -440,6 +441,8 @@ export function registerLcmCommand(
           plan.kept.length === 0
             ? ""
             : `\nKept, because it is not certain that the session is gone:\n${gcLines(plan.kept)}`;
+        // Also when nothing is left to remove: a list is good for one `--apply`.
+        const taken = apply ? gcListed.take(plan.removable) : undefined;
         if (!apply) gcListed.show(plan.removable);
         if (plan.removable.length === 0) {
           ctx.ui.notify(`LCM gc: nothing to remove.${kept}`, "info");
@@ -452,7 +455,6 @@ export function registerLcmCommand(
           );
           return;
         }
-        const taken = gcListed.take(plan.removable);
         if (taken === undefined) {
           ctx.ui.notify(
             "LCM gc: nothing was deleted. Run `/lcm gc` first and look at its list: `--apply` deletes only what stands there.",

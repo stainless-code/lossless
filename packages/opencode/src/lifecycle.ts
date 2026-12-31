@@ -651,7 +651,19 @@ export function gcCommand(deps: LifecycleDeps): CommandDefinition {
             : []),
         ].join("\n");
       };
+      // Also when nothing is left to remove: a list is good for one `--apply`. A session that
+      // the command names itself needs none.
+      const isFromList = apply && sessionId === undefined;
+      const taken = isFromList
+        ? deps.gcListed.take(candidates.map((one) => ({ path: one.ref.path, one })))
+        : undefined;
       if (!apply) deps.gcListed.show(candidates.map(({ ref }) => ref));
+      // With the flags of this one, or it would look for others than the ones in the list.
+      const flags = ["--session", "--older-than"].flatMap((name) => {
+        const value = valueOf(args, name);
+        return value === undefined ? [] : [name, value];
+      });
+      const again = ["/lossless-gc", ...flags, ...(force ? ["--force"] : [])].join(" ");
       if (candidates.length === 0) {
         await deps.prompt(
           input.sessionID,
@@ -669,19 +681,17 @@ export function gcCommand(deps: LifecycleDeps): CommandDefinition {
         );
         await deps.prompt(
           input.sessionID,
-          `LCM gc dry-run: ${candidates.length} sidecar(s) removable:\n${lines.join("\n")}${young === undefined ? "" : `\n${young}`}${recent.length === 0 ? "" : `\n${gcSkippedLine(recent)}`}${keptLines()}\nRun \`/lossless-gc --apply\` to export then delete them. Backups are never touched.`,
+          `LCM gc dry-run: ${candidates.length} sidecar(s) removable:\n${lines.join("\n")}${young === undefined ? "" : `\n${young}`}${recent.length === 0 ? "" : `\n${gcSkippedLine(recent)}`}${keptLines()}\nRun \`${again} --apply\` to export then delete them. Backups are never touched.`,
         );
         return;
       }
 
       let others = 0;
-      // A session that the command names itself needs no list.
-      if (sessionId === undefined) {
-        const taken = deps.gcListed.take(candidates.map((one) => ({ path: one.ref.path, one })));
+      if (isFromList) {
         if (taken === undefined) {
           await deps.prompt(
             input.sessionID,
-            "LCM gc: nothing was deleted. Run `/lossless-gc` first and look at its list: `--apply` deletes only what stands there.",
+            `LCM gc: nothing was deleted. Run \`${again}\` first and look at its list: \`--apply\` deletes only what stands there.`,
           );
           return;
         }

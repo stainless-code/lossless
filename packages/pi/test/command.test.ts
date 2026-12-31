@@ -7,6 +7,7 @@ import {
   mkdtempSync,
   readFileSync,
   readdirSync,
+  rmSync,
   statSync,
   utimesSync,
   writeFileSync,
@@ -304,6 +305,25 @@ test("command: gc --apply takes only what a list has shown", async () => {
     assert.match(notifications.at(-1)!, /removed 1 of 1[\s\S]*did not list them before: 1\./);
     assert.ok(!existsSync(shown), "the listed one is deleted");
     assert.ok(existsSync(later), "nobody has seen this one");
+    liveStore.close();
+  } finally {
+    env.restore();
+  }
+});
+
+test("command: gc uses up its list also when nothing is left to remove", async () => {
+  const { env, liveStore, handler, notifications } = bootstrap();
+  try {
+    const db = goneSession(env, "g1.jsonl", "ordinary history entry one");
+    await handler("gc");
+    const sessionFile = join(env.sessionsDir, "g1.jsonl");
+    writeFileSync(sessionFile, "{}\n");
+    await handler("gc --apply");
+    assert.match(notifications.at(-1)!, /nothing to remove/);
+    rmSync(sessionFile);
+    await handler("gc --apply");
+    assert.match(notifications.at(-1)!, /nothing was deleted\. Run `\/lcm gc` first/);
+    assert.ok(existsSync(db));
     liveStore.close();
   } finally {
     env.restore();
