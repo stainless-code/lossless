@@ -127,13 +127,15 @@ export class SidecarStores {
     });
   }
 
+  /** Close the held store of one session and forget it; its file stays on disk. */
+  release(sessionId: string): void {
+    this.stores.get(sessionId)?.close();
+    this.stores.delete(sessionId);
+  }
+
   /** Close the held store, forget it, and delete its database plus WAL and SHM files. */
   drop(sessionId: string): void {
-    const store = this.stores.get(sessionId);
-    if (store) {
-      store.close();
-      this.stores.delete(sessionId);
-    }
+    this.release(sessionId);
     dropSidecarFiles(this.pathFor(sessionId));
   }
 

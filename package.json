@@ -22,7 +22,7 @@
     "opencode:smoke": "bun scripts/opencode-smoke.ts",
     "opencode:compact": "bun scripts/opencode-compact.ts",
     "smoke:bun": "bun scripts/smoke-bun.ts",
-    "pack": "vp run --filter ./packages/core prepack && vp run --filter ./packages/pi prepack && vp run --filter ./packages/opencode prepack",
+    "pack": "vp run --filter ./packages/core prepack && vp run --filter ./packages/pi prepack && vp run --filter ./packages/opencode prepack && vp run --filter ./packages/deepseek prepack",
     "changeset": "changeset",
     "version": "changeset version && bun install && bun scripts/sync-skill-versions.ts && vp fmt packages/*/CHANGELOG.md",
     "release": "bun run release:check && changeset publish",
