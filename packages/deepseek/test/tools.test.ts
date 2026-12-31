@@ -154,7 +154,8 @@ test("what was compacted says how to read the rest, with the names that the agen
   await compacted();
   expect(await visible(agent.session)).toContain("`lcm_expand_query` answers a question");
   expect(howToRead(["lcm_grep", "bash"])).not.toContain("run_code");
-  expect(howToRead(["run_code"])).toContain("tools.lcm_grep(...)");
+  expect(howToRead(["run_code"], "tools.lcm_grep: (args")).toContain("tools.lcm_grep(...)");
+  expect(howToRead(["run_code"], "tools.read: (args")).toBeUndefined();
   expect(howToRead(["web_search"])).toBeUndefined();
   expect(howToRead([])).toBeUndefined();
 });

@@ -13,9 +13,9 @@ import {
 } from "lossless-core";
 
 import { checkpoints } from "./checkpoint.ts";
-import { registerCommand, type SessionFiles } from "./commands.ts";
+import { registerCommand } from "./commands.ts";
 import { defaultSidecarDir, expandPath } from "./default-sidecar-dir.ts";
-import { Mirror } from "./mirror.ts";
+import { Mirror, type SessionFiles } from "./mirror.ts";
 import { type PrepareOptions, Preparer } from "./prepare.ts";
 import { registerTools } from "./tools.ts";
 
@@ -126,6 +126,7 @@ export function apply(ctx: Context, config: Config): void {
     files = {
       id: sessionPersistence.persistenceId,
       has: async (id) => (await sessionPersistence.stat(id as Session["id"])) !== undefined,
+      logOf: async (id) => (await sessionPersistence.stat(id as Session["id"]))?.location?.path,
     };
   });
   const mirror = new Mirror({
@@ -134,7 +135,7 @@ export function apply(ctx: Context, config: Config): void {
     flush: async (session) => {
       if (ctx.sessions.get(session.id) === session) await ctx.sessions.flush(session);
     },
-    owner: () => files?.id,
+    sessions: () => files,
     warn,
   });
   const shared = {

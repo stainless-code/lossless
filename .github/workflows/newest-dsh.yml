@@ -36,6 +36,8 @@ jobs:
         uses: ./.github/actions/setup
         with:
           node-version: "26"
+          # It runs packages that nobody has looked at. The release must not get them.
+          cache: "false"
 
       - name: Take the newest dsh
         id: newest

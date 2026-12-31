@@ -40,10 +40,12 @@ const ONLY_THIS_SESSION = "LCM: these tools read only the session that calls the
 const QUERY = { type: "string", description: "FTS5 query: quoted phrases, AND/OR, prefix*" };
 
 /** Tells an agent how to get at the messages behind the summaries, with the names that it
- * can call. Undefined when it has none of the tools, as in the preset `chat`. */
-export function howToRead(toolNames: readonly string[]): string | undefined {
+ * can call. Undefined when it has none of the tools, as in the preset `chat`. What it can
+ * call in `run_code` stands only in the system prompt. */
+export function howToRead(toolNames: readonly string[], systemPrompt = ""): string | undefined {
   const isDirect = toolNames.includes("lcm_grep");
-  if (!isDirect && !toolNames.includes("run_code")) return undefined;
+  const isInCode = toolNames.includes("run_code") && systemPrompt.includes("tools.lcm_grep");
+  if (!isDirect && !isInCode) return undefined;
   const how = isDirect ? "" : " Call them in `run_code`, as `tools.lcm_grep(...)`.";
   return `The messages behind the summaries below are stored word for word. \`lcm_expand_query\` answers a question from them, \`lcm_grep\` finds them, and \`lcm_expand\` reads those of one summary by its number.${how}`;
 }

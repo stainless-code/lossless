@@ -3,6 +3,8 @@
  * start, in order, and an event only says that there is more to read. A plugin that
  * was installed late, a crash and a restart are therefore the same case. */
 
+import { existsSync } from "node:fs";
+
 import type { Session, SessionEvent } from "@deepseek-ai/dsh-session";
 import {
   dropSidecarFiles,
@@ -15,6 +17,7 @@ import type { ExportRow, ImportResult, IngestibleEntry, LcmStore } from "lossles
 
 import { checkpointTextOf, type EntryReader, entryReader } from "./entries.ts";
 import { adoptFrom, hasToInherit, inherit } from "./inherit.ts";
+import { isLeftElsewhere, noteLogPlace } from "./log-place.ts";
 import { stemOf } from "./sidecar-name.ts";
 
 /** Events read at once. Between two pages the harness gets its turn. */
@@ -29,8 +32,9 @@ const BUSY_MS = 250;
 const FIRST_PAUSE_MS = 5_000;
 const LONGEST_PAUSE_MS = 10 * 60_000;
 
-/** Which store of the harness has the session of a sidecar. */
-export const OWNER = "owner";
+/** How often, and how far apart, to look for the log of a session that ends. */
+const LAST_LOOKS = 50;
+const LOOK_EVERY_MS = 10;
 
 /** The ids of messages that came from an export, and that the log does not have. */
 const IMPORTED = "imported";
@@ -42,6 +46,8 @@ interface Followed {
   readonly entries: EntryReader;
   /** Whether the whole log was read once, and the sidecar compared with it. */
   isCompared: boolean;
+  /** Whether the sidecar says where the log lies. */
+  isPlaced: boolean;
   /** What the harness has copied from another session: messages, and checkpoints. */
   readonly inherited: { readonly entryIds: string[]; readonly checkpoints: string[] };
   /** The reading under way. A second one never runs beside it. */
@@ -51,12 +57,19 @@ interface Followed {
   pausedUntil: number;
 }
 
+export interface SessionFiles {
+  readonly id: string | undefined;
+  has(sessionId: string): Promise<boolean>;
+  /** The file of its log, once there is one. */
+  logOf(sessionId: string): Promise<string | undefined>;
+}
+
 export interface MirrorDeps {
   readonly dir: string;
   /** Have the harness write a session to the disk. */
   readonly flush: (session: Session) => Promise<unknown>;
-  /** The name of the harness's own store of sessions, which gets into every sidecar. */
-  readonly owner: () => string | undefined;
+  /** The harness's own store of sessions. */
+  readonly sessions: () => SessionFiles | undefined;
   /** Told once for each problem of a session. */
   readonly warn: (text: string, sessionId?: string) => void;
 }
@@ -67,6 +80,7 @@ export class Mirror {
   readonly #warned = new Set<string>();
   #stores: SidecarStores | undefined;
   #isClosed = false;
+  #hasNoPlaces = false;
 
   constructor(deps: MirrorDeps) {
     this.#deps = deps;
@@ -171,8 +185,11 @@ export class Mirror {
     if (this.#followed.has(sessionId)) return;
     try {
       const stores = this.#open();
+      const path = stores.pathFor(sessionId);
+      const isKept =
+        existsSync(path) && isLeftElsewhere(stores.for(sessionId), this.#deps.sessions()?.id);
       stores.release(sessionId);
-      dropSidecarFiles(stores.pathFor(sessionId));
+      if (!isKept) dropSidecarFiles(path);
     } catch (error) {
       this.#deps.warn(
         `The harness deleted session ${sessionId}, but its stored messages could not be deleted: ${errorText(error)}`,
@@ -191,6 +208,24 @@ export class Mirror {
   async #readRest(followed: Followed): Promise<void> {
     await followed.reading;
     if (followed.next < followed.session.seq) await (followed.reading ??= this.#readOn(followed));
+    if (!followed.isPlaced && !this.#hasNoPlaces) await this.#placeLate(followed);
+  }
+
+  /** The harness can still be writing the log of a session that it lets go of. */
+  async #placeLate(followed: Followed): Promise<void> {
+    const { id } = followed.session;
+    try {
+      for (let look = 0; look < LAST_LOOKS; look += 1) {
+        if (this.#stores?.peek(id) === undefined) return;
+        this.#place(followed, await this.#logOf(id));
+        if (followed.isPlaced) return;
+        await new Promise((resolve) => setTimeout(resolve, LOOK_EVERY_MS));
+      }
+      // Another kind of store than files. Every further session would wait in vain.
+      this.#hasNoPlaces = true;
+    } catch {
+      // Without the note, the sidecar is kept.
+    }
   }
 
   #open(): SidecarStores {
@@ -199,11 +234,7 @@ export class Mirror {
   }
 
   #sidecar(sessionId: string): LcmStore {
-    const isOpen = this.#stores?.peek(sessionId) !== undefined;
-    const store = this.#open().for(sessionId);
-    const owner = this.#deps.owner();
-    if (!isOpen && owner !== undefined && store.note(OWNER) !== owner) store.setNote(OWNER, owner);
-    return store;
+    return this.#open().for(sessionId);
   }
 
   /** One transaction per page: each one costs a write to the disk that is waited for. */
@@ -257,6 +288,24 @@ export class Mirror {
     }
   }
 
+  /** Where the log lies, for `/lcm gc`. Without a note about that, a sidecar is kept. */
+  async #logOf(sessionId: string): Promise<string | undefined> {
+    try {
+      return await this.#deps.sessions()?.logOf(sessionId);
+    } catch {
+      // The next reading asks again.
+      return undefined;
+    }
+  }
+
+  #place(followed: Followed, log: string | undefined): void {
+    const { id } = followed.session;
+    const store = this.#stores?.peek(id);
+    if (log === undefined || store === undefined) return;
+    noteLogPlace(store, id, this.#deps.sessions()?.id, log);
+    followed.isPlaced = true;
+  }
+
   /** Read up to the end of the log. False when that has to wait. */
   async #readAll(followed: Followed): Promise<boolean> {
     const { session, entries } = followed;
@@ -272,6 +321,8 @@ export class Mirror {
         this.#pause(followed);
         return false;
       }
+      // While the harness ends, it can say so now, and not any more after the messages.
+      const log = followed.isPlaced ? undefined : await this.#logOf(session.id);
       const events: readonly SessionEvent[] = await session.readEvents(followed.next, end);
       if (events.length === 0) throw new Error("the harness gave no events for its own log");
       const page = events.flatMap((event) => {
@@ -284,6 +335,7 @@ export class Mirror {
         return entry ?? [];
       });
       if (page.length > 0) this.#store(session.id, page);
+      this.#place(followed, log);
       followed.next = (followed.next + events.length) as Session["seq"];
       await nextTurn();
     }
@@ -339,6 +391,7 @@ function follow(session: Session): Followed {
     next: 0 as Session["seq"],
     entries: entryReader(),
     isCompared: false,
+    isPlaced: false,
     inherited: { entryIds: [], checkpoints: [] },
     reading: undefined,
     failures: 0,

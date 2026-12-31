@@ -7,7 +7,8 @@ import { createUserMessage } from "@deepseek-ai/dsh-llm";
 import { LcmStore, SidecarStores } from "lossless-core";
 import { afterEach, beforeEach, expect, test, vi } from "vite-plus/test";
 
-import { sessionIdOf } from "../src/sidecar-name.ts";
+import { sessionNotedIn } from "../src/log-place.ts";
+import { stemOf } from "../src/sidecar-name.ts";
 import {
   expectedIds,
   type Host,
@@ -302,8 +303,12 @@ test("sessions whose ids look alike do not share a file, and none leaves the fol
   // As on a disk that takes `A` and `a` for the same.
   expect(new Set(stems.map((stem) => stem.toLowerCase())).size).toBe(alike.length);
   expect(stems.every((stem) => stem.length <= 200)).toBe(true);
-  const known = stems.map(sessionIdOf).filter((id) => id !== undefined);
-  expect(known.toSorted()).toEqual(alike.filter((id) => id.length < 200).toSorted());
+  // Each one says whose it is.
+  for (const stem of stems) {
+    const store = new LcmStore(join(host.dir, `${stem}.sqlite`), { readOnly: true });
+    expect(stemOf(sessionNotedIn(store)!)).toBe(stem);
+    store.close();
+  }
 });
 
 test("a sidecar that cannot be closed or deleted does not end the harness", async () => {
@@ -363,9 +368,11 @@ test("a session that the harness closes keeps its last words, and can be opened 
   await say(handle.agent, "last words");
   const expected = await expectedIds(handle.agent.session);
   await handle.dispose();
-  await until(() => ids(host, "s").length === expected.length);
-  // SQLite removes this file when the last one closes the database.
-  await until(() => !existsSync(`${sidecarOf(host.dir, "s")}-wal`));
+  // SQLite removes the second file when the last one closes the database. A look into it
+  // before that, or after, can leave one behind.
+  const file = sidecarOf(host.dir, "s");
+  await until(() => existsSync(file) && !existsSync(`${file}-wal`));
+  expect(ids(host, "s")).toEqual(expected);
   const again = await host.resume("s");
   await say(again, "back");
   await plugin.dispose();
