@@ -8,6 +8,57 @@ compaction took out of its context.
 
 This package is being built and is not published yet.
 
+## What it costs
+
+**With this plugin a long session costs more than with the harness alone.** Its old messages go to
+a summarizer in many small requests, and those are paid in full, while the harness asks once for
+each compaction and mostly pays the low price for cached input.
+
+An estimate for one very long session: 2.1 million tokens in a window of 1 million, with two
+compactions. Only what the summaries cost, in US dollars:
+
+| Model             | The harness alone | With the plugin | With the plugin, every answer at its limit |
+| ----------------- | ----------------- | --------------- | ------------------------------------------ |
+| `deepseek-flash`  | $0.01             | $0.80           | $2.97                                      |
+| `deepseek-v4-pro` | $0.07             | $3.00           | $10.17                                     |
+
+The conversation itself comes on top and costs the same in both cases, here about $1.25 and $8.20.
+A session that stays below 70% of the way to a compaction costs nothing extra.
+
+What you get for it: a compaction hardly waits for a model, no message is summarized over and over
+again, and the agent can read every word again that was taken out of its context.
+
+How to pay less:
+
+- `prepareAt: 1` turns off the summaries ahead of time. In a long session the harness then writes
+  its own summary, because too much is missing. Everything is still stored, and the agent can
+  still search and read it.
+- `summarizer` names a cheaper model than the one of the session.
+
+<details>
+<summary>How this was estimated</summary>
+
+The requests were counted with a stand-in model that answers at once, on 31 December 2026: 788
+requests with 2.2 million input tokens with the plugin, 2 requests with 1.9 million without it. The
+prices are those of [DeepSeek's price list](https://api-docs.deepseek.com/quick_start/pricing) of
+the same day, outside its peak hours. In peak hours everything costs twice as much. Assumed, not
+measured: summaries of 400 tokens, 1,000 output tokens for each request of the plugin and 6,000 for
+each one of the harness, both with the model's thinking. The harness finds its input in the cache
+but for the newest messages, the plugin finds nothing there. At their limits, the two requests of
+the harness would cost $0.09 and $0.31. The price of the conversation counts all its new tokens as
+input.
+
+</details>
+
+## Install
+
+```sh
+dsh plugin --profile web add deepseek-lossless
+```
+
+This needs `pnpm`. Use the name of your own profile instead of `web`. The plugin works from the next
+start on, in new sessions and in old ones.
+
 The harness is a developer preview and changes often. This version was tested with
 `dsh` 0.4.0-rc.2. Any other line than 0.4.0 skips the plugin and says so when it starts.
 
@@ -26,9 +77,11 @@ A message is stored once the harness has it on its own disk. When you delete a s
 harness, its file goes too.
 
 If the messages cannot be stored, the session goes on. The reason appears once in the terminal
-where `dsh` runs and in `/lcm status`, and the plugin tries again after a pause. Nothing is lost by that, because it
-reads the rest from the harness's own log later. It also says so when a new version of the
-harness writes messages in a way that this version does not know.
+where `dsh` runs and in `/lcm status`, and the plugin tries again after a pause. Later it reads
+what is missing from the harness's own log. If the fault lasts until `dsh` ends, that happens the
+next time you open the session, so the file of a session that you never open again stays
+incomplete. The plugin also says so when a new version of the harness writes messages in a way
+that this version does not know.
 
 ## What happens when the harness compacts
 
@@ -103,23 +156,26 @@ is what goes to a summarizer.
 | `/lcm import <file>` | Takes such a file into a new session. The agent can then search and read it. It does not become part of the conversation                                       |
 | `/lcm gc`            | Lists the files of sessions that were deleted while the plugin was not running. `/lcm gc --apply` deletes them for good. It takes no session that still exists |
 
-They work in the terminal and in the web client. The harness has no place where a plugin can
+They are there wherever the harness takes slash commands, such as in the web client. `dsh headless`
+and `dsh acp` take none. The harness has no place where a plugin can
 show a problem by itself, so in the web client `/lcm status` is where you see it.
 
-## What it costs
+## When it asks a model
 
-**Installing the plugin causes model requests that the harness alone would not make.** In a
-session that reaches 70% of the way to a compaction, all its older messages go to a summarizer,
-also when the compaction never comes. A session that stays below costs nothing. Set `prepareAt`
-to `1`, and only a compaction asks for summaries.
+- Ahead of time, from 70% of the way to a compaction on (`prepareAt`). All older messages then go
+  to a summarizer, also when the compaction never comes.
+- At a compaction, for what is still missing.
+- For `lcm_expand_query`, up to 6 times for one call, when the agent decides to use it. The other
+  tools ask no model.
 
-The requests go to the model of the session, unless you name another one. They replace the
-request with which the harness summarizes, but that one reuses the cached conversation, and
-these cannot. So the first compaction of a long session usually costs more than without the
-plugin. The later ones only pay for what is new.
+The requests go to the model of the session, unless you name another one.
 
-`lcm_expand_query` asks the model of the session too, up to 6 times for one call, when the agent
-decides to use it. The other tools ask no model.
+## Limits
+
+- Not tried with a real model yet, so nothing can be said about how good the summaries are.
+- Storing makes the harness write its own log more often. 30 tool calls in a row took about half a
+  second longer with a model that answers at once, and the log grew by 12%.
+- Tried on Linux only.
 
 ## Settings
 

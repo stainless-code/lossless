@@ -133,6 +133,11 @@ jobs:
         working-directory: packages/opencode
         run: npm publish --dry-run
 
+      # Not published yet, so npm would refuse a dry run of `publish`.
+      - name: Verify the DeepSeek adapter's tarball (dry run)
+        working-directory: packages/deepseek
+        run: npm pack --dry-run
+
       - name: Verify the OpenCode bundle and declarations name no host SDK
         run: |
           if grep -qE '@opencode/|lossless-core/src/' \

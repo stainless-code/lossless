@@ -14,6 +14,14 @@ This package is the Pi adapter over
 [`lossless-core`](https://npmx.dev/package/lossless-core), the engine that
 ingests the history and builds the summaries.
 
+**It asks models on your account.** Once a conversation comes near the swap point, its older
+messages go to a summarizer, in many small requests that Pi alone would not make: about one for
+every 3,000 tokens. In return, the requests of the conversation itself get smaller after the
+swap. Which of the two weighs more depends on your model and on what it charges for cached
+input. We have not measured it with a real model. Name a cheaper model in `summarizer` in
+[the config](#config-piagentlcmjson). With `"assemblyEnabled": false`, only Pi's own compactions
+ask for summaries.
+
 ## Install
 
 ```bash

@@ -10,11 +10,12 @@ This repository holds the engine and the adapters that consume it:
 | -------------------------------------------------- | ------------------- | ------------------------------------------------------------------------------------------------------------ |
 | [`pi-lossless`](packages/pi/README.md)             | `packages/pi`       | The Pi extension (`pi install npm:pi-lossless`): recall tools, cockpit, commands.                            |
 | [`opencode-lossless`](packages/opencode/README.md) | `packages/opencode` | The OpenCode v2 plugin: recall tools, lifecycle commands, DAG projection, per-session sidecar.               |
+| [`deepseek-lossless`](packages/deepseek/README.md) | `packages/deepseek` | The plugin for the DeepSeek harness (`dsh`): storing, summaries, recall tools, `/lcm`. Not published yet.    |
 | [`lossless-core`](packages/core/README.md)         | `packages/core`     | The engine: ingest, compaction, and retrieval behind a two-port host contract, with no agent SDK dependency. |
 
-`lossless-core` is a workspace `devDependency` of the Pi and OpenCode
-adapters, and the pack inlines it into `dist/index.mjs`, so each published
-package is one self-contained artifact with no runtime dependencies. The Pi
+`lossless-core` is a workspace `devDependency` of the adapters, and the pack inlines
+it into `dist/index.mjs`, so each published package is one self-contained artifact.
+Only the DeepSeek adapter has a runtime dependency, the harness's schema library. The Pi
 adapter implements both host ports. The OpenCode adapter implements `ModelHost`
 and runs retrieval in a host child session, because its plugin API has no
 in-process tool-calling completion.
@@ -29,6 +30,8 @@ in-process tool-calling completion.
 | `packages/pi/test/**`            | adapter tests, the Pi-shaped doubles, and the end-to-end spawn                                           |
 | `packages/opencode/src/**`       | the OpenCode v2 adapter, the only OpenCode-aware code in the tree                                        |
 | `packages/opencode/test/**`      | adapter tests, the host-shaped doubles, and the host-compat guard                                        |
+| `packages/deepseek/src/**`       | the adapter for the DeepSeek harness, the only `dsh`-aware code in the tree                              |
+| `packages/deepseek/test/**`      | adapter tests on the real services of the harness, with a stand-in model                                 |
 | `apps/docs/**`                   | the documentation site (Blume), its generated pages, and the per-harness page source                     |
 | `apps/docs/content/_snippets/**` | shared guide and reference fragments; the per-harness wrappers include them                              |
 | `scripts/**`                     | repo tools: the long-context evaluation, the metrics report, the peer census, and the OpenCode live loop |
@@ -77,6 +80,7 @@ cd apps/docs && bun run build && bun run validate --strict && bun run audit
 | [The docs site](https://stainless-code.com/lossless/)                                                                                                 | How LCM behaves in a session, the config keys, the limits        |
 | [pi-lossless](packages/pi/README.md)                                                                                                                  | Install, the commands, and the three recall tools                |
 | [opencode-lossless](packages/opencode/README.md)                                                                                                      | Install, the commands, the four recall tools, and the live loop  |
+| [deepseek-lossless](packages/deepseek/README.md)                                                                                                      | What it costs, install, the tools and the commands               |
 | [lossless-core](packages/core/README.md)                                                                                                              | The engine's API and the ports a host supplies                   |
 | [pi/comparison.mdx](apps/docs/content/reference/pi/comparison.mdx)                                                                                    | Audited Pi peer comparison, page and source in one file          |
 | [opencode/comparison.mdx](apps/docs/content/reference/opencode/comparison.mdx)                                                                        | Audited OpenCode v2 peer comparison, page and source in one file |
