@@ -1,5 +1,6 @@
 import { estimateTokens } from "./estimate-tokens.ts";
 import { describeFile } from "./files.ts";
+import { errorText } from "./redact.ts";
 import type { IngestStore, LcmRole } from "./store.ts";
 
 export interface IngestibleEntry {
@@ -33,6 +34,9 @@ export interface IngestStats {
   piCompactions: string[];
   files: ExternalizedFile[];
   largeInline: Array<{ entryId: string; chars: number }>;
+  /** Messages that are stored without the link to their file, because the store
+   * refused it. */
+  unlinked: Array<{ entryId: string; reason: string }>;
 }
 
 export interface IngestWatermark {
@@ -176,7 +180,7 @@ export function ingestEntries(
       }
     }
   }
-  return { inserted, skipped, piCompactions, files, largeInline };
+  return { inserted, skipped, piCompactions, files, largeInline, unlinked: [] };
 }
 
 /** Messages that are stored together. */
@@ -212,6 +216,7 @@ function ingestInParts(
     piCompactions: [],
     files: [],
     largeInline: [],
+    unlinked: [],
   };
   for (let start = 0; start < entries.length; start += size) {
     const part = entries.slice(start, start + size);
@@ -221,6 +226,7 @@ function ingestInParts(
     total.piCompactions.push(...stats.piCompactions);
     total.files.push(...stats.files);
     total.largeInline.push(...stats.largeInline);
+    total.unlinked.push(...stats.unlinked);
   }
   return total;
 }
@@ -236,8 +242,31 @@ function ingestPart(
     return store.transaction(() => ingestEntries(store, part, opts));
   } catch (error) {
     // Nothing is undone yet: the caller has a transaction open, and has to end it.
-    if (store.isInTransaction || part.length === 1) throw error;
-    // One message that cannot be stored must not take those before it along.
-    return ingestInParts(store, part, 1, opts);
+    if (store.isInTransaction) throw error;
+    const fault = sqliteFaultOf(error);
+    // It was waited for already, and each message would wait again.
+    if (fault === "locked") throw error;
+    // One message that cannot be stored must not take those before it along. By halves,
+    // since each one alone would wait for the disk alone.
+    if (part.length > 1) return ingestInParts(store, part, Math.ceil(part.length / 2), opts);
+    if (fault === "passing" || opts?.externalize === undefined) throw error;
+    // What is damaged stays damaged, and would hold up every message from here on. The
+    // message matters more than the link to its file.
+    const stats = ingestEntries(store, part);
+    stats.unlinked.push({ entryId: part[0]!.entryId, reason: errorText(error) });
+    return stats;
   }
+}
+
+/** The primary result codes of SQLite for what can be over at the next try. */
+const LOCKED = [5, 6];
+/** Out of memory, read-only, interrupted, I/O, full, cannot open, locking protocol. */
+const PASSING = [7, 8, 9, 10, 13, 14, 15];
+
+function sqliteFaultOf(error: unknown): "locked" | "passing" | "lasting" {
+  const code = (error as { errcode?: unknown } | undefined)?.errcode;
+  // The upper bits only say more about the same fault.
+  const primary = typeof code === "number" ? code & 0xff : -1;
+  if (LOCKED.includes(primary)) return "locked";
+  return PASSING.includes(primary) ? "passing" : "lasting";
 }

@@ -229,6 +229,58 @@ test("adapter: a late install that stops halfway goes on with the next turn", as
   db.close();
 });
 
+test("adapter: a refused file link holds up no message, and is told once", async () => {
+  const fake = makeFakePi();
+  mod(fake.pi as never);
+  const sessionFile = uniqueSessionFile();
+  const read = (id: string): FakeEntry[] => [
+    {
+      id: `${id}c`,
+      type: "message",
+      message: {
+        role: "assistant",
+        content: [{ type: "toolCall", id, name: "read", arguments: { path: `/${id}.txt` } }],
+      },
+    },
+    {
+      id: `${id}r`,
+      type: "message",
+      message: {
+        role: "toolResult",
+        toolCallId: id,
+        toolName: "read",
+        isError: false,
+        content: [{ type: "text", text: `${id} `.repeat(20_000) }],
+      },
+    },
+  ];
+  const entries = [msgEntry("e1", "user", "read them"), ...read("a"), ...read("b")];
+  new LcmStore(lcmDbPath(sessionFile)).close();
+  const db = new DatabaseSync(lcmDbPath(sessionFile));
+  db.exec(`CREATE TRIGGER damaged BEFORE INSERT ON message_files
+             BEGIN SELECT RAISE(ABORT, 'malformed'); END`);
+  const told: string[] = [];
+  const ctx = (all: FakeEntry[]) => ({
+    ...makeStartCtx(all, sessionFile),
+    hasUI: true,
+    ui: { notify: (text: string) => told.push(text), setWidget: () => {} },
+  });
+  await fake.handlers.get("session_start")!({} as never, ctx(entries) as never);
+  const more = [...entries, ...read("c"), msgEntry("e2", "user", "thanks")];
+  await fake.handlers.get("turn_end")!({} as never, ctx(more) as never);
+  assert.deepEqual(
+    db
+      .prepare("SELECT entry_id FROM messages ORDER BY id")
+      .all()
+      .map((row) => row["entry_id"]),
+    more.map((entry) => entry.id),
+  );
+  const damage = told.filter((text) => text.includes("malformed"));
+  assert.equal(damage.length, 1);
+  assert.match(damage[0]!, /messages of this session are stored/);
+  db.close();
+});
+
 test("adapter: session_start collects exactly the entry kinds Pi puts in context", async () => {
   const fake = makeFakePi();
   mod(fake.pi as never);

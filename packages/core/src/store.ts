@@ -1246,6 +1246,8 @@ export class LcmStore {
       try {
         this.db.exec("ROLLBACK");
       } catch (rollbackError) {
+        // On a full disk SQLite has undone it by itself.
+        if (reason(rollbackError).includes("no transaction is active")) throw error;
         throw new Error(`lcm: rollback failed after ${reason(error)}: ${reason(rollbackError)}`, {
           cause: error,
         });

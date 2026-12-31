@@ -11,6 +11,7 @@ const SKIPPED: IngestStats = {
   piCompactions: [],
   files: [],
   largeInline: [],
+  unlinked: [],
 };
 
 /** Durable bus events the mirror consumes, reduced to the fields it reads. */
