@@ -12,6 +12,7 @@
     "noEmit": true,
     "allowImportingTsExtensions": true,
     "verbatimModuleSyntax": true,
+    "erasableSyntaxOnly": true,
     "paths": {
       "lossless-core": ["./packages/core/src/index.ts"]
     }

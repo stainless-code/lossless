@@ -2156,10 +2156,13 @@ export class LcmStore {
 }
 
 class RunView implements PassStore {
-  constructor(
-    private store: LcmStore,
-    private token: string,
-  ) {}
+  private store: LcmStore;
+  private token: string;
+
+  constructor(store: LcmStore, token: string) {
+    this.store = store;
+    this.token = token;
+  }
 
   hasEntry(entryId: string): boolean {
     return this.store.hasEntry(entryId);

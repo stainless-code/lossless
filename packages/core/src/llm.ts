@@ -173,12 +173,12 @@ export function spanFingerprint(span: SummarizedSpan, chain: readonly string[]):
  * `capped` when the caller should stop asking rather than the provider failing.
  */
 export class SummarizerFailure extends Error {
-  constructor(
-    message: string,
-    readonly category: SummarizerFailureCategory,
-  ) {
+  readonly category: SummarizerFailureCategory;
+
+  constructor(message: string, category: SummarizerFailureCategory) {
     super(message);
     this.name = "SummarizerFailure";
+    this.category = category;
   }
 }
 
