@@ -10,6 +10,7 @@ import {
 } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 
 import { LcmStore, ingestEntries } from "lossless-core";
 import { describe, expect, it, vi } from "vite-plus/test";
@@ -335,16 +336,57 @@ describe("lifecycle commands", () => {
     });
     try {
       seed(h.sidecars, SESSION, "the current session");
-      seedDetached(h.sidecars, "ses_a.b", "alive");
-      ageAll(h.sidecars, "ses_a.b", new Date(0));
-      // The listing shows the name of the file.
+      // As an older version has named it. The listing shows the name of the file.
+      const old = join(h.dir, "ses_a_b.sqlite");
+      seedDetached(h.sidecars, "ses_a_b", "alive");
+      const store = new DatabaseSync(old);
+      store.exec("UPDATE messages SET entry_id = 'ses_a.b:prompt:msg_1'");
+      store.close();
+      utimesSync(old, new Date(0), new Date(0));
       for (const id of ["ses_a.b", "ses_a_b"]) {
         const text = await run(gcCommand, h, `/lossless-gc --session ${id} --force --apply`);
         expect(text).toContain("OpenCode still has this session");
       }
       expect(await run(gcCommand, h, "/lossless-gc")).toContain("ses_a_b: OpenCode still has");
       expect(new Set(asked)).toEqual(new Set(["ses_a.b"]));
-      expect(existsSync(h.sidecars.pathFor("ses_a.b"))).toBe(true);
+      expect(h.sidecars.pathFor("ses_a.b")).toBe(old);
+      expect(existsSync(old)).toBe(true);
+    } finally {
+      h.sidecars.close();
+    }
+  });
+
+  it("gc takes the sidecar of a deleted session with an odd id, and names it by that id", async () => {
+    const h = harness({
+      sessionState: (id) => Promise.resolve(id === "ses.a b/c" ? "gone" : "exists"),
+    });
+    try {
+      seed(h.sidecars, SESSION, "the current session");
+      for (const id of ["ses.a b/c", "ses_a_b_c"]) {
+        seedDetached(h.sidecars, id, `said in ${id}`);
+        ageAll(h.sidecars, id, new Date(0));
+      }
+      expect(await run(gcCommand, h, "/lossless-gc")).toContain("  ses.a b/c: ");
+      const text = await run(gcCommand, h, "/lossless-gc --session ses.a b/c --apply");
+      expect(text).toContain("no sidecar for session ses.a");
+      expect(await run(gcCommand, h, "/lossless-gc --apply")).toContain("removed 1 of 1");
+      expect(existsSync(h.sidecars.pathFor("ses.a b/c"))).toBe(false);
+      expect(existsSync(h.sidecars.pathFor("ses_a_b_c"))).toBe(true);
+      const exported = readdirSync(h.dir).filter((name) => name.endsWith(".jsonl"));
+      expect(exported.some((name) => name.includes("ses_a_b_c~"))).toBe(true);
+    } finally {
+      h.sidecars.close();
+    }
+  });
+
+  it("gc asks the host also about a sidecar without a message", async () => {
+    const h = harness({ sessionState: () => Promise.resolve("exists") });
+    try {
+      seed(h.sidecars, SESSION, "the current session");
+      new LcmStore(h.sidecars.pathFor("ses_empty")).close();
+      ageAll(h.sidecars, "ses_empty", new Date(0));
+      expect(await run(gcCommand, h, "/lossless-gc --apply")).toContain("nothing eligible");
+      expect(existsSync(h.sidecars.pathFor("ses_empty"))).toBe(true);
     } finally {
       h.sidecars.close();
     }

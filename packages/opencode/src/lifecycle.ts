@@ -18,8 +18,8 @@ import {
   buildDiagnoseBundle,
   checkIntegrity,
   depthStats,
-  closeUnused,
   dbFootprint,
+  dropSidecarFiles,
   effectiveThresholds,
   exportTranscript,
   importTranscript,
@@ -28,7 +28,6 @@ import {
   modelKey,
   parseExport,
   repairIntegrity,
-  sanitizeSidecarId,
   storeGeneration,
   type DiagnoseBundleInput,
   type FactConfig,
@@ -40,7 +39,7 @@ import {
 import type { CommandDefinition, ModelRef, SessionMessageInfo } from "./host.ts";
 import { readMetricRows } from "./metrics.ts";
 import { dumpSidecar } from "./sidecar-dump.ts";
-import type { SidecarRef, Sidecars } from "./sidecars.ts";
+import { sessionIdsIn, type SidecarRef, type Sidecars } from "./sidecars.ts";
 import { summarizerConfig, type SummarizerOptions } from "./summarizer.ts";
 import { hostSaysOf } from "./undone.ts";
 
@@ -415,14 +414,14 @@ export function migrateCommand(deps: LifecycleDeps): CommandDefinition {
     execute: async (input) => {
       const args = argsOf(input.prompt.text);
       const apply = args.includes("--apply");
-      const live = new Set(deps.sidecars.ids());
+      const live = new Set(deps.sidecars.ids().map((id) => deps.sidecars.pathFor(id)));
       const currentPath = deps.sidecars.pathFor(input.sessionID);
       const refs = [
         ...(existsSync(currentPath)
           ? [{ id: basename(currentPath, ".sqlite"), path: currentPath }]
           : []),
         ...deps.sidecars.list(input.sessionID),
-      ].filter((ref) => !live.has(ref.id));
+      ].filter((ref) => !live.has(ref.path));
       const stale: Array<{ id: string; path: string; generation: number }> = [];
       let current = live.size;
       let broken = 0;
@@ -521,12 +520,8 @@ export function gcCommand(deps: LifecycleDeps): CommandDefinition {
         await deps.prompt(input.sessionID, "LCM gc: --force needs --session <id>.");
         return;
       }
-      const live = new Set(deps.sidecars.ids());
-      const liveStems = new Set([...live].map((id) => sanitizeSidecarId(id)));
-      if (
-        sessionId !== undefined &&
-        (live.has(sessionId) || liveStems.has(sanitizeSidecarId(sessionId)))
-      ) {
+      const live = new Set(deps.sidecars.ids().map((id) => deps.sidecars.pathFor(id)));
+      if (sessionId !== undefined && live.has(deps.sidecars.pathFor(sessionId))) {
         await deps.prompt(
           input.sessionID,
           `LCM gc: session ${sessionId} is open in this process. The command never deletes an open sidecar.`,
@@ -546,10 +541,9 @@ export function gcCommand(deps: LifecycleDeps): CommandDefinition {
         );
         return;
       }
-      const refs = deps.sidecars.list(input.sessionID).filter((ref) => !liveStems.has(ref.id));
-      const sanitizedSession = sessionId === undefined ? undefined : sanitizeSidecarId(sessionId);
+      const refs = deps.sidecars.list(input.sessionID).filter((ref) => !live.has(ref.path));
       const selected =
-        sanitizedSession === undefined ? refs : refs.filter((ref) => ref.id === sanitizedSession);
+        sessionId === undefined ? refs : refsOf(refs, sessionId, deps.sidecars.pathFor(sessionId));
       if (sessionId !== undefined && selected.length === 0) {
         await deps.prompt(
           input.sessionID,
@@ -701,9 +695,9 @@ export function gcCommand(deps: LifecycleDeps): CommandDefinition {
           } finally {
             store.close();
           }
-          const exportedTo = `${exportBase}-${ref.id}.jsonl`;
+          const exportedTo = `${exportBase}-${basename(ref.path, ".sqlite")}.jsonl`;
           writeWholeFile(exportedTo, `${rows}\n`);
-          deps.sidecars.drop(ref.id);
+          dropSidecarFiles(ref.path);
           removed++;
           deps.record({
             kind: "gc",
@@ -740,19 +734,16 @@ const STILL_THERE = "OpenCode still has this session";
 const NOT_OURS =
   "it does not carry the mark of this OpenCode database, so another one can have the session";
 
-/** The session ids a sidecar was written for. Its file name cannot hold every id, and
- * the host knows only the real one. */
-function sessionIdsOf(ref: SidecarRef): string[] {
-  const store = new LcmStore(ref.path, { queryOnly: true });
-  try {
-    const ids = store
-      .entryMarks()
-      .map(({ entryId }) => /^(.+):(?:prompt|text|tool|summary|compaction):/.exec(entryId)?.[1])
-      .filter((id) => id !== undefined && sanitizeSidecarId(id) === ref.id);
-    return ids.length === 0 ? [ref.id] : [...new Set(ids as string[])];
-  } finally {
-    closeUnused(ref.path, store);
-  }
+/** The sidecar of a session, or the one that a listing shows under this name. */
+function refsOf(refs: readonly SidecarRef[], name: string, path: string): readonly SidecarRef[] {
+  const own = refs.filter((ref) => ref.path === path);
+  return own.length > 0 ? own : refs.filter((ref) => ref.id === name);
+}
+
+/** Never empty: a sidecar of which nobody asks the host would count as left behind. */
+function sessionIdsOf(ref: SidecarRef): readonly string[] {
+  const ids = sessionIdsIn(ref.path) ?? [];
+  return ids.length === 0 ? [ref.id] : ids;
 }
 
 export function healCommand(deps: LifecycleDeps): CommandDefinition {
