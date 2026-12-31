@@ -256,6 +256,7 @@ test("a copy that somebody made of a sidecar stays, and so does any other file",
   expect(list).toContain("1 file of deleted sessions");
   expect(list).toMatch(/because it is a copy: s\S+, s\S+\./);
   expect(list).toContain("end dsh and delete <name>.sqlite in ");
+  expect(list).toContain("Not if its folder is only away");
   expect(applied).toContain("1 file deleted");
   expect(sidecars().toSorted()).toEqual(["notes.sqlite", "s-2026-12-01.sqlite", "s.backup.sqlite"]);
 });

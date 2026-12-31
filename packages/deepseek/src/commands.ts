@@ -208,7 +208,7 @@ async function gc(deps: CommandDeps, listed: Set<string>, rest: string): Promise
   );
   if ([...kept.keys()].some((why) => !NEEDED.has(why))) {
     others.push(
-      `Those named here can stay for good, also when their session was deleted. If you do not need one, end dsh and delete <name>.sqlite in ${shown(deps.dir)} yourself, with its -wal and -shm if they are there.`,
+      `Those named here can stay for good, also when their session was deleted. If you do not need one, end dsh and delete <name>.sqlite in ${shown(deps.dir)} yourself, with its -wal and -shm if they are there. Not if its folder is only away, for example on a drive that is not connected: then the summaries would be lost.`,
     );
   }
   if (rest === "") {
