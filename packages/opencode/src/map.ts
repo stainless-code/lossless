@@ -43,6 +43,8 @@ export interface StoredEntries {
    * and its marker validates. A native or unmarked checkpoint leaves this
    * undefined even though `hostCheckpoint` is true. */
   readonly checkpoint?: StoredCheckpoint;
+  /** The compaction that the host is making now. */
+  readonly runningID?: string;
   /** The text of the last compaction, whoever wrote it. Absent when it has none, as a
    * window of the provider. */
   readonly summary?: StoredSummary;
@@ -50,10 +52,18 @@ export interface StoredEntries {
 
 export interface StoredSummary {
   readonly text: string;
+  /** The compaction message that holds it. */
+  readonly messageID: string;
   /** The first message that the host kept as it was. */
   readonly keepID?: string;
   /** How much of a text of ours is an older one that we put in front of it. */
-  readonly front?: { readonly chars: number; readonly keptFrom: string; readonly isOurs: boolean };
+  readonly front?: {
+    readonly chars: number;
+    readonly keptFrom: string;
+    readonly isOurs: boolean;
+    /** The sidecar had every message before it. */
+    readonly isWhole: boolean;
+  };
 }
 
 /** The marker a compaction hook leaves on the checkpoint message it wrote. It
@@ -91,6 +101,8 @@ export function storedEntries(
   const hostOnly = new Set<string>();
   const hostOnlyBefore = new Map<number, string>();
   let pendingHostOnly: string | undefined;
+  let notes: Part[] = [];
+  let runningID: string | undefined;
   let hostCheckpoint = false;
   let tokens: number | undefined;
   let answerID: string | undefined;
@@ -107,6 +119,9 @@ export function storedEntries(
     ) {
       hostCheckpoint = true;
     }
+    if (message.type === "compaction" && message.status === "running") runningID = message.id;
+    const note = noteOf(sessionID, message);
+    if (note !== undefined) notes.push(note);
     // Only the newest assistant message speaks for the current context. An
     // older record describes a smaller history and would compact late.
     if (message.type === "assistant") {
@@ -131,9 +146,20 @@ export function storedEntries(
     const wrapper: AssemblyMsg = { role: message.type, content: text };
     entries.push({ entryId: last.entryId, role: message.type, text });
     const timestamp = message.time?.created ?? Date.now();
-    rows.set(last.entryId, isOpen(message) ? [] : parts.map((part) => ({ ...part, timestamp })));
+    const own = [...notes, ...(isOpen(message) ? [] : parts)];
+    notes = [];
+    rows.set(
+      last.entryId,
+      own.map((part) => ({ ...part, timestamp })),
+    );
     raw.push(wrapper);
     sources.set(wrapper, message);
+  }
+  // What comes after the last message goes with it.
+  const end = entries.at(-1)?.entryId;
+  if (end !== undefined && notes.length > 0) {
+    const timestamp = Date.now();
+    rows.set(end, [...(rows.get(end) ?? []), ...notes.map((part) => ({ ...part, timestamp }))]);
   }
   return {
     entries,
@@ -147,7 +173,40 @@ export function storedEntries(
     ...(answerID === undefined ? {} : { answerID }),
     ...(checkpoint === undefined ? {} : { checkpoint }),
     ...(summary === undefined ? {} : { summary }),
+    ...(runningID === undefined ? {} : { runningID }),
   };
+}
+
+/** What the host sends to the model beside the conversation: an instruction that a plugin
+ * or the host has put in, a skill, a shell command of the user. It is no entry, since the
+ * outgoing request keeps it apart, but it is stored with the next one. A compaction drops
+ * it with the messages around it, so a summary has to tell of it too. */
+function noteOf(sessionID: string, message: SessionMessageInfo): Part | undefined {
+  const record = message as unknown as Record<string, unknown>;
+  const said = (value: unknown): string => (typeof value === "string" ? value : "");
+  const skill = (one: Record<string, unknown>): string =>
+    said(one["text"]) === "" ? "" : `[skill ${said(one["name"])}]\n${said(one["text"])}`;
+  let text = "";
+  if (message.type === "synthetic") text = said(message.text);
+  else if (message.type === "skill") text = skill(record);
+  else if (message.type === "user" && Array.isArray(record["skills"])) {
+    text = (record["skills"] as Array<Record<string, unknown>>)
+      .map(skill)
+      .filter(Boolean)
+      .join("\n\n");
+  } else if (message.type === "shell" && message.metadata?.["background"] !== true) {
+    const { output } = (record["output"] ?? {}) as { output?: unknown };
+    if (said(record["command"]) !== "") text = `$ ${said(record["command"])}\n${said(output)}`;
+  } else if (message.type === "location-switched") {
+    const { directory } = (record["location"] ?? {}) as { directory?: unknown };
+    if (said(directory) !== "") text = `The working directory is now ${said(directory)}.`;
+  }
+  if (text.trim() === "") return undefined;
+  return { entryId: `${sessionID}:note:${message.id}`, role: "custom", text };
+}
+
+export function isNote(entryId: string): boolean {
+  return entryId.includes(":note:");
 }
 
 function summaryOf(message: SessionMessageInfo): StoredSummary | undefined {
@@ -156,12 +215,13 @@ function summaryOf(message: SessionMessageInfo): StoredSummary | undefined {
   }
   if (message.status === "running" || message.status === "failed") return undefined;
   const { keepID, front } = message.metadata ?? {};
-  const { chars, keptFrom, isOurs } = (front ?? {}) as Record<string, unknown>;
+  const { chars, keptFrom, isOurs, isWhole } = (front ?? {}) as Record<string, unknown>;
   return {
     text: message.summary,
+    messageID: message.id,
     ...(typeof keepID === "string" ? { keepID } : {}),
     ...(typeof chars === "number" && typeof keptFrom === "string"
-      ? { front: { chars, keptFrom, isOurs: isOurs === true } }
+      ? { front: { chars, keptFrom, isOurs: isOurs === true, isWhole: isWhole === true } }
       : {}),
   };
 }

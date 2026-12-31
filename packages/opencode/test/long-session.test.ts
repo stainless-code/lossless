@@ -25,6 +25,9 @@ class Session {
   #host: ReturnType<typeof fakeHost> | undefined;
   #stop: (() => Promise<void>) | undefined;
   said = 0;
+  /** How many of the newest messages the host keeps when it writes the summary. */
+  kept = 2;
+  quote = "";
   readonly id: string;
   constructor(id = "ses_long") {
     this.id = id;
@@ -95,7 +98,14 @@ class Session {
     }
   }
 
+  /** Something that the host puts beside the conversation. */
+  note(type: "synthetic" | "skill", text: string): void {
+    this.#all.push({ id: `msg_${this.id}_n${this.#all.length}`, type, text });
+  }
+
   async compact(hostTokens = 1_000) {
+    // As the host has it while it asks: at the end, the compaction that is being made.
+    const id = `msg_${this.id}_c${this.#all.length}`;
     const shown = this.#shown();
     const asked = this.model.asked;
     const event: SessionCompactionEvent = {
@@ -107,26 +117,27 @@ class Session {
       tools: {},
       messages: shown.map((message) => ({
         id: message.id,
-        role: message.type === "compaction" ? "user" : message.type,
+        role: message.type === "assistant" ? "assistant" : "user",
         content: [
           { type: "text", text: message.type === "compaction" ? this.outgoing() : textOf(message) },
         ],
       })),
     };
     if (this.#host !== undefined) {
-      this.#host.history.splice(0, Number.POSITIVE_INFINITY, ...shown);
+      const running = { id, type: "compaction", status: "running" };
+      this.#host.history.splice(0, Number.POSITIVE_INFINITY, ...shown, running);
       await this.#host.sessionHooks.compaction?.(event);
     }
     const messages = this.#all.filter((message) => message.type !== "compaction");
     const { result } = event;
     this.#all.push({
-      id: `msg_${this.id}_c${this.#all.length}`,
+      id,
       type: "compaction",
       status: "completed",
       summary:
         result?.summary ??
-        `HOST ${messages.slice(0, -2).map(textOf).flatMap(marksIn).join(" ")} ${"text ".repeat((hostTokens * 4) / 5)}`,
-      metadata: result?.metadata ?? { keepID: messages.at(-2)!.id },
+        `HOST ${this.quote} ${messages.slice(0, -this.kept).map(textOf).flatMap(marksIn).join(" ")} ${"text ".repeat((hostTokens * 4) / 5)}`,
+      metadata: result?.metadata ?? { keepID: messages.at(-this.kept)!.id },
     });
     const seen = new Set(marksIn(this.outgoing()));
     return {
@@ -201,6 +212,48 @@ describe("many compactions of one session", () => {
       expect(tokens).toBeLessThan(4_000);
     }));
 
+  it("keep messages that only the host has seen, also behind one that is stored", () =>
+    withSession(async (session) => {
+      session.say(6);
+      await session.compact();
+      session.say(6);
+      await session.compact();
+      await session.stop();
+      session.say(3);
+      // What it keeps begins with one that the plugin has stored.
+      session.kept = 5;
+      session.quote = /\[lcm:summary #.*\]/.exec(session.outgoing())![0];
+      await session.compact();
+      session.kept = 2;
+      session.quote = "";
+      await session.start();
+      for (let round = 1; round <= 5; round += 1) {
+        session.say(6);
+        const { isOurs, missing } = await session.compact();
+        expect({ round, isOurs, missing }).toEqual({ round, isOurs: true, missing: [] });
+      }
+    }));
+
+  it("tell of what the host has put beside the conversation", () =>
+    withSession(async (session) => {
+      session.say(3);
+      session.note("synthetic", "Never touch the folder <m901>.");
+      session.say(3);
+      await session.compact();
+      session.say(4);
+      session.note("skill", "How to release: <m902>.");
+      session.say(2);
+      session.note("synthetic", "The build is <m903>.");
+      for (let round = 1; round <= 5; round += 1) {
+        await session.compact();
+        const seen = marksIn(session.outgoing());
+        for (const mark of round === 1 ? ["<m901>"] : ["<m901>", "<m902>", "<m903>"]) {
+          expect(seen, `round ${round}`).toContain(mark);
+        }
+        session.say(6);
+      }
+    }));
+
   it("keep the text of the host when messages were said and dropped without the plugin", () =>
     withSession(async (session) => {
       session.say(6);
@@ -231,19 +284,20 @@ describe("many compactions of one session", () => {
       copied = session.last;
     }, first);
     await withSession(async (session) => {
+      // The plugin has not seen how the copy was made.
+      await session.stop();
       session.say(12);
       await session.compact();
       // As OpenCode copies it: the ids of the messages are new, the rest is the same.
-      Object.assign(session.last, copied, { id: session.last.id });
+      const keepID = String(copied?.metadata?.["keepID"]).replace("ses_first", "ses_second");
+      const metadata = { ...copied?.metadata, keepID };
+      Object.assign(session.last, copied, { id: session.last.id, metadata });
       const text = session.last.summary!;
+      await session.start();
       for (let round = 1; round <= 4; round += 1) {
         session.say(6);
         const { isOurs, missing, text: next } = await session.compact();
-        expect({ round, isOurs, missing: missing.slice(4) }).toEqual({
-          round,
-          isOurs: true,
-          missing: [],
-        });
+        expect({ round, isOurs, missing }).toEqual({ round, isOurs: true, missing: [] });
         expect(next).toContain(text);
       }
     }, new Session("ses_second"));

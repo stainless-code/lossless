@@ -5,7 +5,7 @@
 
 import { ingestEntries, type IngestibleEntry, type LcmStore } from "lossless-core";
 
-import type { StoredEntries } from "./map.ts";
+import { isNote, type StoredEntries } from "./map.ts";
 
 export interface FollowedHistory {
   /** The rows of a list of entries. An entry is one message, and the mirror stores
@@ -27,11 +27,14 @@ export function followHistory(
   const held = store.rowsOf(all.map((row) => row.entryId));
   const rows = new Map(mapped.rows);
   for (const { entryId, text } of mapped.entries) {
-    const parts = rows.get(entryId) ?? [];
+    const all = rows.get(entryId) ?? [];
+    const parts = all.filter((part) => !isNote(part.entryId));
     if (!held.has(entryId) || parts.every((part) => held.has(part.entryId))) continue;
     // Older versions stored a message they had missed as one row, under the id
     // of its last part. Its parts would double it.
-    if (store.messageByEntryId(entryId)?.text === text) rows.set(entryId, parts.slice(-1));
+    if (store.messageByEntryId(entryId)?.text === text) {
+      rows.set(entryId, [...all.filter((part) => isNote(part.entryId)), ...parts.slice(-1)]);
+    }
   }
   const wanted = [...rows.values()].flat();
   const missing = wanted.filter((row) => !held.has(row.entryId));

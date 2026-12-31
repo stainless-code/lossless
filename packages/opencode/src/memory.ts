@@ -18,6 +18,8 @@ export interface Front {
   readonly keptFrom: string;
   /** It was made from this sidecar, so a cut in there is in the text as well. */
   readonly isOurs: boolean;
+  /** The sidecar has every message before it. */
+  readonly isWhole: boolean;
 }
 
 export interface Memory {
@@ -29,12 +31,24 @@ export interface Memory {
   readonly keptSince?: string;
 }
 
-/** The newest message up to which the sidecar has the whole session. */
-const WHOLE_UNTIL = "whole-until";
+/** The compaction that began when the sidecar had the whole session. */
+const ASKED = "asked-with-all";
 
 /** `outgoing` is the last compaction as the host sends it. Undefined when that one cannot
  * be put in front of anything. */
 export function memoryBefore(
+  store: LcmStore,
+  sessionID: string,
+  mapped: StoredEntries,
+  outgoing: string | undefined,
+): Memory | undefined {
+  const found = lookBack(store, sessionID, mapped, outgoing);
+  // Whoever writes this one, nothing before it is missing here, nor in what it keeps.
+  if (found?.root !== undefined) store.setNote(ASKED, mapped.runningID ?? null);
+  return found;
+}
+
+function lookBack(
   store: LcmStore,
   sessionID: string,
   mapped: StoredEntries,
@@ -49,23 +63,15 @@ export function memoryBefore(
     (id === undefined ? undefined : places.get(id)) ?? Number.POSITIVE_INFINITY;
   const shown = [...mapped.rows.values()].flat().map((row) => row.entryId);
   const firstShown = shown.find((id) => places.has(id));
+  const root = ids[0] === undefined ? {} : { root: ids[0] };
   const { summary } = mapped;
 
-  /** Without a gap before `kept`, there is none before the messages that are shown. */
-  const rootIf = (isWhole: boolean): { root?: string } => {
-    const last = shown.findLast((id) => places.has(id));
-    if (!isWhole || ids[0] === undefined) return {};
-    if (last !== undefined) store.setNote(WHOLE_UNTIL, last);
-    return { root: ids[0] };
-  };
-  const isSeen = (kept: string | undefined): boolean =>
-    placeOf(kept) <= places.get(store.note(WHOLE_UNTIL) ?? "")!;
-
   // The host shows a session from its first message until it is compacted.
-  if (!mapped.hostCheckpoint) return rootIf(true);
-  if (summary === undefined || outgoing === undefined) return undefined;
+  if (!mapped.hostCheckpoint) return root;
+  if (summary === undefined || outgoing === undefined || firstShown === undefined) return undefined;
 
-  const nodes = nodesOf(store, summary.text);
+  // The mark is only on what this adapter wrote. A summary of the host can repeat ours.
+  const nodes = mapped.checkpoint === undefined ? undefined : nodesOf(store, summary.text);
   if (nodes !== undefined) {
     const end = Math.max(...nodes.map((node) => placeOf(node.lastEntryId)));
     const next = ids[end + 1];
@@ -74,32 +80,27 @@ export function memoryBefore(
     const { front } = summary;
     if (front !== undefined) {
       const text = summary.text.slice(0, front.chars);
-      const isWhole = isSeen(front.keptFrom);
-      return { ...rootIf(isWhole), ...keptSince, front: { ...front, text } };
+      return { ...(front.isWhole ? root : {}), ...keptSince, front: { ...front, text } };
     }
     // Only a compaction of ours can come before one of ours without such a text.
-    const from = kept ?? firstShown;
+    const keptFrom = kept ?? firstShown;
     return {
-      ...rootIf(true),
+      ...root,
       ...keptSince,
-      ...(from === undefined
-        ? {}
-        : { front: { text: summary.text, keptFrom: from, isOurs: true } }),
+      front: { text: summary.text, keptFrom, isOurs: true, isWhole: true },
     };
   }
 
   // The host wrote it, or it came with a copy of another session.
   const kept = ids.find((id) => id.split(":")[2] === summary.keepID);
-  if (summary.keepID !== undefined && kept !== undefined && placeOf(kept) < placeOf(firstShown)) {
-    return {
-      ...rootIf(isSeen(kept)),
-      keptSince: kept,
-      front: { text: summary.text, keptFrom: kept, isOurs: false },
-    };
+  const wasAsked = store.note(ASKED) === summary.messageID;
+  if (wasAsked && kept !== undefined && placeOf(kept) < placeOf(firstShown)) {
+    const front = { text: summary.text, keptFrom: kept, isOurs: false, isWhole: true };
+    return { ...root, keptSince: kept, front };
   }
-  if (firstShown === undefined) return undefined;
-  // The messages it has kept are not here, so they stay with it.
-  return { front: { text: outgoing, keptFrom: firstShown, isOurs: false } };
+  // The plugin was not asked for this one, so messages can be missing, also among those that
+  // the host has kept. They are in its text as it sends it.
+  return { front: { text: outgoing, keptFrom: firstShown, isOurs: false, isWhole: false } };
 }
 
 /** The summaries a text was made of, or undefined when one of them is not in this sidecar. */

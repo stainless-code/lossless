@@ -161,7 +161,8 @@ function answersSinceCompaction(
 function partsOf(sessionID: string, entryId: string) {
   const isOurs = entryId.startsWith(`${sessionID}:`);
   const [kind, id] = isOurs ? entryId.slice(sessionID.length + 1).split(":") : [];
-  const message = kind === "prompt" || kind === "text" || kind === "tool" ? id : undefined;
+  const message =
+    kind === "prompt" || kind === "text" || kind === "tool" || kind === "note" ? id : undefined;
   return { kind, message };
 }
 

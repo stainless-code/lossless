@@ -95,7 +95,9 @@ export function sessionIdsIn(path: string): string[] | undefined {
     store = new LcmStore(path, { queryOnly: true });
     const marks = store.entryMarks();
     const ids = marks
-      .map(({ entryId }) => /^(.+):(?:prompt|text|tool|summary|compaction):/.exec(entryId)?.[1])
+      .map(
+        ({ entryId }) => /^(.+):(?:prompt|text|tool|summary|compaction|note):/.exec(entryId)?.[1],
+      )
       .filter((id) => id !== undefined && isSameFile(id, stem));
     return ids.length === 0 && marks.length > 0 ? undefined : [...new Set(ids as string[])];
   } catch {

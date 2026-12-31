@@ -275,6 +275,7 @@ export function createCheckpointWriter(deps: CheckpointDeps): CheckpointWriter {
                 chars: before.length,
                 keptFrom: front.keptFrom,
                 isOurs: front.isOurs,
+                isWhole: front.isWhole,
               },
             }),
       },
