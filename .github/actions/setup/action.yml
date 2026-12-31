@@ -13,7 +13,7 @@ runs:
   using: composite
   steps:
     - name: Setup Bun (the install, the audit, and the node-based scripts)
-      uses: oven-sh/setup-bun@v2
+      uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
       with:
         bun-version: 1.5.0
         no-cache: ${{ inputs.cache != 'true' }}
@@ -26,7 +26,7 @@ runs:
     # Vite+'s installer is what puts `vp` on PATH for a bare `vp run` step; the
     # two manager flags keep setup-bun and setup-node the tools the jobs use.
     - name: Setup Vite+ (vp on PATH, cached dependencies)
-      uses: voidzero-dev/setup-vp@v1.23.2
+      uses: voidzero-dev/setup-vp@f73b5bad028718b08aaee25279c97aecd73644b3 # v1.23.2
       with:
         node-manager: false
         package-manager: false
