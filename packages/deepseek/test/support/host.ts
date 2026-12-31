@@ -19,7 +19,7 @@ import type { SessionForkMeta } from "@deepseek-ai/dsh-session-data";
 import * as SessionFiles from "@deepseek-ai/dsh-session-persistence-jsonl";
 import TokenMeter from "@deepseek-ai/dsh-token-meter";
 import { defineTool } from "@deepseek-ai/dsh-tools";
-import { LcmStore, type StoredMessage } from "lossless-core";
+import { estimateTokens, LcmStore, type StoredMessage } from "lossless-core";
 
 import * as lossless from "../../src/index.ts";
 import { stemOf } from "../../src/sidecar-name.ts";
@@ -28,7 +28,7 @@ export type Reply =
   | string
   | { readonly tool: string; readonly args: object; readonly say?: string };
 
-function chunksOf(reply: Reply, callId: string): StreamChunk[] {
+function chunksOf(reply: Reply, callId: string, inputTokens = 10): StreamChunk[] {
   const blocks: ContentBlock[] = [];
   if (typeof reply === "string") blocks.push({ type: "text", text: reply });
   else {
@@ -54,7 +54,7 @@ function chunksOf(reply: Reply, callId: string): StreamChunk[] {
           } as unknown as StreamChunk),
       { type: "block-end", index, block } as StreamChunk,
     ]),
-    { type: "usage", usage: { inputTokens: 10, outputTokens: 10 } },
+    { type: "usage", usage: { inputTokens, outputTokens: 10 } },
     { type: "finish", reason: { kind: typeof reply === "string" ? "stop" : "tool-calls" } },
   ];
 }
@@ -110,7 +110,7 @@ export class StandIn extends LlmAdapter {
     } else {
       this.#count += 1;
       const reply = this.replies.shift() ?? `answer ${this.#count}`;
-      yield* chunksOf(reply, `call-${crypto.randomUUID()}`);
+      yield* chunksOf(reply, `call-${crypto.randomUUID()}`, estimateTokens(textOf(options)));
     }
   }
 }

@@ -43,12 +43,19 @@ async function saidIn(agent: Agent): Promise<string[]> {
 async function live(seed: number): Promise<{ lossless: number; harness: number }> {
   const random = randomOf(seed);
   const home = newHome();
-  let host = await startHost(home);
+  // In a small window the harness compacts by itself, and summaries are written ahead.
+  const contextWindow = random(2) === 0 ? 50_000 : 200_000;
+  const start = async () => {
+    const started = await startHost(home);
+    started.model.contextWindow = contextWindow;
+    return started;
+  };
+  let host = await start();
   let plugin: { dispose(): Promise<void> } | undefined;
   let agents = new Map<string, Agent>([["s0", await host.open("s0")]]);
   const steps: string[] = [];
   let mark = 0;
-  const words = (): string => `<m${(mark += 1)}> ${"word ".repeat(200 + random(500))}`;
+  const words = (): string => `<m${(mark += 1)}> ${"word ".repeat(200 + random(900))}`;
   const install = () => host.install({ sidecarDir: host.dir, summaryTokens: 900 });
   const by = { lossless: 0, harness: 0 };
   try {
@@ -74,7 +81,7 @@ async function live(seed: number): Promise<{ lossless: number; harness: number }
         plugin = undefined;
       } else if (dice === 11) {
         await host.stop();
-        host = await startHost(home);
+        host = await start();
         plugin = random(2) === 0 ? undefined : await install();
         agents = new Map();
         for (const id of names) agents.set(id, await host.resume(id));
@@ -95,6 +102,9 @@ async function live(seed: number): Promise<{ lossless: number; harness: number }
     await plugin.dispose();
     for (const [id, agent] of agents) {
       const expected = await expectedIds(agent.session);
+      expect(marksIn(await visible(agent.session)).toSorted(), `seed ${seed}, ${id}`).toEqual(
+        (await saidIn(agent)).toSorted(),
+      );
       const rows = stored(host.dir, id).map((row) => row.entryId);
       expect(rows, `seed ${seed}, ${id}, steps ${steps.join(" ")}`).toEqual(expected);
     }

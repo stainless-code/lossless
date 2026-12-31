@@ -39,6 +39,19 @@ summary stay as they are.
 This works in every profile and with every preset, without changing one of them. `/compact`
 gets the same summaries.
 
+### Ahead of time
+
+So that the harness does not have to wait, old messages are summarized while the conversation
+goes on. This begins at 70% of the way to the compaction that the harness makes by itself, and
+goes on in the background, one part after the other. The newest messages, about 20,000 tokens,
+are left for the compaction. A model that fails is asked again three times, then after ten
+minutes, and the terminal says so once. When a session is closed in the middle, the running part
+is finished and kept, as long as `dsh` itself goes on.
+
+If you have told the harness to compact earlier than it does by itself, lower `prepareAt` too.
+
+### When the harness does it
+
 The harness writes its own summary, as if the plugin were not there, when
 
 - there is too little to be worth several requests,
@@ -57,21 +70,27 @@ holds numbers, ids and error messages, no conversation, and stays when a session
 
 ### What it costs
 
-The requests go to the model that the harness itself would ask, unless you name another one. They
-replace the harness's request, but they do not reuse its cached conversation, so the first
-compaction of a long session can cost more than without the plugin. The later ones only pay for
-what is new.
+**Installing the plugin causes model requests that the harness alone would not make.** In a
+session that reaches 70% of the way to a compaction, all its older messages go to a summarizer,
+also when the compaction never comes. A session that stays below costs nothing. Set `prepareAt`
+to `1`, and only a compaction asks for summaries.
+
+The requests go to the model of the session, unless you name another one. They replace the
+request with which the harness summarizes, but that one reuses the cached conversation, and
+these cannot. So the first compaction of a long session usually costs more than without the
+plugin. The later ones only pay for what is new.
 
 ## Settings
 
-| Key                       | Default                                 | Meaning                                                                                                                                    |
-| ------------------------- | --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
-| `sidecarDir`              | `$DSH_HOME/lossless`, `~/.dsh/lossless` | Folder for the files, one for each session                                                                                                 |
-| `summaryTokens`           | `1500`                                  | Tokens that the summaries of one compaction may take together                                                                              |
-| `summarizer`              | `["auto"]`                              | Models that write the summaries, as `provider/model`. The next one is asked when one fails. `auto` is the model that the harness would ask |
-| `summarizerTokensPerCall` | `60000`                                 | Tokens that one request may cost                                                                                                           |
-| `summarizerTokensPerPass` | `250000`                                | Tokens that all requests of one compaction may cost together                                                                               |
-| `mechanicalTools`         | `[]`                                    | Tools whose calls and results are shortened instead of summarized                                                                          |
+| Key                       | Default                                 | Meaning                                                                                                                                                                            |
+| ------------------------- | --------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `sidecarDir`              | `$DSH_HOME/lossless`, `~/.dsh/lossless` | Folder for the files, one for each session                                                                                                                                         |
+| `summaryTokens`           | `1500`                                  | Tokens that the summaries of one compaction may take together                                                                                                                      |
+| `prepareAt`               | `0.7`                                   | Share of the way to a compaction after which old messages are summarized ahead. `1` turns that off                                                                                 |
+| `summarizer`              | `["auto"]`                              | Models that write the summaries, as `provider/model`. The next one is asked when one fails. `auto` is the model of the session, or the one that the harness is set to compact with |
+| `summarizerTokensPerCall` | `60000`                                 | Tokens that one request may cost                                                                                                                                                   |
+| `summarizerTokensPerPass` | `250000`                                | Tokens that all requests for one part, or for one compaction, may cost together                                                                                                    |
+| `mechanicalTools`         | `[]`                                    | Tools whose calls and results are shortened instead of summarized                                                                                                                  |
 
 Settings belong to the row `deepseek-lossless` in the profile's `cordis.patch.yml`:
 
