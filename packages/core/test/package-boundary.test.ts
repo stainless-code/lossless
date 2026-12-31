@@ -169,8 +169,12 @@ test("workspace: one test runner, and no Bun test config", () => {
 
 test("workspace: CI runs the tests on the oldest Node that every package allows", () => {
   const ci = readFileSync(join(REPO_ROOT, ".github/workflows/ci.yml"), "utf8");
-  const tested = /node-version: ([\d.]+)\n/.exec(ci)?.[1];
-  assert.ok(tested, "a job names its Node");
+  // The job that installs what its matrix names, and only that one.
+  const job = ci.split(/\n {2}(?=[\w-]+:\n)/).find((text) => text.includes("matrix.node }}\n"));
+  const versions = /\n {8}node: \[([^\]]+)\]/.exec(job ?? "")?.[1]?.match(/[\d.]+/g) ?? [];
+  assert.match(job ?? "", /node-version: \$\{\{ matrix\.node \}\}\n/, "a job names its Nodes");
+  assert.match(job ?? "", /run: .*bun run test\n/, "and runs the tests on each");
+  const [tested] = versions.toSorted((a, b) => a.localeCompare(b, "en", { numeric: true }));
   for (const dir of [".", "packages/core", "packages/pi", "packages/opencode"]) {
     const { engines } = JSON.parse(
       readFileSync(join(REPO_ROOT, dir, "package.json"), "utf8"),
