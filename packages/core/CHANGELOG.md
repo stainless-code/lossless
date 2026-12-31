@@ -1,5 +1,33 @@
 # lossless-core
 
+## 0.3.5
+
+### Patch Changes
+
+- f812558: **`--apply` deletes only what was listed.** `/lcm gc --apply` and `/lossless-gc --apply` searched
+  again and took everything they found, also a session that was deleted after you had looked at the
+  list. Now they take only what the last list has shown, check each one again as before, and say how
+  many others there are. A list is good for one `--apply`, and is forgotten when the plugin is loaded again. Without one,
+  nothing is deleted. `/lossless-gc --session <id> --apply` names its session itself and needs no list.
+
+  **The report does not count a short message as a failure.** When no summary of a short text is shorter
+  than the text, it stays there whole. `/lcm report` and `/lossless-report` counted that as `level-3
+  fallback`, together with texts that were cut because the summarizer failed. Now they name it apart:
+  "1 short text kept whole, because no summary was shorter". What was recorded before the update still
+  counts as a fallback.
+
+- f3fe7d2: `SidecarStores` can close the sidecar of one session and keep the others open: `release(sessionId)`.
+  A host can choose how a session id becomes a file name (`stemOf`), and how long a write waits for
+  another process (`busyTimeoutMs`).
+  A store without summaries can take over those of another one that holds the same messages, under
+  their ids (`adoptSummaries`, `reserveSummaryIds`). How a pass runs is part of the core now
+  (`runPass`).
+
+  `retrievalText` gives the text that an agent reads of a retrieval run.
+
+  A pass can refuse to put cut text in the place of a summary (`refuseCuts`). It keeps the
+  summaries that are whole, also after an abort, and fails with `PassIncomplete`.
+
 ## 0.3.4
 
 ### Patch Changes
