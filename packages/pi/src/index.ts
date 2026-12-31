@@ -816,6 +816,9 @@ export default function (pi: ExtensionAPI) {
               previousSummary,
               targetTokens: scaledBudget(config.summaryTokens ?? 1500, charsPerToken),
               ...memoryBefore(db, branchEntries, firstSpanEntry.entryId),
+              notSaid: branchMsgs
+                .filter((entry) => entry.role === "compactionSummary")
+                .map((entry) => entry.entryId),
             },
             llm,
             {

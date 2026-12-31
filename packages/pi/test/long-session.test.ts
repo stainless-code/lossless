@@ -64,6 +64,7 @@ function longSession(head: readonly Entry[] = HEAD) {
       find: () => ({ provider: "test", id: "test-model" }),
       complete: async (...args: unknown[]) => {
         model.asked += 1;
+        assert.ok(!JSON.stringify(args).includes("[lcm:summary #"), "asked about our own text");
         if (model.isDown) throw new Error("429 too many requests");
         const text = `ours: ${marksIn(JSON.stringify(args)).join(" ")} ${"word ".repeat(120)}`;
         return { content: [{ type: "text", text }], stopReason: "stop" };
