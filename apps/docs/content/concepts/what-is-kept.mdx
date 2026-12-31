@@ -24,6 +24,7 @@ related:
 | What you wrote | Whole | Whole |
 | What the model answered | Whole | Whole |
 | What a tool was asked, and what it gave back | Whole | Whole, as OpenCode gives it to the model |
+| Skills, notes of plugins, and your own shell commands | As Pi puts them into the session | Whole, since 0.1.13 |
 | Thinking of the model | Kept beside the text, not searched | Not kept |
 | Pictures | Kept beside the text, not searched | Only a note that there was one |
 | Attached files | As your agent puts them into the message | Only the name |
@@ -33,9 +34,11 @@ related:
 
 "Whole" means every character. If a tool cuts its own output before your agent sees it, the rest was never there.
 
-## In a summary
+## What the model still sees
 
-A summary leaves things out. A small model leaves out more. What matters to you may be exactly that, and the summary doesn't say that something is missing.
+The model doesn't see the store. Once the old part is replaced, it sees summaries of it, and the last 20,000 tokens or so as they are.
+
+A summary leaves things out. A small model leaves out more. What matters to you may be exactly that, and the summary doesn't say so. It only says it for one case: when a message was so long that [no model has read all of it](/concepts/summaries#when-a-message-is-very-long).
 
 So don't rely on it when a detail matters. Say "look it up", and the model reads the original.
 

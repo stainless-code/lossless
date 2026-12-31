@@ -1,0 +1,3 @@
+// #region code
+[lcm:not-read characters 8,000 to 27,600 of 31,600: lcm_expand_query({"entry_id":"444ea325","char_offset":8000,"query":"rest","prompt":"What do characters 8,000 to 27,600 say?"})]
+// #endregion

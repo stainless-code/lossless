@@ -2,7 +2,7 @@
 title: A summary was cut off
 seo:
   title: "Repair truncated summaries"
-description: When the model for summaries fails, Lossless cuts the text by rule and marks it. How to find these places and write them again.
+description: Older versions put cut text in the place of a summary when the model failed. How to find these places, what a repair costs, and how to do it.
 search:
   keywords: ["[lcm:truncated]", "heal", "/lcm heal", "lossless-heal", "tainted", "broken summary", "summarizer failed"]
 related:
@@ -12,7 +12,7 @@ related:
   - /reference/limits
 ---
 
-Sometimes the model that writes the summaries can't: it is away, it refuses, or your limit is reached. Lossless doesn't stop your session for that. It cuts the text by a rule, and marks the place with `[lcm:truncated]`:
+Up to Pi 0.1.13 and OpenCode 0.1.10, Lossless put cut text in the place of a summary when no model wrote one, for example because your limit was reached. It has the mark `[lcm:truncated]`:
 
 {/* example: output/pi/cut-off.txt */}
 
@@ -36,7 +36,9 @@ export function loadPrice(price: Price, shop: Shop): Result {…
 
 {/* end */}
 
-Your agent can go on, but it has the beginning of a file where a summary should be. The messages are all still there, so it can be written again.
+So the model had the beginning of a file where a summary should be, and saw nothing of most messages in that part. The messages are all in the store, and the search finds them, but the model had no reason to look.
+
+Newer versions [don't do that](/settings/summary-model#when-it-fails). But what an older one cut stays cut until you repair it.
 
 ## Is there something to repair?
 
@@ -44,23 +46,33 @@ Your agent can go on, but it has the beginning of a file where a summary should 
 
 <View title="Pi">
 
-Type `/lcm heal`. It only looks, and asks no model:
+Pi tells you once when you open such a session, and `/lcm status` says it each time:
 
-{/* example: output/pi/heal.txt */}
+{/* example: output/pi/cut-status.txt */}
 
 ```txt
-LCM heal dry-run: 19 candidate(s), 19 tainted, 12000 source tokens; run `/lcm heal --apply` to repair.
+LCM: the summary of 23 messages in this session is only cut text, because the summarizer did not answer. The model does not see most of them. Nothing is lost: every message is stored, and the model can search and read them. `/lcm heal --apply` writes the missing summaries, and the next compaction puts them into the conversation. It asks your model, which can cost money. Without `--apply` it only says how many requests that takes.
 ```
 
 {/* end */}
 
-`19 candidate(s)` are the summaries to write again, and `12000 source tokens` is the most that a model reads for one request. If all is well, it says `nothing to repair`.
+`/lcm heal` says what it would take. It only looks, and asks no model:
+
+{/* example: output/pi/heal.txt */}
+
+```txt
+LCM heal dry-run: 19 damaged summary(s) and 0 built on them. Writing them again takes about 19 request(s) to your model with 67,367 tokens of input. `/lcm heal --apply` does it. One run can stop at its limit, and the next one goes on.
+```
+
+{/* end */}
+
+So you see how many requests a repair takes, before you pay for them. If all is well, it says `nothing to repair`.
 
 </View>
 
 <View title="OpenCode">
 
-Type `/lossless-heal`. It only looks. This is the answer when all is well:
+`/lossless-status` says it for the open session, and the output of the server does once. `/lossless-heal` says what a repair would take. It only looks. This is the answer when all is well:
 
 {/* example: output/opencode/heal-nothing.txt */}
 
@@ -70,7 +82,7 @@ LCM heal dry-run: no truncated summaries or stale ancestors; nothing to repair.
 
 {/* end */}
 
-Otherwise it says how many summaries there are to write again, and how much a model reads for one request at most.
+Otherwise it says how many summaries it would write again, and about how many requests that takes.
 
 </View>
 
@@ -87,7 +99,7 @@ First make sure that the model answers again. Then:
 {/* example: output/pi/heal-apply.txt */}
 
 ```txt
-LCM heal: repaired 19 clean, improved 0, failed 0, blocked 0, remaining 0; 19 model call(s).
+LCM heal: repaired 19 clean, improved 0, failed 0, blocked 0, remaining 0; 19 model call(s). The model sees them after the next compaction, for example with `/compact`. The search tools read them at once.
 ```
 
 {/* end */}
@@ -97,6 +109,8 @@ LCM heal: repaired 19 clean, improved 0, failed 0, blocked 0, remaining 0; 19 mo
 <View title="OpenCode">
 
 First make sure that the model answers again. Then type `/lossless-heal --apply`.
+
+When the provider of your model has compacted the session itself, the repaired summaries don't come into the conversation. Only the search tools read them, and the command says so before it costs anything.
 
 </View>
 
@@ -108,12 +122,12 @@ First make sure that the model answers again. Then type `/lossless-heal --apply`
 - **`failed`** ones stay as they were. Nothing is thrown away for a worse one.
 - **`Left out`** are those that are short on purpose, because of [`mechanicalTools`](/guides/large-files#a-tool-that-nobody-has-to-read).
 
-Summaries that were built from a repaired one are written again, too. Your agent has the better text from the next time on that the old part is replaced.
+Summaries that were built from a repaired one are written again, too. The search tools read them at once. The conversation gets them with the next compaction, for example with `/compact`.
 
 ## Limits
 
 One run writes at most 32 summaries and reads at most 120,000 tokens. With `--max-nodes 5`, it stops after five, if you want to see first what it does. [All limits](/reference/limits) has the settings for that.
 
-## So that it doesn't happen again
+## So that the model doesn't fail
 
-[Name a second model](/settings/summary-model#when-it-fails). It is asked when the first one fails.
+[Name a second one](/settings/summary-model#when-it-fails). It is asked when the first one fails.

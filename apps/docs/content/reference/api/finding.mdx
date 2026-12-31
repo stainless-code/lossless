@@ -23,6 +23,20 @@ steps has a bound. Whatever else has these signs in it only looks slower.
 export declare function canBeSlow(source: string): boolean;
 ```
 
+### clipSource
+
+What a summarizer gets of a message, and what it does not get.
+
+```ts
+export declare function clipSource(text: string, { entryId, role }: {
+  entryId: string;
+  role: string;
+}, maxChars: number): {
+  text: string;
+  unread?: UnreadPart;
+};
+```
+
 ### compilePattern
 
 Compile a caller's pattern, with `g` for iteration and `i` unless the caller
@@ -187,6 +201,14 @@ where it happens to stand alone.
 
 ```ts
 export declare function isStuckTogether(query: string): boolean;
+```
+
+### joinUnread
+
+What several summaries do not tell.
+
+```ts
+export declare function joinUnread(all: readonly Unread[]): Unread;
 ```
 
 ### listSessions
@@ -375,6 +397,17 @@ of a secret, and no phrase reaches across. The index takes these as letters.
 export declare function signFor(query: string): string;
 ```
 
+### splitUnread
+
+The lines at the end of a stored summary, taken off.
+
+```ts
+export declare function splitUnread(text: string): {
+  text: string;
+  unread: Unread;
+};
+```
+
 ### storeGeneration
 
 The generation a store file carries, read without migrating it. `undefined`
@@ -452,6 +485,19 @@ each NOT becomes an OR, which matches more than it needs to.
 export declare function withoutNot(query: string): string;
 ```
 
+### withPlace
+
+A message with more than text is stored in another form, whose places are not those of
+the text that was cut.
+
+```ts
+export declare function withPlace(store: {
+  messagesByIds(ids: readonly number[]): Array<{
+    payload?: string;
+  }>;
+}, message: number, part: UnreadPart): UnreadPart;
+```
+
 ### withToolScope
 
 Rewrite an FTS5 query to its tool-scoped form. The marker passes as a quoted
@@ -463,6 +509,15 @@ match and callers read the hit to confirm the tool.
 
 ```ts
 export declare function withToolScope(query: string, toolName: string): string;
+```
+
+### withUnread
+
+The text with a line for each of the largest parts, and one for the others together. A
+summarizer can have copied such a line, and only the ones that are given here count.
+
+```ts
+export declare function withUnread(written: string, { parts, more }: Unread): string;
 ```
 
 ### wordsOf
@@ -935,10 +990,8 @@ export type RetrievalRun = (RetrievalBase & {
 export type RetrievalScope = {
   kind: "summary";
   summaryId: number;
-} | {
-  kind: "entry";
-  entryId: string;
-};
+} |
+/** `charOffset`: where in the message to begin. */
 ```
 
 ### ScannedRow
@@ -1118,6 +1171,39 @@ export interface TextSearchOptions extends RecallFilter {
   redact: (text: string) => string;
   deadlineAt: number;
   now: () => number;
+}
+```
+
+### Unread
+
+The parts that a text names, and those that it only counts.
+
+```ts
+export interface Unread {
+  parts: UnreadPart[];
+  more: {
+    messages: number;
+    missing: number;
+  };
+}
+```
+
+### UnreadPart
+
+What a summary does not tell, because its summarizer did not get to read it. The engine
+writes that into the summary itself. A model that reads the summary would otherwise take
+it for everything that was said.
+
+```ts
+export interface UnreadPart {
+  entryId: string;
+  /** The characters that no summarizer has read: from the first of these to before the
+   * second, out of all. */
+  from: number;
+  to: number;
+  total: number;
+  /** Where to read on. Absent when the stored form has other places than the text. */
+  offset?: number;
 }
 ```
 

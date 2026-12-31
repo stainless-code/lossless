@@ -60,6 +60,7 @@ const GROUPS: Record<string, Group> = {
       "retrieval",
       "pattern-scan",
       "text-search",
+      "unread",
       "relevance",
       "open-text",
       "sessions",

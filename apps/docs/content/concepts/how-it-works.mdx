@@ -52,8 +52,8 @@ In OpenCode, the first summaries are written before 70%, at the moment when Open
 
 ## When your agent compacts by itself
 
-That still works, with a command or when the context is full. Your agent then takes the summaries of Lossless and writes them into its own session. There they stay, also when you take Lossless out. If Lossless has none, your agent writes its own.
+That still works, with a command or when the context is full. Your agent then takes the summaries of Lossless and writes them into its own session. There they stay, also when you take Lossless out. If a summary is missing, your agent writes its own, and Lossless takes over again [at a later compaction](/agents/opencode#and-opencodes-own-compaction).
 
 ## If something goes wrong
 
-Lossless is built so that your agent goes on. If the store can't be read, or summaries are missing, the request goes out as your agent made it. The worst case is your agent without Lossless.
+Lossless is built so that your agent goes on. If the store can't be read, or summaries are missing, the request goes out as your agent made it. What Lossless hasn't stored, it can't find again.

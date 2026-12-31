@@ -1,0 +1,32 @@
+---
+title: Lossless 0.3.3
+seo:
+  title: Lossless 0.3.3, what changed
+description: "Long sessions in Pi don't lose older summaries any more, and those that did get them back. Cut text never takes the place of a summary."
+type: changelog
+slug: changelog/0-3-3
+date: 2026-12-31
+changelog:
+  version: 0.3.3
+---
+
+## Fixed
+
+- **Pi: a long session keeps its older summaries.** With Pi 0.86.0 and newer, the model saw only a part of them after several compactions, and nothing said so. The messages were always in the store. In a test with 11 compactions, it saw 18 of 55 messages before, and all of them now.
+- **A model that fails doesn't cost you a part of the conversation.** Before, cut text took the place of a missing summary, and the model saw nothing of most messages in that part. Now there is none, and [your agent writes its own summary](/settings/summary-model#when-it-fails) if it has to make room.
+- **A summary that is a little too long stays whole.** It is shortened to a line only when all of them together are more than twice as long as they should be.
+- **Pi: a damaged file doesn't slow down the first start.** That could take up to a minute longer.
+- **OpenCode: sessions with ids that look alike have a file each.** That happened only with ids from another program. Two that share a file already go on sharing it.
+
+## What you have to do
+
+- **Update, and start your agent again.** A long session in Pi is whole again after the next compaction. You don't have to type anything. That compaction can [ask for more summaries than usual](/start/cost#when-it-is-more-than-usual).
+- **If `/lcm status` or `/lossless-status` speaks of cut text,** [repair it](/guides/repair-summaries). The command first tells you how many requests that takes.
+
+## Packages
+
+| For | Package | Version |
+| --- | --- | --- |
+| Pi | `pi-lossless` | [0.1.14](https://github.com/stainless-code/lossless/releases/tag/pi-lossless%400.1.14) |
+| OpenCode | `opencode-lossless` | [0.1.12](https://github.com/stainless-code/lossless/releases/tag/opencode-lossless%400.1.12) |
+| Your own agent | `lossless-core` | [0.3.3](https://github.com/stainless-code/lossless/releases/tag/lossless-core%400.3.3) |

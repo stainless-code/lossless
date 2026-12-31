@@ -57,3 +57,9 @@ export function only(text: string, wanted: readonly RegExp[]): string {
   }
   return shown.join("\n");
 }
+
+/** One mark for the long lines that say which part of a message no model has read. */
+export const withoutUnread = (text: string): string =>
+  text.replaceAll(/(?:^\[lcm:not-read [^\n]*\]\n?)+/gmu, (lines) =>
+    lines.endsWith("\n") ? "…\n" : "…",
+  );

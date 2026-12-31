@@ -84,7 +84,7 @@ export const asks = [
   {
     question: "What if the summary model fails?",
     code: "/lcm heal",
-    text: "finds the places that were cut by a rule instead, and writes them again.",
+    text: "finds summaries that an older version cut off, and writes them again.",
     href: "/guides/repair-summaries",
   },
   {

@@ -88,8 +88,8 @@ Up to there, Pi works as it always does, and Lossless only writes along.
 Then it writes summaries in the background, while you go on. When they are ready, the next request has them in place of the old part. About 20,000 tokens at the end stay as they are. In the session of this page, that was:
 
 ```txt
-before: 93,214 tokens, 73% of the context
-after:  35,920 tokens, 28% of the context
+before: 93,245 tokens, 73% of the context
+after:  36,342 tokens, 28% of the context
 ```
 
 This is what the model gets in place of the first 24 messages:
@@ -105,6 +105,8 @@ The tests go to staging.
 The tests use the staging database, through src/db/pool.ts.
 src/db/health.ts checks the connection before each test.
 
+…
+
 [lcm:summary #19 depth 1 span b09b50f3..d8fb3b5f]
 A rule for refunds.
 Refunds are made in src/refunds/refund.ts.
@@ -113,16 +115,18 @@ A test is off by one.
 The checkout test was wrong by one cent.
 Fixed: src/money/round.ts cut off half a cent.
 
+…
+
 [lcm:summary #17 depth 0 span 3310c60f..3310c60f]
 It rounds now.
 ```
 
-The first lines tell the model that it can look things up. Each summary has a number, and the first and the last message that it stands for. `depth 1` means that it was made of smaller summaries.
+`…` stands for lines about [parts of files that no model has read](https://stainless-code.com/lossless/concepts/summaries#when-a-message-is-very-long). The first lines tell the model that it can look things up. Each summary has a number, and the first and the last message that it stands for. `depth 1` means that it was made of smaller summaries.
 
 The conversation on your screen stays as it is, and this changes nothing in Pi's session file. `/lcm status` shows that it happened:
 
 ```txt
-LCM: 40 messages, 19 summaries, 624 KB
+LCM: 40 messages, 19 summaries, 640 KB
 projection: pinned at cut 24 (applied at 79%)
 context: 28% of 128.0k
 thresholds: swap 70% / recut 85%
@@ -133,7 +137,9 @@ window: 128.0k (Pi's belief, uncorrected)
 
 ### And Pi's own compaction?
 
-It still works, with `/compact` and by itself when the context is nearly full. Pi then takes the summaries of Lossless instead of writing its own, and writes them into its session file. If Lossless has none and can't write any, Pi writes its own.
+It still works, with `/compact` and by itself when the context is nearly full. Pi then takes the summaries of Lossless instead of writing its own, and writes them into its session file. If a summary is missing and can't be written, Pi writes its own, and a message tells you. That text stays in front until Lossless has summaries of all messages behind it. They are written along with the next compactions.
+
+This goes on over any number of compactions. Up to version 0.1.13, older summaries were lost from the context after several of them. [Update](https://stainless-code.com/lossless/reference/updating#pi-from-before-0114), and the next compaction puts them back.
 
 <!-- end -->
 

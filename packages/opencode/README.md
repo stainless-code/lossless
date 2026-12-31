@@ -88,7 +88,15 @@ Lossless compares with the size that OpenCode knows for your model. If OpenCode 
 
 ### And OpenCode's own compaction?
 
-It still works. When it comes first, OpenCode takes the summaries of Lossless instead of writing its own. If Lossless is still writing them, it waits for that. If there are none and none can be written, OpenCode writes its own.
+It still works. When it comes first, OpenCode takes the summaries of Lossless instead of writing its own. If Lossless is still writing them, it waits for that. Each compaction gets a new text from all summaries of the session, so it doesn't grow with every one.
+
+If a summary can't be written, for example because your limit is reached, OpenCode writes its own. At the next compaction, Lossless takes over again. It keeps OpenCode's text in front until it has summaries of all messages behind it.
+
+Three cases are different:
+
+- **A session that version 0.1.12 or older had left to OpenCode.** Lossless takes it over again, but OpenCode's last summary stays in front for good. Nobody can tell afterwards whether everything in it is in the store.
+- **OpenCode has compacted while the plugin was off.** That text stays, too, for the same reason.
+- **The provider of your model compacts the session itself.** Then there is no text to go on from, and Lossless leaves it alone. The search still works.
 
 You can also have the summaries written now, and not at 70 percent, with `/lossless-pass`.
 

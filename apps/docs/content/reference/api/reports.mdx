@@ -367,6 +367,21 @@ export type CompactionErrorRow = LcmRowBase & {
 });
 ```
 
+### CompactionIncompleteRow
+
+No summarizer gave a usable answer for a part, or the summaries were too long. The
+whole ones are kept, and the host writes its own summary.
+
+```ts
+export type CompactionIncompleteRow = LcmRowBase & {
+  kind: "compaction-incomplete";
+  stage: SummarizerStage;
+  leaves: number;
+  condensed: number;
+  span?: MetricSpan;
+};
+```
+
 ### CompactionNoopReason
 
 Why a pass produced no text. `no-entries` is a span the store holds no message
@@ -851,7 +866,7 @@ export type LargeInlineRow = LcmRowBase & {
 ### LcmMetricRecord
 
 ```ts
-export type LcmMetricRecord = ContextDecisionRow | ProjectionOverBudgetRow | SwapAppliedRow | SwapBlockedRow | PiCompactionRow | EstimateCalibratedRow | WindowCorrectedRow | WindowFloorRow | ConfigProblemRow | SummaryInputClippedRow | SummaryFallbackStoredRow | SummaryStoredRow | SummarySkippedCoveredRow | SummarySkippedExistingRow | SummaryOversizedRow | SummaryReplacedRow | SummaryFinalTruncatedRow | CondensationStalledRow | CondensationReducedRow | CompactionCompleteRow | HealStartRow | HealNodeRow | HealCompleteRow | SummarizerErrorRow | SummarizerSerializedRow | SummarizerCappedRow | SummarizerFallbackRow | SummarizerModelRow | SummarizerUsageRow | CompactionErrorRow | CompactionAwaitedRow | CompactionQueuedRow | CompactionQueuedDroppedRow | CompactionTimeoutClearedRow | CompactionStaleRow | CompactionAbandonedRow | CompactionNoopRow | GcDeletedRow | StoreMigratedRow | BranchRemovedRow | IngestRescanRow | FileExternalizedRow | FileUnlinkedRow | LargeInlineRow | RecallRow | RetrievalRow | EvalRow | ImportRow;
+export type LcmMetricRecord = ContextDecisionRow | ProjectionOverBudgetRow | SwapAppliedRow | SwapBlockedRow | PiCompactionRow | EstimateCalibratedRow | WindowCorrectedRow | WindowFloorRow | ConfigProblemRow | SummaryInputClippedRow | SummaryFallbackStoredRow | SummaryStoredRow | SummarySkippedCoveredRow | SummarySkippedExistingRow | SummaryOversizedRow | SummaryReplacedRow | SummaryFinalTruncatedRow | CondensationStalledRow | CondensationReducedRow | CompactionCompleteRow | HealStartRow | HealNodeRow | HealCompleteRow | SummarizerErrorRow | SummarizerSerializedRow | SummarizerCappedRow | SummarizerFallbackRow | SummarizerModelRow | SummarizerUsageRow | CompactionErrorRow | CompactionAwaitedRow | CompactionQueuedRow | CompactionQueuedDroppedRow | CompactionTimeoutClearedRow | CompactionStaleRow | CompactionAbandonedRow | CompactionNoopRow | CompactionIncompleteRow | GcDeletedRow | StoreMigratedRow | BranchRemovedRow | IngestRescanRow | FileExternalizedRow | FileUnlinkedRow | LargeInlineRow | RecallRow | RetrievalRow | EvalRow | ImportRow;
 ```
 
 ### MetricRecord

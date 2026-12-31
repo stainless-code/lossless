@@ -135,7 +135,7 @@ The number is the one thing to be careful about. `entryId` has to be the same fo
 
 If the model stops because it has reached `maxTokens`, return `failed` with `capped: true`, and not the text that you have. Half a summary looks like a whole one, and nobody would notice that something is missing.
 
-Lossless then asks for a shorter one. If that doesn't work either, it cuts the text by a rule and marks it, so that [it can be written again](https://stainless-code.com/lossless/guides/repair-summaries.md).
+Lossless then asks for a shorter one. If that doesn't work either, it cuts the text by a rule and marks it. With `refuseCuts: true` in the options of `runCompaction`, it doesn't: the outcome then has `isIncomplete`, and the finished summaries are kept. Use that when your loop throws the messages away afterwards. The packages for Pi and OpenCode do.
 
 <!-- end -->
 

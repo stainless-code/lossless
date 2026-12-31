@@ -73,11 +73,7 @@ export declare function indexWouldFind(pattern: string, text: string): boolean;
 ### ingestEntries
 
 ```ts
-export declare function ingestEntries(store: IngestStore, entries: readonly IngestibleEntry[], opts?: {
-  externalize?: {
-    largeFileChars: number;
-  };
-}): IngestStats;
+export declare function ingestEntries(store: IngestStore, entries: readonly IngestibleEntry[], opts?: IngestOptions): IngestStats;
 ```
 
 ### ingestHistory
@@ -469,6 +465,14 @@ export declare class LcmStore {
     removedMessages: number;
   };
 }
+```
+
+### RollbackFailed
+
+A transaction that failed and could not be undone. It is still open.
+
+```ts
+export declare class RollbackFailed extends Error {}
 ```
 
 ### StaleStoreError

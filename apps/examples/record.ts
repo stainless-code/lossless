@@ -44,7 +44,7 @@ import type { Message, Request } from "./session/model.ts";
 import { startOpenCode } from "./session/opencode.ts";
 import { makeHome, startPi } from "./session/pi.ts";
 import type { Home } from "./session/pi.ts";
-import { makeStable, only } from "./session/text.ts";
+import { makeStable, only, withoutUnread } from "./session/text.ts";
 import {
   masked,
   recordInOpenCode,
@@ -179,7 +179,10 @@ async function recordPi(): Promise<
       "pi/size.txt",
       `before: ${size(session[at - 1]!)}\nafter:  ${size(session[at]!)}`,
     );
-    output("pi/memory.txt", stable(memory));
+    output("pi/memory.txt", stable(withoutUnread(memory)));
+    const [unread] = /^\[lcm:not-read .*$/mu.exec(memory) ?? [];
+    if (!unread) throw new Error("Pi: no summary says what wasn't read");
+    output("pi/not-read.txt", stable(unread));
     output("pi/search.txt", stable(found));
 
     const firstEver = rowsOf(session[at - 1]!.messages);
@@ -215,8 +218,9 @@ async function recordPi(): Promise<
         id,
         text: text
           .split("\n")
-          .filter((line) => !line.startsWith("Functions: "))
-          .join("\n"),
+          .filter((line) => !/^(?:Functions: |\[lcm:not-read )/u.test(line))
+          .join("\n")
+          .trim(),
         tokens,
         covers: [
           ...new Set(
@@ -299,7 +303,7 @@ async function recordOldPart(lossless: boolean): Promise<string> {
       throw new Error("a summary has the answer already");
     if (!lossless && !first.includes("<summary>"))
       throw new Error("Pi alone didn't make room");
-    return makeStable(place)(first);
+    return makeStable(place)(withoutUnread(first));
   } finally {
     await pi.stop();
     place.remove();

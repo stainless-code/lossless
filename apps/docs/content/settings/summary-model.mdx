@@ -69,7 +69,11 @@ A model can be away, refuse, or stop in the middle. Then this happens, in this o
 1. If it was only away for a moment, it is asked once more.
 2. The next model on your list is asked. The one that failed goes to the end for the rest of this pass.
 3. The model of your session is asked, also when it isn't on your list.
-4. The text is cut by a rule, and marked. Nothing is lost by that: the messages are still there, and [the summary can be written again](/guides/repair-summaries).
+4. Then there is no summary for this part. Those that are finished are kept.
+
+What happens next depends on the moment. In the background, the messages stay in the context, and Lossless tries again later. When your agent compacts just then, it writes its own summary, and what that leaves out, the model doesn't see. All messages stay in the store. As soon as Lossless has summaries of them, they take the place of that text. In Pi, a message tells you about it.
+
+Before Pi 0.1.14 and OpenCode 0.1.12, cut text took the place of a missing summary. [A summary was cut off](/guides/repair-summaries) says how to find and repair that.
 
 `auto` means the model of your session. It never picks a cheap one for you.
 

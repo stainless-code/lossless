@@ -17,7 +17,20 @@ For somebody who works on Lossless: which part of [the paper](https://papers.vol
   that lead to no replacement pause the next one for ten minutes.
 - **Blocking regime**: at Pi's own compaction limit, LCM replaces default
   compaction with escalated DAG summaries. It never cancels, and on failure it
-  falls back to the Pi default.
+  falls back to the Pi default. That text of Pi stays in front, whole, until later
+  compactions have made the missing summaries. The same goes for messages from before
+  the install. That costs requests: a session of 300 messages took 111 over its first
+  four compactions, about 300,000 tokens of input, and 5 or 6 for each one after that.
+- **OpenCode's compaction**: the adapter hands the host the frontier as the
+  checkpoint, made new each time. When a summarizer gives no answer, OpenCode writes
+  its own summary, which stays in front until the adapter has summaries of the same
+  messages, and for good when it cannot be sure of that. A session that the provider
+  compacts itself is left alone, because there is no text to go on from.
+- **Long messages**: a summarizer gets 12,000 characters of a message by default: the
+  first ones, or of a tool result the first 8,000 and the last 4,000. The summary names
+  what is missing and the `lcm_expand_query` call that reads it. A repair reads long
+  messages whole, up to eight windows for one summary (`healSourceTokens`). A summary
+  with more than that keeps the line.
 - **Recursive DAG** (paper §2.1): each compaction summarizes only the
   messages no leaf covers yet, then condenses the frontier one depth at a
   time. A group is a run of adjacent nodes that share a depth: the oldest such
@@ -33,7 +46,7 @@ For somebody who works on Lossless: which part of [the paper](https://papers.vol
   session, until that one has stored nothing for 30 seconds.
   Nothing is summarized twice; every node expands back to its verbatim
   messages through provenance. The projection carries every frontier id: when
-  the text does not fit the budget it is stubbed (header, a 200-character
+  the text does not fit twice the budget it is stubbed (header, a 200-character
   slice, and a note naming `lcm_describe`) rather than dropped, and a frontier
   that is still over budget is reported instead of resolved by eviction. The
   depth cap of 8 is a structural assert, not a policy, and with 8 children per
@@ -43,7 +56,8 @@ For somebody who works on Lossless: which part of [the paper](https://papers.vol
 - **Three-level escalation** (paper Fig. 3): preserve-details → bullets →
   deterministic truncate of the source text, accepted only on strict token
   reduction. Level 3 is stored like any other level (tagged
-  `[lcm:truncated]`), which is what guarantees convergence. Level 2 keeps
+  `[lcm:truncated]`), which is what guarantees convergence. No compaction uses
+  it (`refuseCuts`): when no model answers for a part, the host writes the summary. Level 2 keeps
   level 1's output budget instead of a fraction of it, because a smaller cap
   makes a reasoning model likelier to answer nothing, and level 3 already
   covers the floor. A node whose text lands over twice its target earns one
