@@ -465,6 +465,63 @@ for (const object of ["message_files", "sqlite_autoindex_message_files_1", "file
   });
 }
 
+test("damage is found once in a call, however many files there are", () => {
+  const store = new LcmStore(":memory:");
+  const tries = countCommits(store);
+  const entries = history(700).map((entry) => ({ ...entry, fileHint: { path: "/a.txt" } }));
+  const allow = refuseFiles(store, sqliteError("database disk image is malformed", 267));
+  const stats = ingestHistory(store, entries, FILES);
+  assert.deepEqual([stats.inserted, stats.files.length], [700, 0]);
+  assert.deepEqual(
+    stats.unlinked.map(({ entryId }) => entryId),
+    entries.map((entry) => entry.entryId),
+  );
+  assert.ok(tries() < 25, `${tries()} transactions`);
+  allow();
+  const next = history(701).map((entry) => ({ ...entry, fileHint: { path: "/a.txt" } }));
+  assert.equal(ingestHistory(store, next, FILES).files.length, 1, "the next call tries again");
+  store.close();
+});
+
+test("a file that is refused for itself costs the others nothing", () => {
+  const store = new LcmStore(":memory:");
+  const insertFile = store.insertFile.bind(store);
+  store.insertFile = (file, entryId) => {
+    if (entryId === "e1") throw sqliteError("constraint failed", 19);
+    insertFile(file, entryId);
+  };
+  const entries = history(4).map((entry) => ({ ...entry, fileHint: { path: "/a.txt" } }));
+  const stats = ingestHistory(store, entries, FILES);
+  assert.deepEqual(
+    [stats.files, stats.unlinked].map((all) => all.map(({ entryId }) => entryId)),
+    [["e0", "e2", "e3"], ["e1"]],
+  );
+  store.close();
+});
+
+test("nothing is written after a rollback that failed", () => {
+  const store = new LcmStore(":memory:");
+  const { db } = store as unknown as { db: DatabaseSync };
+  const exec = db.exec.bind(db);
+  let isBroken = true;
+  db.exec = (sql) => {
+    if (isBroken && sql === "ROLLBACK") throw sqliteError("disk I/O error", 778);
+    exec(sql);
+  };
+  const allow = refuseFiles(store, sqliteError("database or disk is full", 13));
+  const entries = historyWithFile();
+  assert.throws(
+    () => ingestHistory(store, entries, FILES),
+    /rollback failed after database or disk is full: disk I\/O error/,
+  );
+  isBroken = false;
+  db.exec("ROLLBACK");
+  allow();
+  assert.equal(store.messageCount(), 0);
+  assert.equal(ingestHistory(store, entries, FILES).files.length, 1, "no link was lost");
+  store.close();
+});
+
 test("a full disk is named, not what SQLite says about the undone transaction", () => {
   const store = new LcmStore(":memory:");
   assert.throws(
