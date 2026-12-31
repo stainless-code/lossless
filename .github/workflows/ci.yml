@@ -110,6 +110,11 @@ jobs:
       - name: Setup
         uses: ./.github/actions/setup
 
+      # Before anything is built, as in the release job. A test that needs a build has to make
+      # it itself, or a package that is green here cannot be published.
+      - name: Check every package as a release does
+        run: bun run release:check
+
       - name: Build the publish artifact
         run: bun run pack
 
