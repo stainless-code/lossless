@@ -178,3 +178,49 @@ export function ingestEntries(
   }
   return { inserted, skipped, piCompactions, files, largeInline };
 }
+
+/** Messages that are stored together. */
+const INGEST_PART = 500;
+
+/** `ingestEntries` for a history of any length. Every write on its own waits for the
+ * disk, and the host stands still meanwhile, so a late install into thousands of
+ * messages needs them together. In parts, so that another process gets its turn and a
+ * stop in between keeps what is stored. The next call stores the rest. */
+export function ingestHistory(
+  store: IngestStore & { transaction<T>(fn: () => T): T },
+  entries: readonly IngestibleEntry[],
+  opts?: { externalize?: { largeFileChars: number } },
+): IngestStats {
+  const total: IngestStats = {
+    inserted: 0,
+    skipped: 0,
+    piCompactions: [],
+    files: [],
+    largeInline: [],
+  };
+  for (let start = 0; start < entries.length; start += INGEST_PART) {
+    const part = entries.slice(start, start + INGEST_PART);
+    const stats = ingestPart(store, part, opts);
+    total.inserted += stats.inserted;
+    total.skipped += stats.skipped;
+    total.piCompactions.push(...stats.piCompactions);
+    total.files.push(...stats.files);
+    total.largeInline.push(...stats.largeInline);
+  }
+  return total;
+}
+
+function ingestPart(
+  store: Parameters<typeof ingestHistory>[0],
+  part: readonly IngestibleEntry[],
+  opts: Parameters<typeof ingestHistory>[2],
+): IngestStats {
+  const isNew = part.some((entry) => isIngestible(entry) && !store.hasEntry(entry.entryId));
+  if (!isNew) return ingestEntries(store, part, opts);
+  try {
+    return store.transaction(() => ingestEntries(store, part, opts));
+  } catch {
+    // One message that cannot be stored must not take those before it along.
+    return ingestEntries(store, part, opts);
+  }
+}

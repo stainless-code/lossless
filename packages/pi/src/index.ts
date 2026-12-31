@@ -11,7 +11,7 @@ import {
 import { errorText, lcmFilePath, lcmHomePath, lcmStoreDirs } from "lossless-core";
 import { LcmStore, normalizeRole } from "lossless-core";
 import {
-  ingestEntries,
+  ingestHistory,
   entryToText,
   isIngestible,
   nextIngestWatermark,
@@ -445,7 +445,7 @@ export default function (pi: ExtensionAPI) {
     const ingestible = collected.map(toIngestible);
     const opened = ingestible.some(isIngestible) ? openStore() : undefined;
     if (opened) {
-      const stats = ingestEntries(opened, ingestible, {
+      const stats = ingestHistory(opened, ingestible, {
         externalize: externalizePolicy(),
       });
       opened.setTimestamps(
@@ -545,7 +545,7 @@ export default function (pi: ExtensionAPI) {
     }
     const opened = hasIngestible ? openStore() : undefined;
     if (opened) {
-      const stats = ingestEntries(opened, ingestible, {
+      const stats = ingestHistory(opened, ingestible, {
         externalize: externalizePolicy(),
       });
       recordIngestStats(stats);

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { basename } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 
 import {
   buildSessionProjection,
@@ -199,6 +200,33 @@ test("adapter: session_start creates the store and backfills pre-existing entrie
   const reader = new LcmStore(dbPath);
   assert.equal(reader.stats().messages, 2, "backfill ingested both entries");
   reader.close();
+});
+
+test("adapter: a late install that stops halfway goes on with the next turn", async () => {
+  const fake = makeFakePi();
+  mod(fake.pi as never);
+  const sessionFile = uniqueSessionFile();
+  const entries = Array.from({ length: 1_200 }, (_, index) =>
+    msgEntry(`e${index}`, index % 2 === 0 ? "user" : "assistant", `old ${index}`),
+  );
+  new LcmStore(lcmDbPath(sessionFile)).close();
+  const db = new DatabaseSync(lcmDbPath(sessionFile));
+  db.exec(`CREATE TRIGGER full BEFORE INSERT ON messages WHEN new.entry_id = 'e700'
+             BEGIN SELECT RAISE(ABORT, 'no room'); END`);
+  await assert.rejects(startSession(fake.handlers, entries, sessionFile), /no room/);
+  const stored = () =>
+    db
+      .prepare("SELECT entry_id FROM messages ORDER BY id")
+      .all()
+      .map((row) => row["entry_id"]);
+  assert.equal(stored().length, 700, "the messages before it are kept");
+  db.exec("DROP TRIGGER full");
+  await fake.handlers.get("turn_end")!({} as never, makeStartCtx(entries, sessionFile) as never);
+  assert.deepEqual(
+    stored(),
+    entries.map((entry) => entry.id),
+  );
+  db.close();
 });
 
 test("adapter: session_start collects exactly the entry kinds Pi puts in context", async () => {
