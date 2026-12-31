@@ -63,6 +63,9 @@ export interface CompactionInput {
    * does not tell. It stays in front, whole, for as long as the store cannot tell all of
    * its messages. One that is ours was made of the same summaries, cuts included. */
   hostSummary?: { text: string; keptFrom: string; isOurs?: boolean };
+  /** Stored entries in between that nobody has said: the texts of earlier compactions.
+   * Their messages are told anyway. */
+  notSaid?: readonly string[];
   /** Read at compaction time only; ingest stores every message verbatim. */
   mechanicalTools?: readonly string[];
 }
@@ -169,6 +172,15 @@ export async function runCompaction(
   // that begins there keeps `previousSummary` in front, which is the memory the
   // missing row stood for.
   const spanStart = bounds.firstEntryId;
+  const notSaid = new Set(store.rowsOf(input.notSaid ?? []).values());
+  const uncovered = (first: string, last: string): StoredMessage[] =>
+    store.uncoveredMessagesInSpan(first, last).filter((message) => !notSaid.has(message.id));
+  /** Whether nothing that was said lies between two stored messages. */
+  const isNext: IsNext = (before, after) => {
+    let next = before.id + 1;
+    while (notSaid.has(next)) next += 1;
+    return after.id === next;
+  };
   const isBeforeSpan = (entryId: string): boolean => isBeforeOrAt(store, entryId, spanStart);
   const isRoot =
     input.frontierFrom !== undefined &&
@@ -180,10 +192,8 @@ export async function runCompaction(
     input.hostSummary && isBeforeSpan(input.hostSummary.keptFrom) ? input.hostSummary : undefined;
   /** The messages between there and the span that no summary holds. */
   const untold = (since: string): StoredMessage[] =>
-    store
-      .uncoveredMessagesInSpan(since, spanStart)
-      .filter((message) => message.entryId !== spanStart);
-  const uncoveredAll = store.uncoveredMessagesInSpan(spanStart, bounds.lastEntryId);
+    uncovered(since, spanStart).filter((message) => message.entryId !== spanStart);
+  const uncoveredAll = uncovered(spanStart, bounds.lastEntryId);
   const payloadByEntry = new Map(input.span.map((e) => [e.entryId, e.payload]));
   const mechanicalIds = mechanicalMessageIds(uncoveredAll, mechanicalTools, payloadByEntry);
   const maxChunks = opts?.maxChunks ?? 24;
@@ -191,14 +201,16 @@ export async function runCompaction(
   // ordinary messages split one chunk into one range each), so the cap applies
   // again after it: over the cap adjacent ranges merge and share one attempt.
   const chunks = mergeToLimit(
-    mergeToLimit(chunkContiguous(uncoveredAll, leafChunkBudget), maxChunks).flatMap((chunk) =>
-      splitByMechanical(chunk, mechanicalIds),
+    mergeToLimit(chunkContiguous(uncoveredAll, leafChunkBudget, isNext), maxChunks, isNext).flatMap(
+      (chunk) => splitByMechanical(chunk, mechanicalIds),
     ),
     maxChunks,
+    isNext,
   );
   // A round without an answer leaves messages behind that no later span has again.
   const oldest = root ?? host?.keptFrom;
-  const older = oldest === undefined ? [] : chunkContiguous(untold(oldest), leafChunkBudget);
+  const older =
+    oldest === undefined ? [] : chunkContiguous(untold(oldest), leafChunkBudget, isNext);
   const olderNow = older.slice(-Math.max(OLDER_CHUNKS, maxChunks - chunks.length));
   const isWaiting = opts?.refuseCuts === true && opts.stage === "blocking";
   if (isWaiting && input.previousSummary) {
@@ -247,7 +259,7 @@ export async function runCompaction(
     const truncated = deterministicTruncate(plain, LEVEL3_TOKENS);
     const stored = `${TRUNCATED_SUMMARY_PREFIX}\n${redact(truncated)}`;
     const tokens = estimateTokens(stored);
-    const claimed = store.uncoveredMessagesInSpan(chunkHead.entryId, chunkTail.entryId);
+    const claimed = uncovered(chunkHead.entryId, chunkTail.entryId);
     const ours =
       claimed.length === remaining.length && claimed.every((m, i) => m.id === remaining[i]?.id);
     if (!ours) {
@@ -349,7 +361,7 @@ export async function runCompaction(
   // insert below, so the range is re-asked after the model answers and checked
   // with no await before the insert, leaving no gap for another claim.
   async function storeLeaf(rangeHead: string, rangeTail: string, into: ChunkLeaves): Promise<void> {
-    let remaining = store.uncoveredMessagesInSpan(rangeHead, rangeTail);
+    let remaining = uncovered(rangeHead, rangeTail);
     while (remaining.length > 0) {
       const chunkHead = remaining[0];
       const chunkTail = remaining[remaining.length - 1];
@@ -406,7 +418,7 @@ export async function runCompaction(
       const answer = await summarizeWithEscalation(items, leafChunkBudget / 2, llm, session);
       if (isRefused(answer)) return;
       const { text, level } = answer;
-      const claimed = store.uncoveredMessagesInSpan(chunkHead.entryId, chunkTail.entryId);
+      const claimed = uncovered(chunkHead.entryId, chunkTail.entryId);
       const ours =
         claimed.length === remaining.length && claimed.every((m, i) => m.id === remaining[i]?.id);
       if (!ours) {
@@ -1019,22 +1031,26 @@ function clipForSummary(
   };
 }
 
-function chunkContiguous(messages: readonly StoredMessage[], budget: number): StoredMessage[][] {
+type IsNext = (before: StoredMessage, after: StoredMessage) => boolean;
+
+function chunkContiguous(
+  messages: readonly StoredMessage[],
+  budget: number,
+  isNext: IsNext,
+): StoredMessage[][] {
   const chunks: StoredMessage[][] = [];
   let current: StoredMessage[] = [];
   let currentTokens = 0;
-  let previousId = Number.NaN;
   for (const m of messages) {
     const t = estimateTokens(m.text);
-    const adjacent = m.id === previousId + 1;
-    if (current.length > 0 && (!adjacent || currentTokens + t > budget)) {
+    const previous = current.at(-1);
+    if (previous && (!isNext(previous, m) || currentTokens + t > budget)) {
       chunks.push(current);
       current = [];
       currentTokens = 0;
     }
     current.push(m);
     currentTokens += t;
-    previousId = m.id;
   }
   if (current.length > 0) chunks.push(current);
   return chunks;
@@ -1054,14 +1070,19 @@ function inRowOrder(store: PassStore, summaries: readonly PlainSummary[]): Plain
 
 /** Only neighbours merge, even if that leaves more chunks than the limit: a leaf
  * around an already summarized message can only be sent together with it. */
-function mergeToLimit(chunks: StoredMessage[][], maxChunks: number): StoredMessage[][] {
+function mergeToLimit(
+  chunks: StoredMessage[][],
+  maxChunks: number,
+  isNext: IsNext,
+): StoredMessage[][] {
   if (chunks.length <= maxChunks) return chunks;
   const per = Math.ceil(chunks.length / maxChunks);
   const merged: StoredMessage[][] = [];
   let taken = per;
   for (const chunk of chunks) {
     const last = merged[merged.length - 1];
-    if (last && taken < per && chunk[0]?.id === (last[last.length - 1]?.id ?? 0) + 1) {
+    const [end, start] = [last?.at(-1), chunk[0]];
+    if (last && end && start && taken < per && isNext(end, start)) {
       last.push(...chunk);
       taken++;
     } else {
