@@ -164,4 +164,15 @@ describe("the file of a session", () => {
       expect(sidecars.list("ses.a").map((ref) => ref.id)).toEqual(["ses_a"]);
       sidecars.close();
     }));
+
+  it("is not listed with an id that looks alike and came with an import", () =>
+    inDir((dir) => {
+      const probe = new Sidecars(dir);
+      const own = probe.pathFor("ses.a");
+      probe.close();
+      write(own, said("ses:a"), said("ses.a"));
+      const sidecars = new Sidecars(dir);
+      expect(sidecars.list().map((ref) => ref.id)).toEqual(["ses.a"]);
+      sidecars.close();
+    }));
 });
