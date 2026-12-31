@@ -35,4 +35,5 @@ export * from "./sessions.ts";
 export * from "./store.ts";
 export * from "./summarize.ts";
 export * from "./text-search.ts";
+export * from "./unread.ts";
 export { TRUNCATED_SUMMARY_PREFIX } from "./store.ts";
