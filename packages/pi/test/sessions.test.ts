@@ -13,7 +13,7 @@ import {
   listSessions,
   openSessionStore,
   readSessionHeader,
-  searchSessions,
+  searchSessions as searchSessionsOf,
   SESSION_SCAN_LIMIT,
   sessionStorePath,
   sessionsForScope,
@@ -22,6 +22,11 @@ import { test } from "vite-plus/test";
 
 import { createExpandQueryTool, createGrepTool, type SessionRoots } from "../src/tools/recall.ts";
 import { readerFor } from "./support/pi-double.ts";
+
+/** A search gives up after a time, and on a busy machine these tests can meet that
+ * limit. So time stands still here, unless a test brings its own clock. */
+const searchSessions: typeof searchSessionsOf = (refs, query, opts) =>
+  searchSessionsOf(refs, query, { now: () => 0, ...opts });
 
 const NO_CTX = {} as never;
 

@@ -13,13 +13,19 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   CROSS_SESSION_PER_STORE_HITS,
-  searchPastSessions,
+  searchPastSessions as searchPastSessionsOf,
   type SessionProject,
   sessionsOfProject,
 } from "../src/cross-session.ts";
 import type { ToolExecuteContext } from "../src/host.ts";
 import { Sidecars } from "../src/sidecars.ts";
 import { expandAnswer, grepAnswer, searchAnswer } from "../src/tools.ts";
+
+/** A search gives up after a time, and on a busy machine these tests met that limit. So
+ * time stands still here, unless a test brings its own clock. The calls through the
+ * tools below keep the real one. */
+const searchPastSessions: typeof searchPastSessionsOf = (deps, ...rest) =>
+  searchPastSessionsOf({ now: () => 0, ...deps }, ...rest);
 
 const CURRENT = "ses_current";
 const PAST = "ses_past";

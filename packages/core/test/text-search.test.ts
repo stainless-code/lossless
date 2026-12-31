@@ -6,10 +6,10 @@ import { describe, expect, it, vi } from "vite-plus/test";
 
 import {
   formatSessionHits,
-  grepView,
+  grepView as grepViewOf,
   LcmStore,
   redactSecrets,
-  searchSessions,
+  searchSessions as searchSessionsOf,
   type SessionRef,
 } from "../src/index.ts";
 import { wordsOf } from "../src/text-search.ts";
@@ -17,6 +17,13 @@ import { wordsOf } from "../src/text-search.ts";
 type SessionRow = ["user" | "assistant" | "toolResult", string];
 
 const same = (text: string): string => text;
+
+/** A search gives up after a second, and on a busy machine these tests met that limit.
+ * So time stands still here, unless a test brings its own clock. */
+const grepView: typeof grepViewOf = (store, redact, params) =>
+  grepViewOf(store, redact, { now: () => 0, ...params });
+const searchSessions: typeof searchSessionsOf = (refs, query, opts) =>
+  searchSessionsOf(refs, query, { now: () => 0, ...opts });
 
 function storeOf(texts: readonly string[], path = ":memory:"): LcmStore {
   const store = new LcmStore(path);
@@ -691,4 +698,24 @@ describe("a query over past sessions", () => {
     expect(timed({})).toMatchObject({ hits: [], scanned: 8, textStopped: "deadline" });
     expect(sessionsOf(timed({ dateEnd: 994 }))).toEqual(["dated7"]);
   });
+});
+
+it("a search without a clock goes by the real one", () => {
+  const dir = mkdtempSync(join(tmpdir(), "lcm-clock-"));
+  const storePath = join(dir, "a.db");
+  const store = storeOf(["tokenRefreshGuard"], storePath);
+  const ref = { hash: "a", storePath, sessionFile: "", cwd: "", sessionId: "", when: 0 };
+  const search = () => [
+    grepViewOf(store, same, { query: "absent" }).text,
+    formatSessionHits(searchSessionsOf([ref], "absent"), same),
+  ];
+  const clock = vi.spyOn(Date, "now");
+  search();
+  expect(clock).toHaveBeenCalled();
+  // Whatever a clock says that is always two seconds later: both have to stop.
+  let time = 0;
+  clock.mockImplementation(() => (time += 2_000));
+  for (const text of search()) expect(text).toMatch(/time ended|time was over|not searched/);
+  clock.mockRestore();
+  store.close();
 });
