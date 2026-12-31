@@ -26,7 +26,7 @@ pi install npm:pi-lossless
 
 Then start Pi again. There is nothing to set.
 
-It works in sessions that you already have, too. Open an old one, and Lossless reads all of it. With 2,000 messages, that took less than a second.
+It works in sessions that you already have, too. Open an old one, and Lossless reads all of it. In a test run with 2,000 messages, that took less than a second.
 
 <!-- end -->
 
@@ -138,6 +138,8 @@ window: 128.0k (Pi's belief, uncorrected)
 ### And Pi's own compaction?
 
 It still works, with `/compact` and by itself when the context is nearly full. Pi then takes the summaries of Lossless instead of writing its own, and writes them into its session file. If a summary is missing and can't be written, Pi writes its own, and a message tells you. That text stays in front until Lossless has summaries of all messages behind it. They are written along with the next compactions.
+
+That was tried in the real Pi: a provider refused every request of the first compaction with a `429`, and after that the model saw all 40 messages again.
 
 This goes on over any number of compactions. Up to version 0.1.13, older summaries were lost from the context after several of them. [Update](https://stainless-code.com/lossless/reference/updating#pi-from-before-0114), and the next compaction puts them back.
 

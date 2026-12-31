@@ -12,7 +12,7 @@ changelog:
 
 ## Fixed
 
-- **Pi: a long session keeps its older summaries.** With Pi 0.86.0 and newer, the model saw only a part of them after several compactions, and nothing said so. The messages were always in the store. In a test with 11 compactions, it saw 18 of 55 messages before, and all of them now.
+- **Pi: a long session keeps its older summaries.** With Pi 0.86.0 and newer, the model saw only a part of them after several compactions, and nothing said so. The messages were always in the store. In a test run with a stand-in model and 11 compactions, it saw 18 of 55 messages before, and all of them now.
 - **A model that fails doesn't cost you a part of the conversation.** Before, cut text took the place of a missing summary, and the model saw nothing of most messages in that part. Now there is none, and [your agent writes its own summary](/settings/summary-model#when-it-fails) if it has to make room.
 - **A summary that is a little too long stays whole.** It is shortened to a line only when all of them together are more than twice as long as they should be.
 - **Pi: a damaged file doesn't slow down the first start.** That could take up to a minute longer.

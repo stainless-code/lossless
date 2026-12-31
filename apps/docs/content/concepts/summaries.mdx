@@ -80,9 +80,9 @@ The summary then has a line about the rest. In the memory above, `…` stands fo
 
 {/* end */}
 
-It names the part that no model has read for this summary, and the call that reads it. The model can make that call as it is. It isn't free: a [second reader](/reference/tools#lcm_expand_query) asks the model of your session, usually two to six times. In OpenCode, `lcm_expand` reads the same place without a request, but into the context.
+It names the part that no model has read for this summary, and the call that reads it. The model can make that call as it is. It isn't free: a [second reader](/reference/tools#lcm_expand_query) asks the model of your session a few times, in Pi at most six. In OpenCode, `lcm_expand` reads the same place without a request, but into the context.
 
-- The line itself takes about 60 tokens. When summaries are put together, the five longest parts keep a line of their own, and the others are counted in one more.
+- The line counts towards the length of the summaries. When summaries are put together, the five longest parts keep a line of their own, and the others are counted in one more.
 - In a fork of an OpenCode session, `lcm_expand_query` refuses a message from before the fork, and names the `lcm_expand` call that reads it.
 - Summaries from before Pi 0.1.15 and OpenCode 0.1.13 don't have such a line.
 - A [repair](/guides/repair-summaries) reads such a message in up to eight parts. If that was enough, the line goes.

@@ -22,6 +22,8 @@ changelog:
 - **OpenCode: Lossless comes back after a failure.** Before, it left a session to OpenCode for good when OpenCode had written one summary itself, for example because a limit was reached.
 - **Pi: what you left with `/tree` stays out of summaries.** The text of a compaction on the branch that you left could bring it back.
 
+- **OpenCode, since 0.1.14: going back to an older version and forth again loses no messages.** That was rare: OpenCode had to compact the session while the plugin was off, and version 0.1.12 had to run after it.
+
 ## What you have to do
 
 - **Update, and start your agent again.** There is no command to type. The next compaction in OpenCode asks for more summaries than usual, once.
@@ -32,5 +34,5 @@ changelog:
 | For | Package | Version |
 | --- | --- | --- |
 | Pi | `pi-lossless` | [0.1.15](https://github.com/stainless-code/lossless/releases/tag/pi-lossless%400.1.15) |
-| OpenCode | `opencode-lossless` | [0.1.13](https://github.com/stainless-code/lossless/releases/tag/opencode-lossless%400.1.13) |
+| OpenCode | `opencode-lossless` | [0.1.14](https://github.com/stainless-code/lossless/releases/tag/opencode-lossless%400.1.14) |
 | Your own agent | `lossless-core` | [0.3.4](https://github.com/stainless-code/lossless/releases/tag/lossless-core%400.3.4) |
