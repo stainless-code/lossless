@@ -1222,6 +1222,12 @@ export class LcmStore {
     return row?.id ?? -1;
   }
 
+  /** Whether a caller has a transaction open. What fails inside it is undone only when
+   * that caller fails as well. */
+  get isInTransaction(): boolean {
+    return this.inTransaction;
+  }
+
   /** One write transaction around a group of statements, so a compaction is
    * atomic: the node row, its provenance rows and its file links either all
    * land or none do. `node:sqlite` ships no transaction helper, so the
