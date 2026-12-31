@@ -1,5 +1,31 @@
 # lossless-core
 
+## 0.3.1
+
+### Patch Changes
+
+- af0eece: An export now says which messages are marked as undone, and an import marks them again. Before, all marks were lost, so after an import in OpenCode the model could be told what somebody had taken back, and a search found it.
+
+  - An import into the session that the file came from also looks at that session, since it can have gone on after the export. In OpenCode that is its history since the last compaction.
+  - In OpenCode, send a prompt between an undo and the export, since the marks are written shortly after it. An import into a new session brings messages without a mark back as if nobody had undone them. If some are marked, its answer says how many.
+  - A file from an older version does not have the marks. The import then marks only what the session proves, and says in its answer that others can be missing.
+  - Older versions can read the new files. They leave the marks out, as before.
+
+- ec95a72: A summarizer that never answers holds up an OpenCode turn for two waits instead of up to eight. One wait is 5 minutes with most models, and 10 with Gemini and DeepSeek. When an answer has begun and then stops, it is 15.
+
+  - After calls side by side that nobody answers, the plugin asks once more with a single call, since the model can still be loading. If that one waits in vain too, the model is not asked again in the same pass.
+  - The next summarizer in the list then gets its turn. Without one, OpenCode compacts by itself.
+  - If the model has answered other parts, only the missing one is asked once more.
+  - Quick refusals, such as a rate limit, are tried again as before.
+
+  `/lossless-report` names the reason. Two settings of the provider make the wait shorter: `headerTimeout` until the answer begins, and `chunkTimeout` when it stops in the middle.
+
+- c311abd: OpenCode: a session is summarized by one pass at a time. OpenCode prepares its compaction early, and the plugin then started a second pass beside its own background pass. Both asked the model about the same part of the conversation, and somebody paid twice. The compaction and `/lossless-pass` now wait for a pass that is running, and then do only what is missing. If the running pass gets nowhere for 30 seconds, they go on by themselves.
+- 0da8838: An undo in OpenCode hides fewer messages that nobody took back. When a prompt was sent while a turn was still running, a compaction came between the two, and the prompt was undone, the end of the earlier turn was marked as undone too. So searches and new summaries left it out. The plugin now notes in the session's store what the undo covers, also for the case that OpenCode is restarted before the next prompt.
+
+  - Messages that an earlier version marked this way stay marked. `lcm_grep` with `include_removed` still reads them.
+  - It can still happen when a second compaction came before the undo, or when the undo is the first thing after a restart.
+
 ## 0.3.0
 
 ### Minor Changes
