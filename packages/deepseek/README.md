@@ -119,8 +119,13 @@ The harness writes its own summary, as if the plugin were not there, when
 - there is too little to be worth several requests,
 - more is missing than `summarizerTokensPerPass` allows, for example after a late install into a
   long session,
-- the summarizer fails or does not answer, or
+- the summarizer fails or does not answer, if only for one part,
+- the summaries are more than twice as long as `summaryTokens` and cannot be merged, or
 - anything else goes wrong.
+
+The plugin never hands over a summary with a hole in it. The parts that were already summarized
+are kept, also when you cancel a compaction. If a summarizer was silent for more than a minute, the
+harness writes its own summary for the next hour, instead of waiting for it each time.
 
 Such a summary is kept, word for word, in front of the later ones of the plugin. Its messages
 are not paid for a second time.
@@ -182,7 +187,7 @@ The requests go to the model of the session, unless you name another one.
 | Key                       | Default                                 | Meaning                                                                                                                                                                            |
 | ------------------------- | --------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `sidecarDir`              | `$DSH_HOME/lossless`, `~/.dsh/lossless` | Folder for the files, one for each session                                                                                                                                         |
-| `summaryTokens`           | `1500`                                  | Tokens that the summaries of one compaction may take together                                                                                                                      |
+| `summaryTokens`           | `1500`                                  | Tokens that the summaries of one compaction should take together. At most it is twice as many                                                                                      |
 | `prepareAt`               | `0.7`                                   | Share of the way to a compaction after which old messages are summarized ahead. `1` turns that off                                                                                 |
 | `summarizer`              | `["auto"]`                              | Models that write the summaries, as `provider/model`. The next one is asked when one fails. `auto` is the model of the session, or the one that the harness is set to compact with |
 | `summarizerTokensPerCall` | `60000`                                 | Tokens that one request may cost                                                                                                                                                   |

@@ -16,8 +16,6 @@ import {
   estimateTokens,
   type LcmStore,
   otherPassEnded,
-  renderableFrontier,
-  renderSummaries,
   runPass,
   type SummarizerOptions,
 } from "lossless-core";
@@ -28,12 +26,12 @@ import {
   markAsOurs,
   missing,
   nodesOver,
-  redact,
+  textOfAll,
   tokensOf,
   toTell,
 } from "./coverage.ts";
 import type { Mirror } from "./mirror.ts";
-import { modelHost } from "./model-host.ts";
+import { keyOf, modelHost, type Route } from "./model-host.ts";
 import { checkpointSpan } from "./span.ts";
 import { howToRead } from "./tools.ts";
 
@@ -56,18 +54,41 @@ type Next = () => AsyncIterable<StreamChunk>;
 export function checkpoints(
   deps: CheckpointDeps,
 ): (options: GenerateOptions, next: Next) => AsyncIterable<StreamChunk> {
+  const rest = new Rest();
   return (options, next) =>
-    options.purpose === "compaction" ? answered(deps, options, next) : next();
+    options.purpose === "compaction" ? answered(deps, rest, options, next) : next();
 }
+
+/** A summarizer that is silent holds up a compaction for as long as the harness waits
+ * for a sign of life, by default two times five minutes. After that the harness is
+ * asked at once for a while. One that fails fast costs nothing, and is asked again. */
+class Rest {
+  readonly #until = new Map<string, number>();
+
+  isResting(route: Route): boolean {
+    return Date.now() < (this.#until.get(keyOf(route)) ?? 0);
+  }
+
+  answered(route: Route): void {
+    this.#until.delete(keyOf(route));
+  }
+
+  failed(route: Route, tookMs: number): void {
+    if (tookMs > SLOW_MS) this.#until.set(keyOf(route), Date.now() + REST_MS);
+  }
+}
+const SLOW_MS = 60_000;
+const REST_MS = 60 * 60_000;
 
 async function* answered(
   deps: CheckpointDeps,
+  rest: Rest,
   options: GenerateOptions,
   next: Next,
 ): AsyncIterable<StreamChunk> {
   let outcome: Outcome;
   try {
-    outcome = await write(deps, options);
+    outcome = await write(deps, rest, options);
   } catch (error) {
     if (options.signal?.aborted === true) outcome = { reason: "aborted" };
     // The session was closed, or the plugin was reloaded. That is not a fault.
@@ -101,14 +122,14 @@ interface Outcome {
   readonly waited?: boolean;
 }
 
-async function write(deps: CheckpointDeps, options: GenerateOptions): Promise<Outcome> {
+async function write(deps: CheckpointDeps, rest: Rest, options: GenerateOptions): Promise<Outcome> {
   const session =
     options.sessionId === undefined ? undefined : deps.ctx.sessions.get(options.sessionId);
   if (session === undefined) return { reason: "unknown-session" };
   const store = await deps.mirror.upToDate(session);
   if (store === undefined) return { reason: "not-stored" };
   try {
-    return await writeFrom(deps, options, session, store);
+    return await writeFrom(deps, rest, options, session, store);
   } catch (error) {
     throw store.isClosed ? new StoreClosed() : error;
   }
@@ -116,6 +137,7 @@ async function write(deps: CheckpointDeps, options: GenerateOptions): Promise<Ou
 
 async function writeFrom(
   deps: CheckpointDeps,
+  rest: Rest,
   options: GenerateOptions,
   session: Session,
   store: LcmStore,
@@ -131,12 +153,15 @@ async function writeFrom(
   const { entries, before } = toTell(store, span);
   if (entries.length === 0) return { reason: "nothing-new" };
 
+  const { summaryTokens } = deps.options;
   const absent = missing(store, entries, nodesOver(store, entries));
-  if (absent.length > 0) {
-    const { summaryTokens } = deps.options;
+  // Several parts that were prepared one by one can be too much together.
+  const hasToAsk =
+    absent.length > 0 || textOfAll(nodesOver(store, entries), summaryTokens) === undefined;
+  if (hasToAsk) {
     const size = tokensOf(entries);
     // One call of the harness costs less than several over so little.
-    if (size < 2 * summaryTokens) return { reason: "small" };
+    if (absent.length > 0 && size < 2 * summaryTokens) return { reason: "small" };
     // Beyond its budget a pass cuts instead of summarizing. The harness can do better.
     if (tokensOf(absent) > inputOfPass(deps.options)) return { reason: "too-much" };
     const { provider, model, reasoningEffort, sessionId, signal } = options;
@@ -145,21 +170,30 @@ async function writeFrom(
       model,
       ...(reasoningEffort === undefined ? {} : { reasoningEffort }),
     };
+    if (rest.isResting(route)) return { reason: "resting" };
     const calls = { ctx: deps.ctx, route, sessionId, signal, warn: deps.warn };
-    await runPass(
-      {
-        store: () => store,
-        host: await modelHost(calls, deps.options),
-        session: session.id,
-        record: deps.record,
-      },
-      entries,
-      {
-        targetTokens: summaryTokens,
-        summarizer: deps.options,
-        ...(signal === undefined ? {} : { signal }),
-      },
-    );
+    const started = Date.now();
+    try {
+      await runPass(
+        {
+          store: () => store,
+          host: await modelHost(calls, deps.options),
+          session: session.id,
+          record: deps.record,
+        },
+        entries,
+        {
+          targetTokens: summaryTokens,
+          summarizer: deps.options,
+          refuseCuts: true,
+          ...(signal === undefined ? {} : { signal }),
+        },
+      );
+      rest.answered(route);
+    } catch (error) {
+      if (signal?.aborted !== true) rest.failed(route, Date.now() - started);
+      throw error;
+    }
     // The pass ends quietly then, and every look into the store would fail.
     if (store.isClosed) throw new StoreClosed();
     if (missing(store, entries, nodesOver(store, entries)).length > 0) {
@@ -167,21 +201,20 @@ async function writeFrom(
     }
   }
 
-  const { applied } = renderableFrontier(
-    nodesOver(store, entries),
-    deps.options.summaryTokens,
-    redact,
-  );
+  const nodes = nodesOver(store, entries);
+  // The engine is content with one summary of up to twice its budget.
+  const summaries = textOfAll(nodes, summaryTokens) ?? textOfAll(nodes, 2 * summaryTokens);
+  if (summaries === undefined) return { reason: "too-long" };
   const howTo = howToRead((options.tools ?? []).map((tool) => tool.name)) ?? "";
-  const text = [before, howTo, renderSummaries(applied)].filter((part) => part !== "").join("\n\n");
+  const text = [before, howTo, summaries].filter((part) => part !== "").join("\n\n");
   // The harness refuses a checkpoint that saves nothing.
   if (estimateTokens(text) >= tokensIn(options.messages) / 2) return { reason: "not-smaller" };
   markAsOurs(store, text);
   return {
     text,
     messages: entries.length,
-    summaryIds: applied.map((node) => node.id),
-    waited: absent.length > 0,
+    summaryIds: nodes.map((node) => node.id),
+    waited: hasToAsk,
   };
 }
 

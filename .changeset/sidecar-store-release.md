@@ -10,3 +10,6 @@ their ids (`adoptSummaries`, `reserveSummaryIds`). How a pass runs is part of th
 (`runPass`).
 
 `retrievalText` gives the text that an agent reads of a retrieval run.
+
+A pass can refuse to put cut text in the place of a summary (`refuseCuts`). It keeps the
+summaries that are whole, also after an abort, and fails with `PassIncomplete`.

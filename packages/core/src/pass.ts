@@ -152,6 +152,7 @@ export async function runPass<Model>(
     stage,
     span: { firstEntryId: first.entryId, lastEntryId: last.entryId },
     sink,
+    ...(opts.signal === undefined ? {} : { signal: opts.signal }),
   });
   if (llm === null) throw new Error("lcm: no summarizer model is available for this pass");
 

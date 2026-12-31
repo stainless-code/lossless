@@ -123,6 +123,8 @@ function compactions(dir: string, sessionId: string): string {
 const WHY: Readonly<Record<string, string>> = {
   small: "there was too little to be worth it",
   "too-much": "too much was not summarized yet",
+  "too-long": "the summaries were too long together",
+  resting: "the summarizer did not answer not long ago",
   "not-covered": "the summarizer did not finish",
   "not-smaller": "the summaries would have saved too little",
   "not-stored": "the messages were not stored",

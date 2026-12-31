@@ -7,6 +7,8 @@ import {
   estimateTokens,
   type LcmStore,
   makeRedactConfigAdapter,
+  renderableFrontier,
+  renderSummaries,
   SUMMARIZER_PASS_TOKENS,
   type SummarizerOptions,
   type SummaryNode,
@@ -56,6 +58,14 @@ export function missing(
     const row = rows.get(entry.entryId);
     return row === undefined || !held.has(row);
   });
+}
+
+/** The text of these summaries, or undefined when they are over the budget. The engine
+ * would shorten the older ones to a line then. The harness drops the messages, so that
+ * line would be all that the model still knows of them. */
+export function textOfAll(nodes: readonly SummaryNode[], budget: number): string | undefined {
+  const { applied } = renderableFrontier(nodes, budget, redact);
+  return applied.some((node) => node.tier === "stub") ? undefined : renderSummaries(applied);
 }
 
 export function tokensOf(entries: readonly AlignedEntry[]): number {

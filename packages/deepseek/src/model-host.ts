@@ -72,7 +72,7 @@ export async function modelHost(
   };
 }
 
-function keyOf({ provider, model }: Route): string {
+export function keyOf({ provider, model }: Route): string {
   return `${provider}/${model}`;
 }
 

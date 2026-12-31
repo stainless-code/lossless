@@ -110,6 +110,8 @@ export interface MakeLlmOptions {
   /** Masks what is sent to the model. Every summarizer call leaves through this
    * completer, so a caller that names nothing still sends no key. */
   redact?: (text: string) => string;
+  /** Once aborted, nothing more is asked, and that says nothing about a model. */
+  signal?: AbortSignal;
 }
 
 /** Failed walks in a row before a pass stops calling the model and lets the
@@ -288,6 +290,12 @@ export function makeLlm<Model>(
     );
   };
 
+  const endIfCancelled = (): void => {
+    if (opts.signal?.aborted === true) {
+      throw new SummarizerFailure("lcm: the pass was cancelled", "capped");
+    }
+  };
+
   const active = new Set<Slot>();
   const waiting: { cost: number; admit: (slot: Slot) => void }[] = [];
   let reserved = 0;
@@ -345,6 +353,7 @@ export function makeLlm<Model>(
     estimate: number,
     slot: Slot,
   ): Promise<string | null> => {
+    endIfCancelled();
     if (stopped) return refuse(stoppedBy, false);
     if (spent + estimate > passBudget) return refuseBudget("pass", estimate);
     const remembered = cappedSpans.get(failureKey);
@@ -409,6 +418,7 @@ export function makeLlm<Model>(
           attempts.push({ model: key, outcome: "threw", error: errorText(error, 200) });
           failure = classifyFailure(errorText(error, 200));
         }
+        if (answer === null) endIfCancelled();
         if (answer !== null || !retriableCategory(failure)) break;
       }
       if (answer !== null) {
