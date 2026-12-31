@@ -8,6 +8,7 @@ import {
   ingestEntries,
   normalizeRole,
   tokensFromChars,
+  type PassOptions,
   type PassStore,
 } from "lossless-core";
 import { describe, expect, it } from "vite-plus/test";
@@ -15,7 +16,6 @@ import { describe, expect, it } from "vite-plus/test";
 import { createContextProjector, type ProjectionOptions } from "../src/context.ts";
 import type { SessionContextEvent, SessionMessageInfo } from "../src/host.ts";
 import { storedEntries } from "../src/map.ts";
-import type { PassOptions } from "../src/pass.ts";
 import { Sidecars } from "../src/sidecars.ts";
 import { fakeHost } from "./support/opencode-fake.ts";
 
