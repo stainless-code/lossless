@@ -9,8 +9,6 @@ export interface UnreadPart {
   from: number;
   to: number;
   total: number;
-  /** Where to read on. Absent when the stored form has other places than the text. */
-  offset?: number;
 }
 
 /** The parts that a text names, and those that it only counts. */
@@ -44,11 +42,13 @@ export function clipSource(
   };
 }
 
-/** Each line costs about 50 tokens of the budget. */
+/** Each line costs about 60 tokens of the budget. */
 const NAMED = 5;
 
+/** The one tool that every adapter has wherever it has summaries. The question is part of the
+ * call, so that it can be made as it is. */
 const NAMED_LINE =
-  /^\[lcm:not-read characters ([\d,]+) to ([\d,]+) of ([\d,]+): lcm_expand\(entry_id: "(.*?)"(?:, char_offset: (\d+))?\) reads them\]$/;
+  /^\[lcm:not-read characters ([\d,]+) to ([\d,]+) of ([\d,]+): lcm_expand_query\(\{"entry_id":("(?:[^"\\]|\\.)*"),"query":"rest","prompt":"[^"]*"\}\)\]$/;
 const MORE_LINE = /^\[lcm:not-read ([\d,]+) characters of (\d+) more messages: /;
 
 const written = (value: number): string => value.toLocaleString("en-US");
@@ -66,11 +66,10 @@ export function splitUnread(text: string): { text: string; unread: Unread } {
     const counted = MORE_LINE.exec(line);
     if (named) {
       parts.unshift({
-        entryId: named[4] ?? "",
+        entryId: JSON.parse(named[4] ?? '""') as string,
         from: read(named[1]),
         to: read(named[2]),
         total: read(named[3]),
-        ...(named[5] === undefined ? {} : { offset: read(named[5]) }),
       });
     } else if (counted) {
       more.missing += read(counted[1]);
@@ -101,16 +100,18 @@ export function withUnread(text: string, { parts, more }: Unread): string {
   const largest = new Set(parts.toSorted((a, b) => missingIn(b) - missingIn(a)).slice(0, NAMED));
   const lines = parts
     .filter((part) => largest.has(part))
-    .map(({ from, to, total, entryId, offset }) => {
-      const place = offset === undefined ? "" : `, char_offset: ${offset}`;
-      return `[lcm:not-read characters ${written(from)} to ${written(to)} of ${written(total)}: lcm_expand(entry_id: "${entryId}"${place}) reads them]`;
+    .map(({ from, to, total, entryId }) => {
+      const range = `characters ${written(from)} to ${written(to)}`;
+      const prompt = `What do ${range} say?`;
+      const call = JSON.stringify({ entry_id: entryId, query: "rest", prompt });
+      return `[lcm:not-read ${range} of ${written(total)}: lcm_expand_query(${call})]`;
     });
   const others = parts.filter((part) => !largest.has(part));
   const messages = more.messages + others.length;
   const missing = others.reduce((sum, part) => sum + missingIn(part), more.missing);
   if (messages > 0) {
     lines.push(
-      `[lcm:not-read ${written(missing)} characters of ${messages} more messages: lcm_describe(id) names the summaries under this one, and those name them]`,
+      `[lcm:not-read ${written(missing)} characters of ${messages} more messages: lcm_expand_query with the number of this summary as summary_id reads them]`,
     );
   }
   return lines.length === 0 ? text : `${text}\n\n${lines.join("\n")}`;
