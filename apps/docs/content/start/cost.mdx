@@ -87,9 +87,9 @@ Searching with `lcm_grep` and looking at a summary with `lcm_describe` need no e
 
 ### When it is more than usual
 
-- **You install Lossless into a long session in Pi.** It summarizes what came before, too, spread over the next compactions. For a session of 300 messages, the author counted 111 requests with about 300,000 tokens in the first four compactions, and then 5 or 6 for each.
-- **OpenCode compacts for the second time, and each time after that.** Lossless then writes the text anew from all its summaries. In the author's test, that took 17 to 20 more requests each time, with about 30,000 tokens. In return, every later request is shorter: the text stays under 2,000 tokens. With older versions, it had 124,000 after the sixth compaction.
-- **The model follows a line about [a part that wasn't read](/concepts/summaries#when-a-message-is-very-long).** That is usually two to six requests.
+- **You install Lossless into a long session in Pi.** It summarizes what came before, too, spread over the next compactions. In a test run of Lossless with a stand-in model, a session of 300 messages took 111 requests with about 300,000 tokens in the first four compactions, and then 5 or 6 for each.
+- **OpenCode compacts for the second time, and each time after that.** Lossless then writes the text anew from all its summaries. In a test run of Lossless with a stand-in model, that took 17 to 20 more requests each time, with about 30,000 tokens. In return, every later request is shorter: the text stays under 2,000 tokens. With older versions, it had 124,000 after the sixth compaction of that run.
+- **The model follows a line about [a part that wasn't read](/concepts/summaries#when-a-message-is-very-long).** That is a few requests, in Pi at most six.
 - **You [repair](/guides/repair-summaries) old summaries.** The command says before how many requests it takes.
 
 ## Make it cheaper

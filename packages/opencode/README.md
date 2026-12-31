@@ -95,7 +95,7 @@ If a summary can't be written, for example because your limit is reached, OpenCo
 Three cases are different:
 
 - **A session that version 0.1.12 or older had left to OpenCode.** Lossless takes it over again, but OpenCode's last summary stays in front for good. Nobody can tell afterwards whether everything in it is in the store.
-- **OpenCode has compacted while the plugin was off.** That text stays, too, for the same reason.
+- **OpenCode has compacted while the plugin was off.** That text stays, too, for the same reason. Don't go back to version 0.1.12 in such a session: each of its compactions adds to the text in front, and that part stays for good.
 - **The provider of your model compacts the session itself.** Then there is no text to go on from, and Lossless leaves it alone. The search still works.
 
 You can also have the summaries written now, and not at 70 percent, with `/lossless-pass`.
