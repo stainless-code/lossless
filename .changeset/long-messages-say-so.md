@@ -18,6 +18,10 @@ say so. Two things are different:
 The model can make that call as it is, in Pi and in OpenCode. `lcm_expand_query` has the new option
 `char_offset` for it. The line stays when summaries are merged: the five longest
 messages by name, the others as a number and how to read them. It costs about 60 tokens for each
-line, counted in `summaryTokens`, and no request. Summaries that are stored already do not get it. A
+line, counted in `summaryTokens`. The line itself makes no request, but following it does: a small
+reader asks the model of the session, usually two to six times for one call. In OpenCode,
+`lcm_expand` reads the same place without a request, with the same `entry_id` and `char_offset`. In a
+fork in OpenCode, the first call is refused, because the message belongs to the session it was forked
+from. The answer names the `lcm_expand` call that reads it there. Summaries that are stored already do not get it. A
 repair with `/lcm heal --apply` or `/lossless-heal --apply` reads such messages whole, and then the
 line goes. It reads up to eight windows for one summary. Where that is not enough, the line stays.

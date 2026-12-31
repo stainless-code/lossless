@@ -328,7 +328,8 @@ refused rather than quietly printing the block.
   four compactions, about 300,000 tokens of input, and 5 or 6 for each one after that.
 - **Long messages**: a summarizer gets 12,000 characters of a message by default: the
   first ones, or of a tool result the first 8,000 and the last 4,000. The summary names
-  what is missing and the `lcm_expand_query` call that reads it. `/lcm heal --apply`
+  what is missing and the `lcm_expand_query` call that reads it. Following it asks the
+  model, usually two to six times for one call. `/lcm heal --apply`
   reads long messages whole, up to eight windows for one summary (`healSourceTokens`).
   A summary with more than that keeps the line.
 - **Recursive DAG** (paper §2.1): each compaction summarizes only the
