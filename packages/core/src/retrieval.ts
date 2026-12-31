@@ -216,6 +216,21 @@ async function retrieve(
   };
 }
 
+/** What the agent that asked reads of a run. `session` names a past session. */
+export function retrievalText(run: RetrievalRun, budgetTokens: number, session?: string): string {
+  if (run.kind === "refused") return `Nothing was read: ${run.reason}.`;
+  if (run.kind === "failed") return `Retrieval failed: ${run.reason}`;
+  if (run.kind === "stopped" && run.text.length === 0) {
+    return `Retrieval stopped (${run.reason}) after ${run.steps} step(s) without an answer; narrow the query or raise max_tokens.`;
+  }
+  const stopped = run.kind === "stopped" ? `, stopped: ${run.reason}` : "";
+  const where =
+    session === undefined ? "stored history" : `a past session's history (session ${session})`;
+  const tag =
+    session === undefined ? "recovered_findings" : `recovered_findings session="${session}"`;
+  return `Read ${where} in ${run.steps} step(s) (${run.retrievedTokens} of ${budgetTokens} tokens)${stopped}.\n<${tag}>\n${run.text}\n</recovered_findings>`;
+}
+
 function scopeProblem(store: LcmStore, scope: RetrievalScope | undefined): string | undefined {
   if (scope === undefined) return undefined;
   if (scope.kind === "summary") {

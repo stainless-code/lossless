@@ -4,8 +4,14 @@
  * was installed late, a crash and a restart are therefore the same case. */
 
 import type { Session, SessionEvent } from "@deepseek-ai/dsh-session";
-import { dropSidecarFiles, errorText, ingestEntries, SidecarStores } from "lossless-core";
-import type { IngestibleEntry, LcmStore } from "lossless-core";
+import {
+  dropSidecarFiles,
+  errorText,
+  importTranscript,
+  ingestEntries,
+  SidecarStores,
+} from "lossless-core";
+import type { ExportRow, ImportResult, IngestibleEntry, LcmStore } from "lossless-core";
 
 import { checkpointTextOf, type EntryReader, entryReader } from "./entries.ts";
 import { hasToInherit, inherit } from "./inherit.ts";
@@ -22,6 +28,12 @@ const BUSY_MS = 250;
 /** The pause after a failure, twice as long after each further one. */
 const FIRST_PAUSE_MS = 5_000;
 const LONGEST_PAUSE_MS = 10 * 60_000;
+
+/** Which store of the harness has the session of a sidecar. */
+export const OWNER = "owner";
+
+/** The ids of messages that came from an export, and that the log does not have. */
+const IMPORTED = "imported";
 
 interface Followed {
   readonly session: Session;
@@ -43,8 +55,10 @@ export interface MirrorDeps {
   readonly dir: string;
   /** Have the harness write a session to the disk. */
   readonly flush: (session: Session) => Promise<unknown>;
+  /** The name of the harness's own store of sessions, which gets into every sidecar. */
+  readonly owner: () => string | undefined;
   /** Told once for each problem of a session. */
-  readonly warn: (text: string) => void;
+  readonly warn: (text: string, sessionId?: string) => void;
 }
 
 export class Mirror {
@@ -78,6 +92,36 @@ export class Mirror {
     await followed?.reading;
     if (followed === undefined || followed.next < end || this.#isClosed) return undefined;
     return this.#stores?.for(session.id);
+  }
+
+  /** The sidecar to read from: up to date, or as far as it came. Undefined as long as
+   * nothing is stored. */
+  async readable(session: Session): Promise<LcmStore | undefined> {
+    return (await this.upToDate(session)) ?? this.#stores?.peek(session.id);
+  }
+
+  /** Take over an exported conversation. What the log of this session does not have can
+   * be found from then on, and does not count as taken back. */
+  async import(session: Session, rows: readonly ExportRow[]): Promise<ImportResult | undefined> {
+    const end = session.seq;
+    await this.upToDate(session);
+    const followed = this.#followed.get(session.id);
+    if (followed === undefined || followed.next < end || this.#isClosed) return undefined;
+    const store = this.#sidecar(session.id);
+    const { entries } = followed;
+    const result = importTranscript(store, rows, (id) => (entries.has(id) ? "live" : "unknown"));
+    if (result.refused === undefined) {
+      const foreign = rows.flatMap((row) =>
+        row.rowType === "message" && !entries.has(row.entryId) ? [row.entryId] : [],
+      );
+      store.setNote(IMPORTED, JSON.stringify([...new Set([...importedInto(store), ...foreign])]));
+    }
+    return result;
+  }
+
+  /** Whether a session is open here. */
+  has(sessionId: string): boolean {
+    return this.#followed.has(sessionId) || this.#stores?.peek(sessionId) !== undefined;
   }
 
   /** The harness has let go of a session: read the rest and close its sidecar. Never
@@ -133,9 +177,17 @@ export class Mirror {
     return this.#stores;
   }
 
+  #sidecar(sessionId: string): LcmStore {
+    const isOpen = this.#stores?.peek(sessionId) !== undefined;
+    const store = this.#open().for(sessionId);
+    const owner = this.#deps.owner();
+    if (!isOpen && owner !== undefined && store.note(OWNER) !== owner) store.setNote(OWNER, owner);
+    return store;
+  }
+
   /** One transaction per page: each one costs a write to the disk that is waited for. */
   #store(sessionId: string, entries: readonly IngestibleEntry[]): void {
-    const store = this.#open().for(sessionId);
+    const store = this.#sidecar(sessionId);
     const missing = entries.filter((entry) => !store.hasEntry(entry.entryId));
     if (missing.length > 0) store.transaction(() => ingestEntries(store, missing));
   }
@@ -148,7 +200,10 @@ export class Mirror {
     // What this version cannot read is not gone.
     if (store === undefined || entries.problems.size > 0) return;
     const marks = store.entryMarks();
-    const gone = marks.filter(({ entryId, removed }) => !removed && !entries.has(entryId));
+    const imported = importedInto(store);
+    const gone = marks.filter(
+      ({ entryId, removed }) => !removed && !entries.has(entryId) && !imported.has(entryId),
+    );
     const back = marks.filter(({ entryId, removed }) => removed && entries.has(entryId));
     store.setRemoved(
       gone.map((mark) => mark.entryId),
@@ -246,8 +301,12 @@ export class Mirror {
     const text = `Session ${sessionId}: ${problem}`;
     if (this.#warned.has(text)) return;
     this.#warned.add(text);
-    this.#deps.warn(text);
+    this.#deps.warn(text, sessionId);
   }
+}
+
+function importedInto(store: LcmStore): ReadonlySet<string> {
+  return new Set(JSON.parse(store.note(IMPORTED) ?? "[]") as string[]);
 }
 
 function follow(session: Session): Followed {
