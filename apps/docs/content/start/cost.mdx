@@ -17,7 +17,7 @@ Lossless is free, with an MIT licence. But it asks a model to write summaries, a
 
 ## Two sessions, each played twice
 
-Both ran in Pi 1.12.0, once alone and once with `pi-lossless` 0.1.13. The context holds 128,000 tokens, and all settings are the ones that you get.
+Both ran in Pi 1.12.0, once alone and once with `pi-lossless` 0.1.15. The context holds 128,000 tokens, and all settings are the ones that you get.
 
 **Sent** is all the text of all requests together. Most of it is the same as in the request before, and many providers charge less for that, because they have it in a cache. **Fresh** is the rest, which they can't have there.
 
@@ -58,7 +58,7 @@ This is what the input cost with Lossless next to Pi alone, when cached text is 
 | Requests | Free | A tenth | The same | Summaries |
 | --- | ---: | ---: | ---: | ---: |
 | Chat, 100 | -7% | -4% | -3% | 22 |
-| Chat, 400 | +4% | -1% | -3% | 124 |
+| Chat, 400 | +4% | -1% | -3% | 129 |
 | Tools, 150 | +64% | +14% | -3% | 58 |
 | Tools, 600 | +56% | +13% | -2% | 268 |
 
@@ -85,13 +85,20 @@ What you get isn't a smaller bill. It is that your agent can look up what was sa
 
 Searching with `lcm_grep` and looking at a summary with `lcm_describe` need no extra model. Only their answers go into the context.
 
+### When it is more than usual
+
+- **You install Lossless into a long session in Pi.** It summarizes what came before, too, spread over the next compactions. For a session of 300 messages, the author counted 111 requests with about 300,000 tokens in the first four compactions, and then 5 or 6 for each.
+- **OpenCode compacts for the second time, and each time after that.** Lossless then writes the text anew from all its summaries. In the author's test, that took 17 to 20 more requests each time, with about 30,000 tokens. In return, every later request is shorter: the text stays under 2,000 tokens. With older versions, it had 124,000 after the sixth compaction.
+- **The model follows a line about [a part that wasn't read](/concepts/summaries#when-a-message-is-very-long).** That is usually two to six requests.
+- **You [repair](/guides/repair-summaries) old summaries.** The command says before how many requests it takes.
+
 ## Make it cheaper
 
 - Let [a small model write the summaries](/settings/summary-model).
 - Name the tools whose output [no summary has to read](/guides/large-files), such as long listings.
 - Turn the summaries off, and [keep only the search](/settings/search-only).
 
-There are limits, too: one request for a summary reads at most 60,000 tokens, and all requests of one pass together 250,000. What is left then is cut by a rule instead of a model. [All limits](/reference/limits) has every number.
+There are limits, too: one request for a summary reads at most 60,000 tokens, and all requests of one pass together 250,000. What is left then has no summary for now. [All limits](/reference/limits) has every number.
 
 ## Measure your own
 
@@ -99,4 +106,4 @@ In Pi, `/lcm report` says how many requests the summaries needed, and what they 
 
 ## Disk space
 
-Lossless keeps a copy of your session, with an index for the search. In the session of this page, 40 messages with about 100,000 tokens took 624 KB. When you don't need a session any more, [clean up](/guides/clean-up).
+Lossless keeps a copy of your session, with an index for the search. In the session of this page, 40 messages with about 100,000 tokens took 640 KB. When you don't need a session any more, [clean up](/guides/clean-up).

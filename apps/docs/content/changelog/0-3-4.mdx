@@ -1,0 +1,36 @@
+---
+title: Lossless 0.3.4
+seo:
+  title: Lossless 0.3.4, what changed
+description: "A summary says which part of a long message no model has read. In OpenCode, compactions stay short, and Lossless comes back after a failure."
+type: changelog
+slug: changelog/0-3-4
+date: 2026-12-31
+changelog:
+  version: 0.3.4
+---
+
+## Improved
+
+- **A summary says when it doesn't tell all of a long message.** It names the part, and [the call that reads it](/concepts/summaries#when-a-message-is-very-long). `lcm_expand_query` has `char_offset` for that. Summaries that you have already don't get this line.
+- **The end of a long tool result is read, too.** Of 12,000 characters, the last 4,000 come from there, because that is where an error often stands.
+- **OpenCode: notes of plugins, skills and your shell commands are kept** and summarized. Before, a compaction dropped them.
+
+## Fixed
+
+- **OpenCode: the text of a compaction doesn't grow each time.** Lossless writes it anew from all its summaries. That takes [more requests for each compaction](/start/cost#when-it-is-more-than-usual), and makes every request after it shorter.
+- **OpenCode: Lossless comes back after a failure.** Before, it left a session to OpenCode for good when OpenCode had written one summary itself, for example because a limit was reached.
+- **Pi: what you left with `/tree` stays out of summaries.** The text of a compaction on the branch that you left could bring it back.
+
+## What you have to do
+
+- **Update, and start your agent again.** There is no command to type. The next compaction in OpenCode asks for more summaries than usual, once.
+- **In an OpenCode session that Lossless had already left,** OpenCode's last summary [stays in front for good](/agents/opencode#and-opencodes-own-compaction). It doesn't grow.
+
+## Packages
+
+| For | Package | Version |
+| --- | --- | --- |
+| Pi | `pi-lossless` | [0.1.15](https://github.com/stainless-code/lossless/releases/tag/pi-lossless%400.1.15) |
+| OpenCode | `opencode-lossless` | [0.1.13](https://github.com/stainless-code/lossless/releases/tag/opencode-lossless%400.1.13) |
+| Your own agent | `lossless-core` | [0.3.4](https://github.com/stainless-code/lossless/releases/tag/lossless-core%400.3.4) |

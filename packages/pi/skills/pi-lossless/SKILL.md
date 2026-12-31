@@ -138,6 +138,9 @@ Nothing has been said in this session, so there is nothing to keep. Write someth
 **What does “(clamped)” mean?**
 Your numbers don’t fit the context of this model. The old part is replaced at 90% at the latest, and again at 95% at the latest. If you asked for more, Lossless took these. [When the old part is replaced](https://stainless-code.com/lossless/settings/when-to-replace/pi.md) shows what your numbers come to.
 
+**Why does it say that a summary is only cut text?**
+An older version put cut text there, because the model for the summaries didn’t answer. The model doesn’t see most of these messages, but they are stored. [A repair](https://stainless-code.com/lossless/guides/repair-summaries/pi.md) writes the summaries again. It first tells you how many requests that takes.
+
 **Does Lossless change my session?**
 Not by itself. It keeps a copy in a file of its own. But when your agent compacts, by itself or because you say so, it takes the summaries of Lossless and writes them into its session, as it does with its own. Those stay there, also when you take Lossless out.
 
@@ -163,7 +166,7 @@ Each address is a Markdown file, for Pi alone where the agents differ.
 - [Find something from an earlier session](https://stainless-code.com/lossless/guides/earlier-sessions/pi.md): Ask for a decision from last week. The model searches earlier sessions and reads one message, and nothing comes in by itself.
 - [Large files and noisy tools](https://stainless-code.com/lossless/guides/large-files/pi.md): A log of 60,000 characters fills the context and the summary. What Lossless does with it by itself, and which tools you can tell it to skip.
 - [See what it does](https://stainless-code.com/lossless/guides/look-inside/pi.md): See what the model gets at this moment, how full the context is, what the summaries say and what they cost. In Pi and in OpenCode.
-- [A summary was cut off](https://stainless-code.com/lossless/guides/repair-summaries/pi.md): When the model for summaries fails, Lossless cuts the text by rule and marks it. How to find these places and write them again.
+- [A summary was cut off](https://stainless-code.com/lossless/guides/repair-summaries/pi.md): Older versions put cut text in the place of a summary when the model failed. How to find these places, what a repair costs, and how to do it.
 - [A key ended up in the session](https://stainless-code.com/lossless/guides/secrets/pi.md): The store keeps the key as it was. What is masked on the way to a model, what isn't, and how to remove a session for good.
 - [Take a session along](https://stainless-code.com/lossless/guides/another-computer/pi.md): Copy a session's memory, write it out as text, and read it in on another computer, before you have typed the first message there.
 - [Clean up old sessions](https://stainless-code.com/lossless/guides/clean-up/pi.md): See which files belong to sessions that are gone, delete them with an export first, and know what no search will find afterwards.

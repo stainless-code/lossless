@@ -9,10 +9,7 @@ The tests go to staging.
 The tests use the staging database, through src/db/pool.ts.
 src/db/health.ts checks the connection before each test.
 
-[lcm:not-read characters 8,000 to 27,600 of 31,600: lcm_expand_query({"entry_id":"444ea325","char_offset":8000,"query":"rest","prompt":"What do characters 8,000 to 27,600 say?"})]
-[lcm:not-read characters 8,000 to 27,600 of 31,600: lcm_expand_query({"entry_id":"86b7cece","char_offset":8000,"query":"rest","prompt":"What do characters 8,000 to 27,600 say?"})]
-[lcm:not-read characters 8,000 to 27,600 of 31,600: lcm_expand_query({"entry_id":"50d52105","char_offset":8000,"query":"rest","prompt":"What do characters 8,000 to 27,600 say?"})]
-[lcm:not-read characters 8,000 to 27,600 of 31,600: lcm_expand_query({"entry_id":"19c79ca7","char_offset":8000,"query":"rest","prompt":"What do characters 8,000 to 27,600 say?"})]
+…
 
 [lcm:summary #19 depth 1 span b09b50f3..d8fb3b5f]
 A rule for refunds.
@@ -22,10 +19,7 @@ A test is off by one.
 The checkout test was wrong by one cent.
 Fixed: src/money/round.ts cut off half a cent.
 
-[lcm:not-read characters 8,000 to 27,600 of 31,600: lcm_expand_query({"entry_id":"b59d0bfd","char_offset":8000,"query":"rest","prompt":"What do characters 8,000 to 27,600 say?"})]
-[lcm:not-read characters 8,000 to 27,600 of 31,600: lcm_expand_query({"entry_id":"e3b551e2","char_offset":8000,"query":"rest","prompt":"What do characters 8,000 to 27,600 say?"})]
-[lcm:not-read characters 8,000 to 27,600 of 31,600: lcm_expand_query({"entry_id":"3b87bfbb","char_offset":8000,"query":"rest","prompt":"What do characters 8,000 to 27,600 say?"})]
-[lcm:not-read characters 8,000 to 27,600 of 31,600: lcm_expand_query({"entry_id":"d8fb3b5f","char_offset":8000,"query":"rest","prompt":"What do characters 8,000 to 27,600 say?"})]
+…
 
 [lcm:summary #17 depth 0 span 3310c60f..3310c60f]
 It rounds now.

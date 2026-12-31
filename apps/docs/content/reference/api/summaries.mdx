@@ -31,6 +31,33 @@ export declare function condensationGroup(frontier: readonly SummaryNode[], opts
 }): SummaryNode[] | undefined;
 ```
 
+### cutMessageCount
+
+Messages of which the model sees only cut text, because no summarizer answered. A tool
+whose results the user wants shortened does not count, and neither does a cut that
+left nothing out.
+
+```ts
+export declare function cutMessageCount(store: HealStore & Pick<LcmStore, "coveredMessageIds">, mechanicalTools?: readonly string[]): number;
+```
+
+### cutNotice
+
+What to tell a person whose store has cut text in place of summaries. Once for each
+time it became more. Undefined when there is nothing new to tell.
+
+```ts
+export declare function cutNotice(store: LcmStore, command: string, mechanicalTools?: readonly string[], unless?: string): string | undefined;
+```
+
+### cutText
+
+`unless` is a sentence about when a compaction does not take them along.
+
+```ts
+export declare function cutText(count: number, command: string, unless?: string): string;
+```
+
 ### describeSummarizerChain
 
 ```ts
@@ -43,6 +70,16 @@ export declare function describeSummarizerChain<Model>(chain: ResolvedChain<Mode
 export declare function deterministicTruncate(text: string, targetTokens: number): string;
 ```
 
+### endOfCut
+
+Where the cut summary that `text` begins with ends. Both of its parts have a fixed
+length, so another mark, in a cut of cuts or behind it, is no answer. Undefined when
+the mark is not in its place, because a secret was masked in front of it.
+
+```ts
+export declare function endOfCut(text: string): number | undefined;
+```
+
 ### healBudgets
 
 The calibrated heal target and source window. A null ratio keeps the
@@ -50,6 +87,22 @@ configured reading, which is what an uncalibrated host passes.
 
 ```ts
 export declare function healBudgets(options?: HealBudgetOptions, charsPerToken?: number | null): HealBudgets;
+```
+
+### healNext
+
+Behind the result of a repair.
+
+```ts
+export declare function healNext({ counts }: HealOutcome, instead?: string): string;
+```
+
+### healPreview
+
+The same words in every host.
+
+```ts
+export declare function healPreview({ counts, estimate }: HealOutcome, command: string): string;
 ```
 
 ### healSourceBudget
@@ -170,6 +223,9 @@ export declare function runCompaction(store: PassStore, input: CompactionInput, 
   stage?: CompactionStage;
   /** Empty keeps the LLM path. */
   mechanicalTools?: readonly string[];
+  /** Store no cut text in place of a summary. For a host that drops the messages for
+   * good and can summarize by itself. After the first one the pass asks no more. */
+  refuseCuts?: boolean;
 }): Promise<CompactionOutcome>;
 ```
 
@@ -227,6 +283,16 @@ export declare function summarizeWithEscalation(items: Array<{
 }>, targetTokens: number, llm: LlmComplete, session?: string): Promise<EscalationResult>;
 ```
 
+### withRepairedCuts
+
+A compaction stays in the conversation as it was written, cuts included. This puts the
+repaired summaries in their place, for the next compaction to take along. A cut that
+nobody has repaired stays, and so does everything whose end is not certain.
+
+```ts
+export declare function withRepairedCuts(store: Pick<LcmStore, "getSummary">, text: string, redact: (text: string) => string): string;
+```
+
 ## Classes
 
 ### SummarizerFailure
@@ -243,6 +309,14 @@ export declare class SummarizerFailure extends Error {
 ```
 
 ## Constants
+
+### CUT_MARK
+
+Stands where text was left out.
+
+```ts
+export declare const CUT_MARK = "[…truncated…]";
+```
 
 ### DEFAULT_MECHANICAL_TOOLS
 
@@ -450,10 +524,24 @@ export type ChainReport = {
 ```ts
 export interface CompactionInput {
   span: readonly CompactionSpanEntry[];
+  /** What stands in the conversation for the messages before the span. */
   previousSummary?: string;
   targetTokens?: number;
-  /** Where the returned summary must reach back to; defaults to the span start. */
+  /** The first stored message of the branch. Once the store has summaries for all from
+   * there to the span, they are the memory, and no text from before is kept. Leave it out
+   * when the store does not hold every message in between. */
   frontierFrom?: string;
+  /** The last summary that the host wrote by itself, and the first stored message that it
+   * does not tell. It stays in front, whole, for as long as the store cannot tell all of
+   * its messages. One that is ours was made of the same summaries, cuts included. */
+  hostSummary?: {
+    text: string;
+    keptFrom: string;
+    isOurs?: boolean;
+  };
+  /** Stored entries in between that nobody has said: the texts of earlier compactions.
+   * Their messages are told anyway. */
+  notSaid?: readonly string[];
   /** Read at compaction time only; ingest stores every message verbatim. */
   mechanicalTools?: readonly string[];
 }
@@ -472,6 +560,10 @@ export type CompactionOutcome = {
   mechanicalLeaves?: number;
   /** Condensed nodes built without a model call from mechanical children. */
   mechanicalCondensed?: number;
+  /** Only with `refuseCuts`: no model gave a usable answer for a part, or the text is
+   * too long and cannot be merged. The nodes are whole summaries, and `summaryText`
+   * is empty: the host has to write its own. */
+  isIncomplete?: true;
 } |
 /** No text, and why. A span another live run claimed, a span an existing node
  * already covers, and a span the store holds no row for are all states a pass
@@ -510,6 +602,8 @@ export interface EscalationResult {
   sourceTokens: number;
   retried: boolean;
   thoroughText?: string;
+  /** Text of the source is missing, or no model has answered at all. */
+  isCut?: true;
 }
 ```
 
@@ -583,6 +677,15 @@ export interface HealCounts {
 }
 ```
 
+### HealEstimate
+
+```ts
+export interface HealEstimate {
+  requests: number;
+  inputTokens: number;
+}
+```
+
 ### HealInput
 
 ```ts
@@ -653,6 +756,8 @@ export interface HealNodeResult {
 ```ts
 export interface HealOutcome {
   dryRun: boolean;
+  /** What repairing everything would cost. Only of a dry run. */
+  estimate?: HealEstimate;
   stop: HealStopReason;
   /** The effective map window for this run, in estimated tokens. */
   sourceTokens: number;

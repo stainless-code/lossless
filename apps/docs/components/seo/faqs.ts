@@ -46,6 +46,11 @@ export const FAQS: readonly Faq[] = [
       "A key in your settings is misspelled, or has a value that it can’t have. The message names it. Everything else in the file counts, and a copy of your file is beside it, with `.corrupt` at the end. [Settings in Pi](/reference/pi-settings) has every key with its range.",
   },
   {
+    question: "Why does it say that a summary is only cut text?",
+    answer:
+      "An older version put cut text there, because the model for the summaries didn’t answer. The model doesn’t see most of these messages, but they are stored. [A repair](/guides/repair-summaries) writes the summaries again. It first tells you how many requests that takes.",
+  },
+  {
     question: "Pi says that the store may be damaged. What now?",
     notInSkills: true,
     about: "Pi",

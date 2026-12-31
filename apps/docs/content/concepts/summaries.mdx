@@ -34,6 +34,8 @@ The tests go to staging.
 The tests use the staging database, through src/db/pool.ts.
 src/db/health.ts checks the connection before each test.
 
+…
+
 [lcm:summary #19 depth 1 span b09b50f3..d8fb3b5f]
 A rule for refunds.
 Refunds are made in src/refunds/refund.ts.
@@ -41,6 +43,8 @@ Decision: no order is refunded twice. Support is asked first.
 A test is off by one.
 The checkout test was wrong by one cent.
 Fixed: src/money/round.ts cut off half a cent.
+
+…
 
 [lcm:summary #17 depth 0 span 3310c60f..3310c60f]
 It rounds now.
@@ -60,23 +64,47 @@ So the model sees where a statement comes from. It can ask for summary 18, get t
 
 ## Nothing is written over
 
-The small summaries stay when a larger one is made, and so do the messages. A larger summary leaves more out, but the way down is still there. That is why it doesn't matter much if a summary is bad: it is a signpost, and not the place itself.
+The small summaries stay when a larger one is made, and so do the messages. A larger summary leaves more out, but the way down is still there. So a bad summary doesn't take anything out of the store. But the model only looks when it has a reason to, and a bad summary may not give it one.
+
+## When a message is very long
+
+For a summary, a model gets at most 12,000 characters of one message. Of what you or your agent wrote, those are the first ones. Of what a tool gave back, they are the first 8,000 and the last 4,000, because an error or a result often stands at the end.
+
+The summary then has a line about the rest. In the memory above, `…` stands for these lines. One of them is:
+
+{/* example: output/pi/not-read.txt */}
+
+```txt
+[lcm:not-read characters 8,000 to 27,600 of 31,600: lcm_expand_query({"entry_id":"444ea325","char_offset":8000,"query":"rest","prompt":"What do characters 8,000 to 27,600 say?"})]
+```
+
+{/* end */}
+
+It names the part that no model has read for this summary, and the call that reads it. The model can make that call as it is. It isn't free: a [second reader](/reference/tools#lcm_expand_query) asks the model of your session, usually two to six times. In OpenCode, `lcm_expand` reads the same place without a request, but into the context.
+
+- The line itself takes about 60 tokens. When summaries are put together, the five longest parts keep a line of their own, and the others are counted in one more.
+- In a fork of an OpenCode session, `lcm_expand_query` refuses a message from before the fork, and names the `lcm_expand` call that reads it.
+- Summaries from before Pi 0.1.15 and OpenCode 0.1.13 don't have such a line.
+- A [repair](/guides/repair-summaries) reads such a message in up to eight parts. If that was enough, the line goes.
+
+In Pi, a large file isn't read for a summary at all. It gets [a description](/guides/large-files).
 
 ## When the model doesn't do it well
 
-A summary is asked for at most twice, and then made without a model:
+A summary is asked for at most twice:
 
 1. With everything that is needed to go on.
 2. If that is too long or cut off, as a short list of decisions, files, commands and open questions.
-3. If that doesn't work either, the text is cut by a rule and marked with `[lcm:truncated]`.
 
-Lossless remembers how each one came about, and [repairs the ones that were cut](/guides/repair-summaries) when you ask for it.
+If that doesn't work either, there is no summary, and nothing else takes its place. In the background, the messages stay in the context, and it is tried again later. When your agent has to make room at that moment, [it writes its own summary](/settings/summary-model#when-it-fails).
+
+Lossless remembers how each summary came about:
 
 | Quality | What it means |
 | --- | --- |
 | `clean` | A model has read all of it |
 | `clipped` | A model has read it, but some of the text was too long and was cut before |
-| `mechanical` | Cut by a rule, without a model |
+| `mechanical` | Not written by a model: a tool that [no model has to read](/guides/large-files#a-tool-that-nobody-has-to-read), a short message that stands there as it is, or [cut text from an older version](/guides/repair-summaries) |
 | `derived` | Made of summaries of which at least one isn't `clean` |
 
 ## Four at once

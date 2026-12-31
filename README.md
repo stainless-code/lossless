@@ -39,6 +39,8 @@ The tests go to staging.
 The tests use the staging database, through src/db/pool.ts.
 src/db/health.ts checks the connection before each test.
 
+…
+
 [lcm:summary #19 depth 1 span b09b50f3..d8fb3b5f]
 A rule for refunds.
 Refunds are made in src/refunds/refund.ts.
@@ -47,11 +49,13 @@ A test is off by one.
 The checkout test was wrong by one cent.
 Fixed: src/money/round.ts cut off half a cent.
 
+…
+
 [lcm:summary #17 depth 0 span 3310c60f..3310c60f]
 It rounds now.
 ```
 
-The port isn't there. Then somebody asked for it, the model searched for `staging port`, and this came back:
+The port isn't there. (`…` stands for lines about [parts of files that no model has read](https://stainless-code.com/lossless/concepts/summaries#when-a-message-is-very-long).) Then somebody asked for it, the model searched for `staging port`, and this came back:
 
 ```txt
 Found 1 match(es):

@@ -139,6 +139,9 @@ The context isn’t full enough. Up to 70% of it, Lossless replaces nothing, and
 **What does “(clamped)” mean?**
 Your numbers don’t fit the context of this model. The old part is replaced at 90% at the latest, and again at 95% at the latest. If you asked for more, Lossless took these. [When the old part is replaced](https://stainless-code.com/lossless/settings/when-to-replace/opencode.md) shows what your numbers come to.
 
+**Why does it say that a summary is only cut text?**
+An older version put cut text there, because the model for the summaries didn’t answer. The model doesn’t see most of these messages, but they are stored. [A repair](https://stainless-code.com/lossless/guides/repair-summaries/opencode.md) writes the summaries again. It first tells you how many requests that takes.
+
 **Why does OpenCode stand still for minutes?**
 Perhaps the model that writes the summaries doesn’t answer. OpenCode waits 5 minutes for it, with some models longer, and Lossless asks it once more. `/lossless-report` then has a line `no answer`. Name [another model](https://stainless-code.com/lossless/settings/summary-model/opencode.md), or [make the wait shorter](https://stainless-code.com/lossless/settings/summary-model/opencode.md).
 
@@ -170,7 +173,7 @@ Each address is a Markdown file, for OpenCode alone where the agents differ.
 - [Find something from an earlier session](https://stainless-code.com/lossless/guides/earlier-sessions/opencode.md): Ask for a decision from last week. The model searches earlier sessions and reads one message, and nothing comes in by itself.
 - [Large files and noisy tools](https://stainless-code.com/lossless/guides/large-files/opencode.md): A log of 60,000 characters fills the context and the summary. What Lossless does with it by itself, and which tools you can tell it to skip.
 - [See what it does](https://stainless-code.com/lossless/guides/look-inside/opencode.md): See what the model gets at this moment, how full the context is, what the summaries say and what they cost. In Pi and in OpenCode.
-- [A summary was cut off](https://stainless-code.com/lossless/guides/repair-summaries/opencode.md): When the model for summaries fails, Lossless cuts the text by rule and marks it. How to find these places and write them again.
+- [A summary was cut off](https://stainless-code.com/lossless/guides/repair-summaries/opencode.md): Older versions put cut text in the place of a summary when the model failed. How to find these places, what a repair costs, and how to do it.
 - [A key ended up in the session](https://stainless-code.com/lossless/guides/secrets/opencode.md): The store keeps the key as it was. What is masked on the way to a model, what isn't, and how to remove a session for good.
 - [Take a session along](https://stainless-code.com/lossless/guides/another-computer/opencode.md): Copy a session's memory, write it out as text, and read it in on another computer, before you have typed the first message there.
 - [Clean up old sessions](https://stainless-code.com/lossless/guides/clean-up/opencode.md): See which files belong to sessions that are gone, delete them with an export first, and know what no search will find afterwards.

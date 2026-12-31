@@ -51,12 +51,16 @@ When one of these ends a search or a read, the answer says how far it came.
 | Tokens for one request | 60,000 | `summarizerTokensPerCall` |
 | Tokens for one pass | 250,000 | `summarizerTokensPerPass` |
 | Failures in a row until a pass asks no model any more | 3 | |
+| Characters of one message that a summary is made of | 12,000. Of a tool: the first 8,000 and the last 4,000 | `leafChunkTokens`, in Pi |
+| Parts that weren't read and have a line of their own | 5 for each summary | |
 | Length of a text that was cut by a rule | 512 tokens | |
 | Wait in OpenCode until an answer begins | 5 minutes, or 10 with Gemini and DeepSeek | `headerTimeout`, [of the provider](/settings/summary-model#when-it-never-answers-in-opencode) |
 | Wait in OpenCode when an answer stops in the middle | 15 minutes | `chunkTimeout`, of the provider |
 | Wait in OpenCode for another pass that writes nothing | 30 seconds | |
 
-A request that would be too large isn't sent. When a limit for tokens is reached, the rest of the pass is cut by a rule.
+A request that would be too large isn't sent. When a limit for tokens is reached, the pass asks no more. What it has is kept, and the rest [has no summary](/settings/summary-model#when-it-fails) for now.
+
+When all summaries together are more than twice as long as they should be, the background shortens the older ones to a line of 200 characters with their number. For a compaction, none is shortened like that.
 
 ## Repairing summaries
 
