@@ -219,7 +219,10 @@ The requests go to the model of the session, unless you name another one.
 - Not tried with a real model yet, so nothing can be said about how good the summaries are.
 - Storing makes the harness write its own log more often. 30 tool calls in a row took about half a
   second longer with a model that answers at once, and the log grew by 12%.
-- Tried on Linux only.
+- macOS and Windows take `A` and `a` in a file name for the same. If you name sessions yourself
+  (`--session-id`) and two ids differ only in that, `dsh` can write only one of them there. The plugin
+  does not store the other one either, and says so. The ids that `dsh` makes have no capitals.
+- Not tried on Windows. On macOS only the tests ran.
 
 ## Settings
 

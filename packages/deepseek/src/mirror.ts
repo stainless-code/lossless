@@ -68,6 +68,8 @@ export interface MirrorDeps {
   readonly dir: string;
   /** Have the harness write a session to the disk. */
   readonly flush: (session: Session) => Promise<unknown>;
+  /** Whether the harness still works with a session. */
+  readonly isOpen: (session: Session) => boolean;
   /** The harness's own store of sessions. */
   readonly sessions: () => SessionFiles | undefined;
   /** Told once for each problem of a session. */
@@ -315,9 +317,15 @@ export class Mirror {
       // message here that the session has lost.
       try {
         await this.#deps.flush(session);
-      } catch {
-        // Its disk does not work, which it says itself, or it is closing the session.
-        // Then the rest is read when it lets go of it.
+      } catch (error) {
+        // It can also be closing the session. Then the rest is read when it lets go of it.
+        const isClosing = (error as Error).name === "SessionHandleClosedError";
+        if (!isClosing && this.#deps.isOpen(session)) {
+          this.#warnOnce(
+            session.id,
+            `Its messages cannot be stored now, because the harness itself cannot write the session: ${errorText(error)}`,
+          );
+        }
         this.#pause(followed);
         return false;
       }

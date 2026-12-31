@@ -1,3 +1,4 @@
+import { constants } from "node:buffer";
 import {
   copyFileSync,
   cpSync,
@@ -314,10 +315,10 @@ test("a file that is too long to be read is refused before it is read", async ()
   await say(agent, "hello");
   const file = join(home, "large.jsonl");
   writeFileSync(file, "");
-  truncateSync(file, 700_000_000);
+  truncateSync(file, constants.MAX_STRING_LENGTH + 1);
   const { kind, text } = await lcm(host, agent, `import ${file}`);
   expect(kind).toBe("error");
-  expect(text).toContain("the file has 700.0 MB, and at most 536.9 MB can be read");
+  expect(text).toMatch(/the file has [\d.]+ MB, and at most [\d.]+ MB can be read/);
 });
 
 test("an export without a name lands beside the sidecars", async () => {

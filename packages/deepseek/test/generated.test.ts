@@ -46,7 +46,7 @@ async function saidIn(agent: Agent): Promise<string[]> {
  * a fork begins with a copy that names those of another session. */
 async function expectNamesToBeRight(dir: string, agent: Agent, note: string): Promise<void> {
   const seen = await visible(agent.session);
-  const store = new LcmStore(sidecarOf(dir, agent.session.id), { readOnly: true });
+  const store = new LcmStore(sidecarOf(dir, agent.session.id), { queryOnly: true });
   try {
     for (const [, id] of seen.matchAll(/\[lcm:summary #(\d+)/g)) {
       const text = store.getSummary(Number(id))?.text;

@@ -129,12 +129,14 @@ export function apply(ctx: Context, config: Config): void {
       logOf: async (id) => (await sessionPersistence.stat(id as Session["id"]))?.location?.path,
     };
   });
+  const isOpen = (session: Session): boolean => ctx.sessions.get(session.id) === session;
   const mirror = new Mirror({
     dir,
     // A session that the store has let go of was written before.
     flush: async (session) => {
-      if (ctx.sessions.get(session.id) === session) await ctx.sessions.flush(session);
+      if (isOpen(session)) await ctx.sessions.flush(session);
     },
+    isOpen,
     sessions: () => files,
     warn,
   });

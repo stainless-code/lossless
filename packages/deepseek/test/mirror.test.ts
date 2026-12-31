@@ -1,5 +1,5 @@
 import { copyFileSync, existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
 import type { Agent } from "@deepseek-ai/dsh-agent";
@@ -293,19 +293,33 @@ test("sessions whose ids look alike do not share a file, and none leaves the fol
   const agents = await Promise.all(alike.map((id) => host.open(id)));
   for (const agent of agents) await say(agent, `in ${agent.session.id}`);
   await plugin.dispose();
+  // macOS and Windows take `A` and `a` for the same file, and the harness names the folder
+  // of a session with its id as it is. So there it can write only one of such sessions. Its
+  // own ids have no capitals.
+  const isOneFile = existsSync(join(dirname(host.dir), basename(host.dir).toUpperCase()));
+  const fileOf = (id: string): string => (isOneFile ? id.toLowerCase() : id);
+  const isStored = (id: string): boolean => stored(host.dir, id).length > 0;
+  const kept = alike.filter(isStored);
+  expect(kept.map(fileOf).toSorted()).toEqual([...new Set(alike.map(fileOf))].toSorted());
   for (const id of alike) {
     const said = stored(host.dir, id).filter((row) => row.role === "user");
-    expect(said.map((row) => row.text)).toEqual([`in ${id}`]);
+    expect(said.map((row) => row.text)).toEqual(isStored(id) ? [`in ${id}`] : []);
+    const complaint = `Session ${id}: Its messages cannot be stored now, because the harness`;
+    expect(
+      onScreen.some((text) => text.includes(complaint)),
+      id,
+    ).toBe(!isStored(id));
   }
   const files = readdirSync(host.dir).filter((name) => name.endsWith(".sqlite"));
-  expect(files).toHaveLength(alike.length);
+  expect(files).toHaveLength(kept.length);
   const stems = files.map((name) => name.slice(0, -".sqlite".length));
   // As on a disk that takes `A` and `a` for the same.
-  expect(new Set(stems.map((stem) => stem.toLowerCase())).size).toBe(alike.length);
+  expect(new Set(stems.map((stem) => stem.toLowerCase())).size).toBe(kept.length);
+  expect(new Set(alike.map((id) => stemOf(id).toLowerCase())).size).toBe(alike.length);
   expect(stems.every((stem) => stem.length <= 200)).toBe(true);
   // Each one says whose it is.
   for (const stem of stems) {
-    const store = new LcmStore(join(host.dir, `${stem}.sqlite`), { readOnly: true });
+    const store = new LcmStore(join(host.dir, `${stem}.sqlite`), { queryOnly: true });
     expect(stemOf(sessionNotedIn(store)!)).toBe(stem);
     store.close();
   }
