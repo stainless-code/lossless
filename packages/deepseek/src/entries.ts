@@ -1,6 +1,7 @@
 /** What a session event stores in the sidecar. The map is pure: the same event gives
  * the same entry, whether it arrives live, after a restart, or in a forked session. */
 
+import type {} from "@deepseek-ai/dsh-compaction/types";
 import type { ContentBlock, Message } from "@deepseek-ai/dsh-llm";
 import type { SessionEvent } from "@deepseek-ai/dsh-session";
 import { errorText, type IngestibleEntry, type LcmRole } from "lossless-core";
@@ -27,6 +28,12 @@ export function entryOf(event: SessionEvent, toolNames: ToolNames): IngestibleEn
   const text = textOf(message, toolNames);
   if (text.trim().length === 0) return undefined;
   return { entryId: message.id, role: roleOf(message), text, timestamp: event.time };
+}
+
+/** The text of a summary that the harness compacts with, whoever wrote it. */
+export function checkpointTextOf(event: SessionEvent): string | undefined {
+  if (event.type !== "compaction/summary") return undefined;
+  return event.data.summary.map((block) => (block.type === "text" ? block.text : "")).join("\n");
 }
 
 /** Reads the log of one session, event by event and in order. */

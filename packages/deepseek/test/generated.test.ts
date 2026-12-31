@@ -6,6 +6,7 @@
 import { rmSync } from "node:fs";
 
 import type { Agent } from "@deepseek-ai/dsh-agent";
+import { LcmStore } from "lossless-core";
 import { expect, test } from "vite-plus/test";
 
 import {
@@ -15,6 +16,7 @@ import {
   messageOf,
   newHome,
   say,
+  sidecarOf,
   startHost,
   stored,
   visible,
@@ -38,6 +40,21 @@ async function saidIn(agent: Agent): Promise<string[]> {
     .filter((event) => event.type === "user/message")
     .filter((event) => (event as { surfaceOp?: unknown }).surfaceOp === "append")
     .flatMap((event) => marksIn(JSON.stringify(messageOf(event).content)));
+}
+
+/** A summary that the conversation names has to be that summary in its sidecar, or none:
+ * a fork begins with a copy that names those of another session. */
+async function expectNamesToBeRight(dir: string, agent: Agent, note: string): Promise<void> {
+  const seen = await visible(agent.session);
+  const store = new LcmStore(sidecarOf(dir, agent.session.id), { readOnly: true });
+  try {
+    for (const [, id] of seen.matchAll(/\[lcm:summary #(\d+)/g)) {
+      const text = store.getSummary(Number(id))?.text;
+      if (text !== undefined) expect(seen, `${note}, #${id}`).toContain(text);
+    }
+  } finally {
+    store.close();
+  }
 }
 
 async function live(seed: number): Promise<{ lossless: number; harness: number }> {
@@ -105,6 +122,7 @@ async function live(seed: number): Promise<{ lossless: number; harness: number }
       expect(marksIn(await visible(agent.session)).toSorted(), `seed ${seed}, ${id}`).toEqual(
         (await saidIn(agent)).toSorted(),
       );
+      await expectNamesToBeRight(host.dir, agent, `seed ${seed}, ${id}, steps ${steps.join(" ")}`);
       const rows = stored(host.dir, id).map((row) => row.entryId);
       expect(rows, `seed ${seed}, ${id}, steps ${steps.join(" ")}`).toEqual(expected);
     }

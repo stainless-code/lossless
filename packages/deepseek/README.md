@@ -39,6 +39,13 @@ summary stay as they are.
 This works in every profile and with every preset, without changing one of them. `/compact`
 gets the same summaries.
 
+### Forks, side chats and subagents
+
+A session that begins as a copy of another one also gets the summaries of what it copied, so
+they are not paid for twice, and the ids in its text lead to the right ones. The harness does not
+always say where a copy comes from. The plugin then compares it with the files of the 300 newest
+sessions, word for word. If none of them fits, the copied summary stays as it is.
+
 ### Ahead of time
 
 So that the harness does not have to wait, old messages are summarized while the conversation
