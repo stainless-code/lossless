@@ -63,6 +63,10 @@ const codeThemes = {
       <Install name="first" />
       <a class="sc-key" href={docs}>Read the docs</a>
     </div>
+    <p class="also">
+      Also a preview for{" "}
+      <a href={contentHref("/agents/deepseek")}>the DeepSeek harness</a>
+    </p>
   </Stage>
   <span aria-hidden="true" class="wordmark">{product.name}</span>
 
@@ -239,6 +243,20 @@ const codeThemes = {
     align-items: center;
     padding: 0.8125rem 1.125rem;
     font-weight: 650;
+  }
+
+  .also {
+    margin: 0.875rem 0 0;
+    color: var(--sc-label-strong);
+    font-size: 0.9375rem;
+    line-height: 1.45;
+  }
+
+  .also a {
+    color: var(--sc-ink);
+    font-weight: 600;
+    text-decoration: underline;
+    text-underline-offset: 0.2em;
   }
 
   h2 {

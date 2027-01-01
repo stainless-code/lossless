@@ -34,7 +34,7 @@ export const twice = ({ twice: { alone, lossless }, asks }: Recording) => {
 export const choices = [
   {
     title: "Your agent",
-    text: "Pi, OpenCode v2, or an agent that you build yourself.",
+    text: "Pi, OpenCode v2, the DeepSeek harness as a preview, or an agent that you build yourself.",
     start: "One command to install",
     href: "/agents",
     link: "What each one gets",
