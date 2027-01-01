@@ -75,6 +75,7 @@ const roles = { agent: "Agent", read: "File", user: "You" } as const;
             </button>
           ))
         }
+        <span aria-hidden="true" class="hint">or press a summary on the shelf</span>
       </div>
       <p class="got" data-got>
         <b data-value>{last.value}</b>
@@ -291,6 +292,17 @@ const roles = { agent: "Agent", read: "File", user: "You" } as const;
   .topics button:is(:hover, [aria-pressed="true"]) {
     color: var(--blume-accent);
     text-decoration-color: currentColor;
+  }
+
+  /* Where the press can't be drawn, there is nothing to press. */
+  .stage[data-flat] .hint {
+    display: none;
+  }
+
+  @media (scripting: none) {
+    .hint {
+      display: none;
+    }
   }
 
   .topics[data-off] {

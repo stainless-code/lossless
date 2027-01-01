@@ -143,7 +143,7 @@ export const scenes: readonly Scene[] = [
     model: modelAt(moments.replaced),
     tokens: moments.replaced.tokens,
     value: percent(moments.replaced.tokens),
-    says: `is left of ${percent(moments.full.tokens)}. On the left, nothing is gone.`,
+    says: `of the context is full. Before, it was ${percent(moments.full.tokens)}. Every message is still on your disk.`,
   },
   {
     id: "ask",
@@ -175,7 +175,7 @@ export const scenes: readonly Scene[] = [
     id: "earlier",
     label: "Yesterday",
     sides: ["Yesterday", "What the model gets today"],
-    text: "A new session starts empty. It can still search the ones before it, when you ask.",
+    text: "This is yesterday’s session, closed. The new one starts without it, and can still search it when you ask.",
     session: whole,
     model: [],
     tokens: 0,

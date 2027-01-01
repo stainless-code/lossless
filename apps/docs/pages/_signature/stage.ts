@@ -172,14 +172,14 @@ export function startStage(stage: HTMLElement): () => void {
   );
   object.addEventListener(
     "pointermove",
-    ({ buttons, clientX, clientY, pointerId }) => {
+    ({ buttons, clientX, clientY, pointerId, pointerType }) => {
       // It can be let go outside.
       if (buttons === 0) grip = undefined;
       if (grip?.id !== pointerId) return;
       const [x, y] = [clientX - grip.x, clientY - grip.y];
       if (!isHeld) {
         // A press on a summary opens it. Only a pull turns the whole.
-        if (Math.hypot(x, y) < 6) return;
+        if (Math.hypot(x, y) < (pointerType === "touch" ? 16 : 10)) return;
         isHeld = true;
         object.setPointerCapture(pointerId);
         object.toggleAttribute("data-held", true);

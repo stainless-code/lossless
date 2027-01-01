@@ -24,7 +24,7 @@ for (const [name, viewport] of [
       const got = stage.locator("[data-got]");
       for (const [scene, says] of [
         ["It fills up", "of the context is full"],
-        ["It makes room", "is left of"],
+        ["It makes room", "Before, it was 73%"],
         ["Weeks of work", "to 1"],
         ["A huge file", "characters are kept"],
         ["You ask", "word for word"],
