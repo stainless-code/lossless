@@ -287,9 +287,11 @@ const html = (text: string) =>
     font-size: 1.125rem;
     font-weight: 700;
     letter-spacing: -0.02em;
+    white-space: nowrap;
   }
 
   label .sc-key {
+    min-width: 0;
     position: relative;
     display: flex;
     align-items: center;
@@ -301,6 +303,7 @@ const html = (text: string) =>
   }
 
   select {
+    min-width: 0;
     appearance: none;
     min-height: 2.75rem;
     padding: 0 2.5rem 0 1rem;
@@ -363,7 +366,8 @@ const html = (text: string) =>
     font: 700 0.75rem / 1.6 var(--blume-font-mono);
   }
 
-  .before li + li {
+  /* The steps for other agents are hidden between them. */
+  .before li:not([hidden]) ~ li {
     margin-top: 0.625rem;
     padding-top: 0.625rem;
     border-top: 1px solid var(--sc-rule);
@@ -542,6 +546,14 @@ const html = (text: string) =>
 
     .copy code {
       font-size: 0.75rem;
+    }
+  }
+
+  /* The longest name and number have to fit beside the words. */
+  @media (max-width: 24rem) {
+    select {
+      padding-inline: 0.75rem 2rem;
+      font-size: 0.8125rem;
     }
   }
 
