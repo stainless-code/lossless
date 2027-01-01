@@ -157,8 +157,8 @@ While the first session is being summarized, its copies wait and then take over 
 
 So that the harness does not have to wait, old messages are summarized while the conversation
 goes on. This begins at 70% of the way to the compaction that the harness makes by itself, and
-goes on in the background, one part after the other. The newest messages, 20,000 to 40,000 tokens,
-are left for the compaction. It summarizes them while you wait, which took 30 to 45 seconds in the
+goes on in the background, one part after the other. The newest messages, 20,000 to 40,000 tokens
+in a large context window and fewer in a small one, are left for the compaction. It summarizes them while you wait, which took 30 to 45 seconds in the
 [run with a real model](#tried-with-a-real-model). A model that fails is asked again three times, then after ten
 minutes, and the terminal says so once. A message that no model can summarize does not hold up the
 ones behind it. When a session is closed in the middle, the running part is finished and kept, as
