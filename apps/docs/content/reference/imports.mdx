@@ -2,7 +2,7 @@
 title: Packages and versions
 description: The three packages, what each contains, and the versions of Node, Bun, Pi and OpenCode that they were tested with.
 search:
-  keywords: ["npm", "lossless-core", "pi-lossless", "opencode-lossless", "node version", "bun version", "compatibility", "requirements", "typebox", "import"]
+  keywords: ["npm", "lossless-core", "pi-lossless", "opencode-lossless", "node version", "bun version", "compatibility", "requirements", "typebox", "import", "license", "licence", "MIT", "third-party notices"]
 related:
   - /engine/first-loop
   - /agents
@@ -12,9 +12,9 @@ related:
 
 | Package | For | Version | Install |
 | --- | --- | --- | --- |
-| [`pi-lossless`](https://www.npmjs.com/package/pi-lossless) | Pi | 0.1.16 | `pi install npm:pi-lossless` |
-| [`opencode-lossless`](https://www.npmjs.com/package/opencode-lossless) | OpenCode v2 | 0.1.15 | `opencode plugin add opencode-lossless` |
-| [`lossless-core`](https://www.npmjs.com/package/lossless-core) | Your own agent | 0.3.5 | `npm install lossless-core` |
+| [`pi-lossless`](https://www.npmjs.com/package/pi-lossless) | Pi | 0.1.17 | `pi install npm:pi-lossless` |
+| [`opencode-lossless`](https://www.npmjs.com/package/opencode-lossless) | OpenCode v2 | 0.1.16 | `opencode plugin add opencode-lossless` |
+| [`lossless-core`](https://www.npmjs.com/package/lossless-core) | Your own agent | 0.3.6 | `npm install lossless-core` |
 
 For Pi and OpenCode, you don't install the engine. It is part of their packages.
 
@@ -39,6 +39,17 @@ import type { ModelHost, Reader } from "lossless-core";
 `lossless-core` has one entry for everything, with its types. It is an ES module, so `require` works only where Node can load those. Its one dependency is `typebox`, for the parameters of the tools.
 
 It doesn't run in a browser.
+
+## Licence
+
+Lossless has an MIT licence, also for work. The packages contain some code of others, which is under the MIT licence too. Each package names it in `THIRD-PARTY-NOTICES.txt`, with the text of its licence:
+
+| Package | What it contains |
+| --- | --- |
+| `pi-lossless`, `lossless-core` | From [Pi](https://github.com/earendil-works/pi): the patterns that find the size of the context in an error message |
+| `opencode-lossless` | [TypeBox](https://github.com/sinclairzx81/typebox), for the parameters of the tools |
+
+If you build Lossless into a program and pass that on, take these notices along.
 
 ## A guide for your agent
 
