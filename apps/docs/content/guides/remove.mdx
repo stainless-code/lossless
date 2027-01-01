@@ -43,14 +43,15 @@ If OpenCode runs in the background, type `opencode reload`. It writes its own su
 
 ## Delete everything
 
-**This can't be undone.** Everything that Lossless kept is gone then, with its summaries, its log, and the backups and exports in the same folder. The sessions of your agent aren't touched: it has files of its own for them.
+**This can't be undone.** You delete what Lossless kept: your conversations, the summaries and the log. The sessions of your agent aren't touched: it has files of its own for them.
 
 <View title="Pi">
 
 End Pi everywhere first. Then delete these:
 
-- the folder `~/.pi/agent/lcm`, with all sessions and the log,
-- `~/.pi/agent/lcm.json`, with your settings, and `lcm.json.bak` and `lcm.json.corrupt` beside it, if they are there.
+- the folder `~/.pi/agent/lcm`, with all sessions, their backups and the log,
+- `~/.pi/agent/lcm.json`, with your settings, and the files beside it whose names begin with `lcm.json.`,
+- your exports. `/lcm export` without a name writes them where you started Pi, usually into your project. Look there for files such as `lcm-export-….jsonl`.
 
 If you start Pi with `--agent-dir`, or set `PI_CODING_AGENT_DIR`, look in that folder, too.
 
@@ -58,15 +59,17 @@ If you start Pi with `--agent-dir`, or set `PI_CODING_AGENT_DIR`, look in that f
 
 <View title="OpenCode">
 
-End OpenCode everywhere first, also the one in the background. Then delete this folder:
+End OpenCode everywhere first, also the one in the background. Then delete this folder, with all sessions, their backups, the log, and the exports without a name:
 
 - on macOS and Linux `~/.local/share/opencode/lossless`,
 - on Windows `%LOCALAPPDATA%\opencode\lossless`.
 
-If you have set `sidecarDir` or `XDG_DATA_HOME`, it is where you put it. Look first whether other files are in there, too. Your settings were in `opencode.json`. See whether something about `opencode-lossless` is left in it.
+**If you had a version before 0.1.3,** there can be older folders with the name `.lossless`, in your projects or in your home folder. They have sessions in them, too, and Lossless never moved them.
+
+If you have set `sidecarDir`, the files are in that folder. Delete only [those of Lossless](/reference/files) there, because other files can be in it, too. With `XDG_DATA_HOME`, it is `opencode/lossless` inside that one. Your settings were in `opencode.json`. See whether something about `opencode-lossless` is left in it.
 
 </View>
 
-Exports and backups that you saved in another place stay there. They have your conversations in them, so delete them, too, if you don't need them.
+An export that you gave a name is where you saved it, and it has your conversation in it.
 
 To delete only old sessions and keep Lossless, [clean up](/guides/clean-up) instead.
