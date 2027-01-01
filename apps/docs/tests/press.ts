@@ -14,6 +14,9 @@ declare global {
   var spied: Spied;
 }
 
+/** A picture can take a second on a computer without a graphics chip. */
+export const SLOW = { timeout: 30_000 } as const;
+
 /** Nothing is drawn without a graphics chip, and the computers of CI have none. */
 export const allowSlow = (page: Page) =>
   page.addInitScript(() => {
@@ -51,7 +54,7 @@ export async function writtenBy(
   await page.evaluate(() => void (spied.written.length = 0));
   await act();
   await expect
-    .poll(() => page.evaluate(() => spied.written.length))
+    .poll(() => page.evaluate(() => spied.written.length), SLOW)
     .toBeGreaterThan(0);
   return page.evaluate(() => spied.written.join(" ").replaceAll(/\s+/gu, " "));
 }
@@ -67,5 +70,5 @@ export const ready = (page: Page, name = "stage") =>
   expect(page.locator(`[data-${name}]`).first()).toHaveAttribute(
     "data-ready",
     "",
-    { timeout: 15_000 },
+    SLOW,
   );

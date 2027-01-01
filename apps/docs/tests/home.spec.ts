@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 
 import { story } from "../pages/_signature/index";
 import { product } from "../product";
-import { allowSlow, ready } from "./press";
+import { allowSlow, ready, SLOW } from "./press";
 
 test.beforeEach(({ page }) => page.goto(`${product.base}/`));
 
@@ -70,7 +70,7 @@ test("the agent chosen here counts on the docs pages, too", async ({
 });
 
 test("the sign with the line is whole at every width", async ({ page }) => {
-  test.setTimeout(60_000);
+  test.setTimeout(180_000);
   await allowSlow(page);
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.reload();
@@ -84,7 +84,7 @@ test("the sign with the line is whole at every width", async ({ page }) => {
           const box = await page.locator("[data-sign]").boundingBox();
           return box !== null && box.x >= 0 && box.x + box.width <= width;
         },
-        { message: `at ${width}`, timeout: 8000 },
+        { message: `at ${width}`, ...SLOW },
       )
       .toBe(true);
   }
