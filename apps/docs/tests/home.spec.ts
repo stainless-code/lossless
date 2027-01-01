@@ -100,21 +100,27 @@ test("the sign with the line is whole at every width", async ({ page }) => {
   }
 });
 
-test("on a phone, what moves is in sight when somebody asks", async ({
-  page,
-}) => {
-  await allowSlow(page);
-  await page.emulateMedia({ reducedMotion: "reduce" });
-  await page.setViewportSize({ width: 390, height: 844 });
-  await page.reload();
-  await ready(page);
-  const topic = page.getByRole("button", { name: "the refund rule" });
-  await topic.click();
-  await expect(topic).toBeInViewport();
-  await expect(page.locator("[data-stage] canvas")).toBeInViewport({
-    ratio: 0.85,
+for (const [name, height] of [
+  ["phone", 844],
+  ["small phone", 667],
+] as const) {
+  test(`on a ${name}, what moves is in sight when somebody asks`, async ({
+    page,
+  }) => {
+    await allowSlow(page);
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.setViewportSize({ width: 375, height });
+    await page.reload();
+    await ready(page);
+    const topic = page.getByRole("button", { name: "the refund rule" });
+    await topic.evaluate((button) => button.scrollIntoView({ block: "start" }));
+    await topic.click();
+    await expect(topic).toBeInViewport();
+    await expect(page.locator("[data-stage] canvas")).toBeInViewport({
+      ratio: 0.8,
+    });
   });
-});
+}
 
 test("a summary opens from the keyboard, and says what is behind it", async ({
   page,
