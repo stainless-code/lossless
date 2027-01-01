@@ -14,7 +14,6 @@ interface Props {
 
 const { parts } = Astro.props;
 const WIDTH = 1200;
-const WIDE = 82;
 const HIGH = 264;
 const CLOSED = 3;
 /** As in the style below: so far the others roll away. */
@@ -24,6 +23,9 @@ const DEEP = { x: 140, y: 56 };
 const TOP = DEEP.y + 14;
 const FLOOR = TOP + HIGH;
 const LEFT = 30;
+/** As wide as they fit beside each other, with the aisle and what is behind the last. */
+const WIDE =
+  Math.floor((WIDTH - LEFT - AISLE - DEEP.x - 20) / parts.length) - CLOSED;
 const row = parts.map((part, index) => ({
   part,
   x: LEFT + index * (WIDE + CLOSED),
