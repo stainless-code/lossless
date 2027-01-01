@@ -1,5 +1,13 @@
 # opencode-lossless
 
+## 0.1.16
+
+### Patch Changes
+
+- b50a9a6: The packages name the code of others that they contain, with its license, in `THIRD-PARTY-NOTICES.txt`:
+  typebox in `opencode-lossless`, and Pi's patterns for overflow errors in `lossless-core` and `pi-lossless`.
+  Both are under the MIT license, which asks for that.
+
 ## 0.1.15
 
 ### Patch Changes
