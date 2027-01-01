@@ -69,7 +69,7 @@ Found 1 match(es):
 [86b7cece] (user) #5 Staging runs on port 48213, the old shop still has 5432.
 ```
 
-That is your own message, word for word, and not a summary of it. `#5` is the small summary that stands for it.
+That is your own message, word for word, and not a summary of it. `#5` is the summary that stands for it.
 
 If the agent answers without looking, name the tool: "Use `lcm_grep`." And give it words that were in the message. All of them have to be in the same one, so two or three find more than a whole sentence. [The agent forgot something](https://stainless-code.com/lossless/guides/find-something) has more of this.
 
