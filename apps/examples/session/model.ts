@@ -254,6 +254,11 @@ export interface Progress {
   read: () => number;
 }
 
+/** So many summaries does Lossless ask for at once, `PARALLEL_SUMMARIES` in the engine. */
+const AT_ONCE = 4;
+/** How far apart they can arrive, in milliseconds. */
+const ON_THE_WAY = 250;
+
 export async function startModel(
   folders: readonly string[],
   progress?: Progress,
@@ -270,7 +275,8 @@ export async function startModel(
   let lastAsked = 0;
   /**
    * Lossless asks for several summaries at once, and they arrive in any order. They are
-   * answered one after the other, in the order of the session, so each keeps its number.
+   * answered one after the other, in the order of the session, because Lossless numbers
+   * each when it is done.
    */
   const inLine = (place: number): Promise<void> =>
     new Promise((answer) => {
@@ -280,17 +286,22 @@ export async function startModel(
     });
   const answerAll = async (): Promise<void> => {
     isAnswering = true;
+    // Fewer than it can ask for at once: on a busy computer, the others are on their way.
+    let areMoreComing = true;
     while (waiting.length > 0) {
-      do await wait(20);
-      while (Date.now() - lastAsked < 20);
+      while (areMoreComing && waiting.length < AT_ONCE) {
+        await wait(10);
+        areMoreComing = Date.now() - lastAsked < ON_THE_WAY;
+      }
       waiting.sort((one, other) => one.place - other.place);
       const before = progress?.read() ?? 0;
       waiting.shift()!.answer();
       // A busy Pi would find two answers at once, and take them in any order.
-      for (let tries = 0; progress && tries < 100; tries++) {
+      for (let tries = 0; progress && tries < 600; tries++) {
         if (progress.read() > before) break;
         await wait(5);
       }
+      lastAsked = Date.now();
     }
     isAnswering = false;
   };
