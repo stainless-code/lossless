@@ -14,10 +14,13 @@ export interface Part {
   work?: number;
 }
 
-export const STATES: Record<State, { group: string; link: string }> = {
-  today: { group: "Works today", link: "Read how" },
-  made: { group: "Being made", link: "Follow the work" },
-  idea: { group: "Ideas", link: "Say that you need it" },
+export const STATES: Record<
+  State,
+  { one: string; group: string; link: string }
+> = {
+  today: { one: "Works today", group: "Works today", link: "Read how" },
+  made: { one: "Being made", group: "Being made", link: "Follow the work" },
+  idea: { one: "An idea", group: "Ideas", link: "Say that you need it" },
 };
 
 export const parts: Part[] = [

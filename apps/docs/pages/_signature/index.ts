@@ -1,7 +1,7 @@
 /**
  * What others need to know about the object that stands for the product: these facts,
  * `Stage.astro` for the home page, `Story.astro` for the page about it, and
- * `RoadmapDrawing.astro`. Nobody outside imports from a folder in here, and no text
+ * the drawings of the roadmap and the changelog. Nobody outside imports from a folder in here, and no text
  * outside says what it is.
  */
 interface Picture {

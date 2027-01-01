@@ -23,7 +23,9 @@ export const CHAPTERS: Record<string, Chapter> = {
     isOpen: true,
     yaw: -0.62,
     lift: 0.34,
-    ...ROW,
+    // The rest runs out of the picture, so this part is large.
+    from: ROW.from,
+    to: 3,
     hasFloor: true,
     small: { ...ROW, hasFloor: false },
   },

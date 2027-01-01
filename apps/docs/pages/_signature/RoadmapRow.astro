@@ -1,0 +1,385 @@
+---
+/**
+ * The drawing of /roadmap: a case for each part, with its books on the long side. The one
+ * that is chosen stands at the open aisle. What works is of steel, what is being made is
+ * lit and half full, and an idea is only an outline. Each case is a link to its text, and
+ * works without scripts.
+ */
+import { STATES } from "../_roadmap/parts.ts";
+import type { Part } from "../_roadmap/parts.ts";
+
+interface Props {
+  parts: readonly Part[];
+}
+
+const { parts } = Astro.props;
+const WIDTH = 1200;
+const WIDE = 82;
+const HIGH = 264;
+const CLOSED = 3;
+/** As in the style below: so far the others roll away. */
+const AISLE = 158;
+/** To the back, as it is drawn. */
+const DEEP = { x: 140, y: 56 };
+const TOP = DEEP.y + 14;
+const FLOOR = TOP + HIGH;
+const LEFT = 30;
+const row = parts.map((part, index) => ({
+  part,
+  x: LEFT + index * (WIDE + CLOSED),
+}));
+/** Of the long side: 100 wide, and as high as the case. */
+const SHELVES = [0, 1, 2, 3].map((shelf) => 12 + shelf * 63);
+const shelfHigh = 55;
+const booksOf = (seed: number, shelf: number, isHalf: boolean) => {
+  const books: { x: number; wide: number; high: number; isLoud: boolean }[] =
+    [];
+  let x = 5;
+  for (let book = 0; x < (isHalf && shelf > 1 ? 34 - shelf * 8 : 90); book++) {
+    const chance = (seed * 31 + shelf * 17 + book * 13) % 7;
+    const wide = 4.4 + (chance % 4) * 1.5;
+    books.push({
+      x,
+      wide: wide - 0.7,
+      high: 32 + ((chance * 5) % 7) * 2.8,
+      isLoud: chance === 3,
+    });
+    x += wide;
+  }
+  return books;
+};
+const floorBack = DEEP.x * 0.96;
+const edge = {
+  left: LEFT - 26,
+  right: LEFT + parts.length * (WIDE + CLOSED) + AISLE + 18,
+};
+---
+
+<svg
+  aria-label="The parts of Lossless, in a row"
+  class="press"
+  role="group"
+  viewBox={`0 0 ${WIDTH} ${FLOOR + 50}`}
+>
+  <defs>
+    <linearGradient id="row-steel" x1="0" x2="1">
+      <stop class="b" offset="0"></stop>
+      <stop class="a" offset="0.24"></stop>
+      <stop class="m" offset="0.7"></stop>
+      <stop class="b" offset="1"></stop>
+    </linearGradient>
+    <linearGradient id="row-top" x1="0" x2="0" y1="1" y2="0">
+      <stop class="a" offset="0"></stop>
+      <stop class="m" offset="1"></stop>
+    </linearGradient>
+    <linearGradient id="row-made" x1="0" x2="1">
+      <stop offset="0" stop-color="#4b2cc0"></stop>
+      <stop offset="0.26" stop-color="#7a57f2"></stop>
+      <stop offset="1" stop-color="#5130c4"></stop>
+    </linearGradient>
+    <linearGradient id="row-light" x1="0" x2="1">
+      <stop offset="0" stop-color="#8b6bf7"></stop>
+      <stop offset="1" stop-color="#4323b4"></stop>
+    </linearGradient>
+    <filter height="200%" id="row-shadow" width="120%" x="-10%" y="-50%">
+      <feGaussianBlur stdDeviation="13"></feGaussianBlur>
+    </filter>
+  </defs>
+  <rect
+    class="shadow"
+    filter="url(#row-shadow)"
+    height="26"
+    width={edge.right - edge.left + 60}
+    x={edge.left + 12}
+    y={FLOOR + 28}></rect>
+  <path
+    class="floor"
+    d={`M${edge.left} ${FLOOR + 12}l${floorBack} ${-DEEP.y * 0.96}H${edge.right + floorBack}l${-floorBack} ${DEEP.y * 0.96}z`}
+  ></path>
+  {
+    [0.1, 0.72].map((share) => (
+      <path
+        class="rail"
+        d={`M${edge.left + 8 + DEEP.x * share} ${FLOOR + 8 - DEEP.y * share}H${edge.right - 8 + DEEP.x * share}`}
+      />
+    ))
+  }
+  <rect
+    class="front"
+    height="26"
+    rx="3"
+    width={edge.right - edge.left}
+    x={edge.left}
+    y={FLOOR + 12}></rect>
+  {
+    row.map(({ part, x }, index) => (
+      <a
+        aria-label={`${part.name}, ${STATES[part.state].group.toLowerCase()}: ${part.question}`}
+        class:list={["case", part.state]}
+        data-block={part.id}
+        href={`#${part.id}`}
+      >
+        <g
+          class="side"
+          transform={`matrix(${DEEP.x / 100} ${-DEEP.y / 100} 0 1 ${x + WIDE} ${TOP})`}
+        >
+          <rect class="inside" height={HIGH} width="100" />
+          {part.state !== "idea" &&
+            SHELVES.map((y, shelf) => (
+              <>
+                {booksOf(index + 2, shelf, part.state === "made").map(
+                  ({ high, isLoud, wide, x: at }) => (
+                    <rect
+                      class:list={["book", { isLoud }]}
+                      height={high}
+                      width={wide}
+                      x={at}
+                      y={y + shelfHigh - high}
+                    />
+                  ),
+                )}
+                <rect
+                  class="shelf"
+                  height="5"
+                  width="94"
+                  x="3"
+                  y={y + shelfHigh}
+                />
+              </>
+            ))}
+        </g>
+        <path
+          class="top"
+          d={`M${x} ${TOP}l${DEEP.x} ${-DEEP.y}h${WIDE}l${-DEEP.x} ${DEEP.y}z`}
+        />
+        <rect class="end" height={HIGH} width={WIDE} x={x} y={TOP} />
+        <rect class="bar" height="5" rx="2.5" width={WIDE - 22} x={x + 11} y={TOP + 14} />
+        <text transform={`translate(${x + WIDE / 2 + 9} ${FLOOR - 72}) rotate(-90)`}>
+          {part.name}
+        </text>
+        <g class="wheel" style={`transform-origin:${x + WIDE / 2}px ${FLOOR - 38}px`}>
+          <circle cx={x + WIDE / 2} cy={FLOOR - 38} r="20" />
+          <path
+            d={`M${x + WIDE / 2} ${FLOOR - 38}v-20m0 20l-17.32 10m17.32 -10l17.32 10`}
+          />
+          <circle class="hub" cx={x + WIDE / 2} cy={FLOOR - 38} r="5.5" />
+        </g>
+      </a>
+    ))
+  }
+</svg>
+
+<style>
+  .press {
+    --a: #fafaf8;
+    --m: #d8d8d3;
+    --b: #aeaea8;
+    --inside: #4a4a47;
+    --book: #e4e4df;
+    --wheel: #6f6f6a;
+    display: block;
+    width: 100%;
+    height: auto;
+    overflow: visible;
+  }
+
+  :global([data-theme="dark"]) .press {
+    --a: #6d6d69;
+    --m: #454542;
+    --b: #292927;
+    --inside: #0c0c0c;
+    --book: #6f6f6a;
+    --wheel: #c9c9c4;
+  }
+
+  .a {
+    stop-color: var(--a);
+  }
+
+  .m {
+    stop-color: var(--m);
+  }
+
+  .b {
+    stop-color: var(--b);
+  }
+
+  .shadow {
+    fill: rgb(0 0 0 / 0.4);
+  }
+
+  .floor {
+    fill: var(--m);
+    stroke: var(--b);
+  }
+
+  .front {
+    fill: url("#row-steel");
+    stroke: rgb(0 0 0 / 0.25);
+  }
+
+  .rail {
+    fill: none;
+    stroke: #1d1d1c;
+    stroke-width: 4;
+  }
+
+  .case {
+    cursor: pointer;
+    outline: none;
+    transition: translate 560ms cubic-bezier(0.3, 0.7, 0.2, 1);
+  }
+
+  /* The others make room for the one that is chosen. Without a choice, the ideas make room
+     for what is being made. */
+  .case[aria-pressed="true"] ~ .case,
+  .press:not(:has([aria-pressed="true"])) .made ~ .idea {
+    translate: 158px;
+  }
+
+  .end {
+    fill: url("#row-steel");
+    stroke: rgb(0 0 0 / 0.35);
+  }
+
+  .top {
+    fill: url("#row-top");
+    stroke: rgb(0 0 0 / 0.25);
+  }
+
+  .inside {
+    fill: var(--inside);
+  }
+
+  .book {
+    fill: var(--book);
+  }
+
+  .book.isLoud {
+    fill: #9d83f6;
+  }
+
+  .shelf {
+    fill: var(--m);
+  }
+
+  .bar,
+  .hub {
+    fill: #7a57f2;
+  }
+
+  .wheel {
+    fill: none;
+    stroke: var(--wheel);
+    stroke-width: 3;
+    transition: rotate 560ms cubic-bezier(0.3, 0.7, 0.2, 1);
+  }
+
+  .hub {
+    stroke: none;
+  }
+
+  text {
+    fill: var(--sc-ink);
+    font-size: 24px;
+    font-weight: 750;
+    letter-spacing: -0.03em;
+  }
+
+  .case[aria-pressed="true"] {
+    & .inside {
+      fill: url("#row-light");
+    }
+
+    & .book {
+      fill: #ffffff;
+    }
+
+    & .book.isLoud {
+      fill: #d3c7ff;
+    }
+
+    & .shelf {
+      fill: #d3c7ff;
+    }
+
+    & .wheel {
+      rotate: 240deg;
+    }
+  }
+
+  .made {
+    & .end {
+      fill: url("#row-made");
+      stroke: #b6a1ff;
+      filter: drop-shadow(0 0 10px rgb(122 87 242 / 0.6));
+    }
+
+    & .top {
+      fill: #8f73f5;
+    }
+
+    & text {
+      fill: #ffffff;
+    }
+
+    & .wheel {
+      stroke: #d3c7ff;
+    }
+
+    & .bar,
+    & .hub {
+      fill: #ffffff;
+    }
+  }
+
+  .idea {
+    & :is(.end, .top, .inside) {
+      fill: var(--sc-paper);
+      stroke: var(--sc-label);
+      stroke-dasharray: 7 6;
+      stroke-width: 1.6;
+    }
+
+    & :is(.bar, .wheel) {
+      display: none;
+    }
+
+    & text {
+      fill: var(--sc-label-strong);
+    }
+  }
+
+  .idea[aria-pressed="true"] {
+    & .inside {
+      fill: color-mix(in srgb, #7a57f2 16%, var(--sc-paper));
+    }
+
+    & :is(.end, .top, .inside) {
+      stroke: var(--blume-accent);
+    }
+  }
+
+  .case:is(:hover, :focus-visible) text {
+    text-decoration: underline;
+    text-decoration-thickness: 2px;
+    text-underline-offset: 0.2em;
+  }
+
+  .case:focus-visible .end {
+    stroke: var(--blume-accent);
+    stroke-dasharray: none;
+    stroke-width: 5;
+  }
+
+  .made:focus-visible .end {
+    stroke: var(--sc-ink);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .case,
+    .wheel {
+      transition: none;
+    }
+  }
+</style>
