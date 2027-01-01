@@ -62,6 +62,23 @@ test.describe("the changelog", () => {
     await expect(page.locator("[data-before]")).toBeHidden();
   });
 
+  test("the case stays in sight beside a long entry", async ({ page }) => {
+    for (const width of [1280, 390]) {
+      await page.setViewportSize({ width, height: 700 });
+      await page.goto(changelog);
+      const top = await page
+        .locator('[data-release="0.2.0"]')
+        .evaluate((entry) => {
+          scrollTo({
+            top: entry.getBoundingClientRect().top + scrollY + 120,
+            behavior: "instant",
+          });
+          return entry.firstElementChild!.getBoundingClientRect().top;
+        });
+      expect(top).toBe(88);
+    }
+  });
+
   test("a case can be pressed", async ({ page }) => {
     await page.goto(changelog);
     await page.locator('[data-case="0.3.0"]').click();

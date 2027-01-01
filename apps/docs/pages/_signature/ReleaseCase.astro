@@ -60,7 +60,9 @@ const books = Array.from({ length: SHELVES }, (_, shelf) =>
     --book: #a3a39d;
     --wheel: #6f6f6a;
     --open: 3.75rem;
-    position: relative;
+    /* In sight while a long entry is read, below the header. */
+    position: sticky;
+    top: 5.5rem;
     display: grid;
     grid-template-columns: 5.5rem 4rem;
     gap: 0;
