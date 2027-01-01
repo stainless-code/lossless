@@ -24,7 +24,7 @@ export const story: {
   label: "The story behind it",
   title: "The story behind the sliding press of Lossless",
   description:
-    "Why a row of steel bookcases stands for Lossless: a full library in 1886, a sum by Gladstone from 1890, an idea that was wrong, and one open aisle.",
+    "Why a row of steel bookcases stands for Lossless: a full library in 1886, a sum by Gladstone from 1890, and one open aisle for the words that you ask for.",
 };
 
 /** For shared links. */

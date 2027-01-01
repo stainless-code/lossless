@@ -4,7 +4,7 @@ import { fitView, project, SIGN_CORNERS } from "./view.ts";
 import type { Box, Part, View } from "./view.ts";
 
 interface Chapter extends Part {
-  shows: SceneId | "open";
+  shows: SceneId;
   /** The text has no plate there, so nothing may lie behind it. */
   isOpen?: boolean;
   /** On a small screen, another part of the rail. */
@@ -47,7 +47,6 @@ export const CHAPTERS: Record<string, Chapter> = {
   },
   1890: { shows: "replaced", yaw: 0.34, lift: 0.62, ...ROW },
   burial: { shows: "replaced", yaw: -0.92, lift: 0.2, ...OLD },
-  card: { shows: "open", yaw: -0.2, lift: 0.16, ...AISLE },
   rail: {
     shows: "replaced",
     yaw: -0.24,
