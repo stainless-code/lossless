@@ -148,6 +148,17 @@ const roles = { agent: "Agent", read: "File", user: "You" } as const;
 
   .stage[data-ready] canvas {
     visibility: visible;
+    cursor: grab;
+  }
+
+  /* A finger pulls it to the side, and scrolls the page up and down. */
+  .stage[data-ready] .object {
+    touch-action: pan-y;
+    user-select: none;
+  }
+
+  .stage .object[data-held] :is(canvas, .front) {
+    cursor: grabbing;
   }
 
   .stage[data-ready] .object > :global(.still) {
