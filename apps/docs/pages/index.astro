@@ -59,14 +59,7 @@ const codeThemes = {
       When a session in Pi or OpenCode gets too long, the old part becomes
       short summaries. Your agent can still look up the exact words.
     </p>
-    <div class="go">
-      <Install name="first" />
-      <a class="sc-key" href={docs}>Read the docs</a>
-    </div>
-    <p class="also">
-      Also a preview for{" "}
-      <a href={contentHref("/agents/deepseek")}>the DeepSeek harness</a>
-    </p>
+    <Install name="first"><a class="sc-key docs" href={docs}>Read the docs</a></Install>
   </Stage>
   <span aria-hidden="true" class="wordmark">{product.name}</span>
 
@@ -176,10 +169,7 @@ const codeThemes = {
     <div>
       <div>
         <h2>{headline[0]} <span>{headline[1]}</span></h2>
-        <div class="go">
-          <Install name="last" />
-          <a class="sc-key" href={docs}>Read the docs</a>
-        </div>
+        <Install name="last"><a class="sc-key docs" href={docs}>Read the docs</a></Install>
       </div>
       <a class="steel" href={contentHref("/brand")}>
         <img
@@ -232,31 +222,12 @@ const codeThemes = {
     }
   }
 
-  .go {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.75rem;
-  }
-
-  .go a {
+  .docs {
     display: inline-flex;
+    flex: none;
     align-items: center;
     padding: 0.8125rem 1.125rem;
     font-weight: 650;
-  }
-
-  .also {
-    margin: 0.875rem 0 0;
-    color: var(--sc-label-strong);
-    font-size: 0.9375rem;
-    line-height: 1.45;
-  }
-
-  .also a {
-    color: var(--sc-ink);
-    font-weight: 600;
-    text-decoration: underline;
-    text-underline-offset: 0.2em;
   }
 
   h2 {

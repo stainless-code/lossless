@@ -244,7 +244,7 @@ export function startStage(stage: HTMLElement): () => void {
     "change",
     ({ target }) => {
       const isAgent =
-        target instanceof HTMLInputElement && target.matches("[data-agent]");
+        target instanceof HTMLSelectElement && target.matches("[data-agent]");
       const { only } = sceneOf(now);
       if (!isAgent || !only || target.value === only) return;
       takeOver();

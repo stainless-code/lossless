@@ -21,6 +21,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 
+import { agents } from "../agents";
 import { FAQS } from "../components/seo/faqs";
 import { sidebar } from "../navigation";
 import { product } from "../product";
@@ -123,9 +124,12 @@ function partOf(body: string, heading: string): string {
 function ofOneView(body: string, file: string): string {
   if (!file.startsWith("packages/")) return body;
   const own = viewOf(file);
-  const others = product.frameworks.filter((name) => name !== own).join("|");
+  const others = agents
+    .map(({ name }) => name)
+    .filter((name) => name !== own)
+    .join("|");
   const isAbout = new RegExp(
-    `^(?:- \\*\\*[^*]*\\b(?:${others})\\b|\\| (?:${others}|DeepSeek harness) \\|).*\\n?`,
+    `^(?:- \\*\\*[^*]*\\b(?:${others})\\b|\\| (?:${others}) \\|).*\\n?`,
     "gmu",
   );
   return body

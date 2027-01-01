@@ -1,8 +1,11 @@
+import { agents, engine } from "../../agents.ts";
+import type { Agent as ListedAgent } from "../../agents.ts";
+
 /**
  * What a release means for the person who updates, in a few words. The points come from its
  * page in `content/changelog`. A release without an entry here takes its description.
  */
-export type Agent = "pi" | "opencode" | "core";
+export type Agent = (typeof agents)[number]["id"] | "core";
 
 export interface Step {
   /** Only for who uses this. */
@@ -18,26 +21,9 @@ export interface Note {
 }
 
 /** What people have installed, and how they get the newest one. */
-export const AGENTS: Record<
-  Agent,
-  { name: string; package: string; command: string }
-> = {
-  pi: {
-    name: "Pi",
-    package: "pi-lossless",
-    command: "pi update npm:pi-lossless",
-  },
-  opencode: {
-    name: "OpenCode",
-    package: "opencode-lossless",
-    command: "opencode plugin update opencode-lossless",
-  },
-  core: {
-    name: "Your own agent",
-    package: "lossless-core",
-    command: "npm i lossless-core@latest",
-  },
-};
+export const AGENTS = Object.fromEntries(
+  [...agents, engine].map((agent) => [agent.id, agent]),
+) as unknown as Record<Agent, ListedAgent>;
 
 /** It was published and couldn't start. The next number came half an hour later. */
 export const BROKEN = "opencode 0.1.11";

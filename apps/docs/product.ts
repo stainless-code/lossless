@@ -1,3 +1,4 @@
+import { withParts } from "./agents.ts";
 import type { ToolMark } from "./components/brand/drawings";
 
 /**
@@ -56,7 +57,7 @@ export const product = {
     text: { light: "#5a35d2", dark: "#b6a1ff" },
   },
   // The agents: where a step differs, a page has a part for each.
-  frameworks: ["Pi", "OpenCode"],
+  frameworks: withParts,
   view: { one: "agent", many: "agents", label: "Your agent" },
   start: "/agents",
   marks: ["example"],

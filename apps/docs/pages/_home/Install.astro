@@ -1,9 +1,13 @@
 ---
 /**
- * One line to install, for the agent of the visitor. The choice is the one of the docs
- * pages, too: they read it from the same place.
+ * The row to install, for the agent of the visitor. The choice is the one of the docs
+ * pages, too: they read it from the same place, and show their first part for an agent
+ * that has none there. CSS shows what belongs to the choice, so it works without a script.
  */
-import { product } from "../../product.ts";
+import { contentHref } from "blume/components/content/base-href.ts";
+
+import { agents, engine } from "../../agents.ts";
+import type { Agent } from "../../agents.ts";
 import Copy from "./Copy.astro";
 
 interface Props {
@@ -12,112 +16,190 @@ interface Props {
 }
 
 const { name } = Astro.props;
-const commands: Record<string, string> = {
-  Pi: product.install,
-  OpenCode: "opencode plugin add opencode-lossless",
-};
+const all: readonly Agent[] = [...agents, engine];
+const OTHER = "other";
+const css = [...all.map(({ id }) => id), OTHER]
+  .map((id) => `.install:has([data-id="${id}"]:checked) [data-for="${id}"]`)
+  .join(",");
 ---
 
 <div class="install">
-  <fieldset>
-    <legend class="sr-only">Your agent</legend>
+  <div class="row">
+    <label class="sc-key">
+      <span class="sr-only">Your agent</span>
+      <select data-agent name={name}>
+        {
+          agents.map((agent: Agent) => (
+            <option data-id={agent.id} value={agent.name}>
+              {agent.short ?? agent.name}
+              {agent.isPreview && " (preview)"}
+            </option>
+          ))
+        }
+        <option data-id={engine.id} value={engine.name}>{engine.name}</option>
+        <option data-id={OTHER} value={OTHER}>Another one</option>
+      </select>
+      <svg aria-hidden="true" viewBox="0 0 16 16"><path d="m4 6 4 4 4-4"></path></svg>
+    </label>
+    <div class="commands">
+      {
+        all.map(({ id, install }) => (
+          <div data-for={id}>
+            <Copy text={install} />
+          </div>
+        ))
+      }
+      <div data-for={OTHER}>
+        <a class="sc-key" href={contentHref("/roadmap#more-agents")}>Say which one you need</a>
+      </div>
+    </div>
+    <slot />
+  </div>
+  <div class="lines">
     {
-      product.frameworks.map((agent, index) => (
-        <label>
-          <input
-            checked={index === 0}
-            data-agent
-            name={name}
-            type="radio"
-            value={agent}
-          />
-          <span>{agent}</span>
-        </label>
+      all.map(({ first, id, link, page }) => (
+        <p data-for={id}>
+          {first} <a href={contentHref(page)}>{link}</a>
+        </p>
       ))
     }
-  </fieldset>
-  <div class="commands">
-    {product.frameworks.map((agent) => <Copy text={commands[agent]!} />)}
+    <p data-for={OTHER}>
+      It has to let a plugin replace older messages.{" "}
+      <a href={contentHref("/agents")}>What works today</a>
+    </p>
   </div>
 </div>
 
+<style is:inline set:html={`${css}{visibility:visible}`}></style>
+
 <style>
   .install {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.625rem;
+    width: 100%;
+    container-type: inline-size;
   }
 
-  fieldset {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 2px;
-    margin: 0;
-    padding: 3px;
-    border: 0;
-    border-radius: 0.8125rem;
-    background: var(--sc-well);
-    box-shadow: var(--sc-well-shadow);
+  .row {
+    display: flex;
+    gap: 0.75rem;
   }
 
   label {
-    display: grid;
-    place-items: center;
-    min-height: 2.625rem;
-    padding-inline: 0.75rem;
-    border-radius: 0.625rem;
-    color: var(--sc-label-strong);
-    cursor: pointer;
-    font-size: 0.9375rem;
-    font-weight: 600;
-  }
-
-  label:hover {
-    color: var(--sc-ink);
-  }
-
-  label:has(:checked) {
-    background: var(--sc-key);
-    box-shadow:
-      inset 0 1px 0 rgb(255 255 255 / 0.25),
-      0 1px 3px rgb(0 0 0 / 0.35);
-    color: var(--sc-ink);
+    position: relative;
+    display: flex;
+    flex: none;
+    align-items: center;
   }
 
   label:has(:focus-visible) {
     outline: 2px solid var(--sc-ink);
-    outline-offset: 2px;
+    outline-offset: 3px;
   }
 
-  input {
+  select {
+    min-height: 3rem;
+    padding: 0 2.5rem 0 1.0625rem;
+    border: 0;
+    border-radius: inherit;
+    outline: 0;
+    appearance: none;
+    background: none;
+    color: var(--sc-ink);
+    cursor: pointer;
+    font: inherit;
+    font-size: 0.9375rem;
+    font-weight: 600;
+  }
+
+  option {
+    background: var(--sc-plate);
+  }
+
+  svg {
     position: absolute;
-    opacity: 0;
+    inset-inline-end: 0.875rem;
+    width: 1rem;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.75;
     pointer-events: none;
   }
 
-  /* Both lie in one place, so nothing moves when the other one is chosen. */
-  .commands {
+  /* All lie in one place, so nothing moves when another one is chosen. */
+  .commands,
+  .lines {
     display: grid;
     min-width: 0;
   }
 
-  .commands > :global(*) {
+  .commands > *,
+  .lines > * {
     grid-area: 1 / 1;
-  }
-
-  .install:has(label:first-of-type :checked) .commands > :global(:last-child),
-  .install:has(label:last-of-type :checked) .commands > :global(:first-child) {
+    min-width: 0;
     visibility: hidden;
   }
 
-  @media (max-width: 47rem) {
-    .install,
+  .commands > * > :global(*) {
+    width: 100%;
+    height: 100%;
+  }
+
+  /* A long command goes on in a second line, and the key stays as high as the others. */
+  .commands :global(.sc-key) {
+    min-height: 3.125rem;
+    padding-block: 0.25rem;
+  }
+
+  .commands :global(code) {
+    line-height: 1.3;
+    white-space: normal;
+  }
+
+  .commands a {
+    display: flex;
+    align-items: center;
+    padding-inline: 1.0625rem;
+    font-size: 0.9375rem;
+    font-weight: 600;
+  }
+
+  .lines {
+    margin-top: 0.875rem;
+    color: var(--sc-label-strong);
+    font-size: 0.9375rem;
+    line-height: 1.45;
+  }
+
+  .lines p {
+    margin: 0;
+  }
+
+  .lines a {
+    color: var(--sc-ink);
+    font-weight: 600;
+    text-decoration: underline;
+    text-decoration-color: var(--sc-ghost);
+    text-underline-offset: 0.25em;
+  }
+
+  .lines a:hover {
+    text-decoration-color: currentColor;
+  }
+
+  /* By its own width: at the end of the page, the logo takes a part of the row. */
+  @container (max-width: 42.5rem) {
+    .row {
+      flex-wrap: wrap;
+      gap: 0.625rem;
+    }
+
+    label,
+    select,
     .commands {
       width: 100%;
     }
 
-    fieldset {
-      width: 100%;
+    .commands :global(code) {
+      font-size: 0.8125rem;
     }
   }
 </style>
@@ -125,22 +207,34 @@ const commands: Record<string, string> = {
 <script>
   import { VIEW_STORAGE_KEY as KEY } from "blume/components/content/view-switcher.ts";
 
-  const choose = (agent: string | null): void => {
-    for (const input of document.querySelectorAll<HTMLInputElement>("[data-agent]")) {
-      if (agent) input.checked = input.value === agent;
+  const choose = (isChosen: (option: HTMLOptionElement) => boolean): boolean => {
+    let found = false;
+    for (const select of document.querySelectorAll<HTMLSelectElement>("[data-agent]")) {
+      const option = [...select.options].find(isChosen);
+      if (!option) continue;
+      option.selected = true;
+      found = true;
     }
+    return found;
+  };
+  const keep = (agent: string): void => {
+    try {
+      localStorage.setItem(KEY, agent);
+    } catch {}
   };
 
+  // `?agent=deepseek` in a link counts more than the last choice.
   document.addEventListener("astro:page-load", () => {
+    const id = new URLSearchParams(location.search).get("agent");
+    if (id && choose(({ dataset }) => dataset.id === id)) return;
     try {
-      choose(localStorage.getItem(KEY));
+      const kept = localStorage.getItem(KEY);
+      choose(({ value }) => value === kept);
     } catch {}
   });
   document.addEventListener("change", ({ target }) => {
-    if (!(target instanceof HTMLInputElement) || !target.matches("[data-agent]")) return;
-    choose(target.value);
-    try {
-      localStorage.setItem(KEY, target.value);
-    } catch {}
+    if (!(target instanceof HTMLSelectElement) || !target.matches("[data-agent]")) return;
+    choose(({ value }) => value === target.value);
+    keep(target.value);
   });
 </script>

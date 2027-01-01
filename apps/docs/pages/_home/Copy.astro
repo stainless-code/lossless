@@ -24,7 +24,8 @@ const label = `Copy: ${text}`;
     </div>
   ) : (
     <button class="sc-key" data-copy={text} type="button">
-      <code>{text}</code>
+      {/* It breaks between words only, and not after a hyphen. */}
+      <code>{text.split(" ").map((word, at) => <>{at > 0 && " "}<i>{word}</i></>)}</code>
       <span data-copy-state>Copy</span>
     </button>
   )
@@ -56,6 +57,11 @@ const label = `Copy: ${text}`;
     flex: 1;
     min-width: 0;
     font: 500 0.875rem / 1.45 var(--blume-font-mono);
+    white-space: nowrap;
+  }
+
+  i {
+    font-style: normal;
     white-space: nowrap;
   }
 
