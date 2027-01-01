@@ -43,17 +43,38 @@ try {
   ): Promise<string> =>
     page.evaluate((given) => globalThis.drawStill(given), options);
 
-  for (const scene of ["fills", "ask"] as const) {
-    for (const [layout, width, height] of [
-      ["wide", 2340, 900],
-      ["medium", 1800, 840],
-      ["small", 1080, 840],
-    ] as const) {
+  /** The two that every visitor can see are sharper than those without WebGL. */
+  const layouts = [
+    ["wide", 2340, 900],
+    ["medium", 1800, 840],
+    ["small", 1080, 840],
+  ] as const;
+  const moments = [
+    { name: "fills", scene: "fills", isFirst: true },
+    { name: "ask", scene: "ask", isFirst: true },
+    { name: "ask-1", scene: "ask", topic: 1 },
+    { name: "ask-2", scene: "ask", topic: 2 },
+    { name: "replaced", scene: "replaced" },
+    { name: "higher", scene: "higher" },
+    { name: "earlier", scene: "earlier" },
+    { name: "large", scene: "large" },
+  ] as const;
+  for (const moment of moments) {
+    const isFirst = "isFirst" in moment;
+    const scale = isFirst ? 1 : 0.62;
+    for (const [layout, width, height] of layouts) {
+      if (layout === "small" && !isFirst) continue;
       for (const theme of ["light", "dark"] as const) {
-        const data = await draw({ scene, layout, theme, width, height });
-        const file = `stills/${scene}-${layout}-${theme}.webp`;
+        const data = await draw({
+          scene: moment.scene,
+          ...("topic" in moment && { topic: moment.topic }),
+          layout,
+          theme,
+          width: Math.round(width * scale),
+          height: Math.round(height * scale),
+        });
         writeFileSync(
-          join(here, file),
+          join(here, `stills/${moment.name}-${layout}-${theme}.webp`),
           Buffer.from(data.split(",")[1]!, "base64"),
         );
       }

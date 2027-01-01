@@ -1,8 +1,8 @@
 import { expect, test } from "@playwright/test";
-import type { Page } from "@playwright/test";
 
 import { story } from "../pages/_signature/index";
 import { product } from "../product";
+import { allowSlow, ready } from "./press";
 
 test.beforeEach(({ page }) => page.goto(`${product.base}/`));
 
@@ -68,16 +68,6 @@ test("the agent chosen here counts on the docs pages, too", async ({
   await page.goto(`${product.base}/settings/when-to-replace`);
   await expect(page.getByRole("radio", { name: "OpenCode" })).toBeChecked();
 });
-
-/** Nothing is drawn without a graphics chip, and the computers of CI have none. */
-const allowSlow = (page: Page) =>
-  page.addInitScript(() => {
-    WebGL2RenderingContext.prototype.getExtension = () => null;
-  });
-const ready = (page: Page) =>
-  expect(page.locator("[data-stage]")).toHaveAttribute("data-ready", "", {
-    timeout: 15_000,
-  });
 
 test("the sign with the line is whole at every width", async ({ page }) => {
   test.setTimeout(60_000);
@@ -147,12 +137,24 @@ test("without WebGL there is a picture, and the words still change", async ({
   const stage = page.locator("[data-stage]");
   await expect(stage).toHaveAttribute("data-flat", "", { timeout: 15_000 });
   await expect(page.locator("[data-got]")).toContainText("48213");
-  const picture = await stage
-    .locator(".still")
-    .evaluate((still) => getComputedStyle(still).backgroundImage);
-  expect(picture).toContain("ask-wide-light");
-  await page.getByRole("button", { name: "Weeks of work" }).click();
-  await expect(page.locator("[data-got]")).toContainText("to 1");
+  const picture = stage.locator(".still");
+  for (const [button, name, says] of [
+    ["the port", "ask-wide", "48213"],
+    ["the refund rule", "ask-1-wide", "Never refund"],
+    ["the failing test", "ask-2-wide", "1999"],
+    ["It fills up", "fills-wide", "73%"],
+    ["It makes room", "replaced-wide", "28%"],
+    ["Weeks of work", "higher-wide", "8 to 1"],
+    ["Yesterday", "earlier-wide", "yesterday"],
+    ["A huge file", "large-wide", "46,613"],
+  ] as const) {
+    await page.getByRole("button", { name: button }).click();
+    await expect(page.locator("[data-got]")).toContainText(says);
+    await expect(picture).toHaveCSS(
+      "background-image",
+      new RegExp(`/${name}-light\\.`, "u"),
+    );
+  }
 });
 
 test("the plate leads to the story, and the story follows the reader", async ({

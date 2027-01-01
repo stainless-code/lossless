@@ -2,7 +2,7 @@
  * What the first screen shows, in six scenes. The numbers and the messages come from
  * `recording.json`, the words beside them stand here. How it looks is up to `_signature/`.
  */
-import recorded from "./recording.json";
+import recorded from "./recording.json" with { type: "json" };
 import type { Moment, Recording, Row, Summary } from "./recording.ts";
 
 export const recording: Recording = recorded as Recording;
@@ -44,6 +44,8 @@ export interface Found {
 export interface Scene {
   id: SceneId;
   label: string;
+  /** It is so only in this agent. */
+  only?: "Pi";
   text: string;
   /** What the two sides are. */
   sides: readonly [left: string, right: string];
@@ -167,7 +169,7 @@ export const scenes: readonly Scene[] = [
     ],
     tokens: moments.answered.tokens,
     value: `${parts.length} to 1`,
-    says: "as often as it takes, so the old part stays short.",
+    says: "Eight summaries became one. That goes on, so the old part stays short.",
   },
   {
     id: "earlier",
@@ -189,6 +191,7 @@ export const scenes: readonly Scene[] = [
   {
     id: "large",
     label: "A huge file",
+    only: "Pi",
     sides: ["Your session", "What the summary model reads"],
     text: "A long log would fill a summary with noise. A short description stands in for it.",
     session: logged,

@@ -1,4 +1,5 @@
 /** Runs inside the built page, for `write-stills.ts`. */
+import { founds } from "../_home/scenes.ts";
 import type { SceneId } from "../_home/scenes.ts";
 import { fontsOf } from "./loop.ts";
 import { createPress } from "./press.ts";
@@ -8,6 +9,8 @@ import { NARROW, viewOf } from "./view.ts";
 
 interface Options {
   scene: SceneId;
+  /** Another thing to ask for than the first one. */
+  topic?: number;
   layout: "wide" | "medium" | "small";
   theme: "light" | "dark";
   width: number;
@@ -18,7 +21,14 @@ declare global {
   var drawStill: (options: Options) => Promise<string>;
 }
 
-globalThis.drawStill = async ({ height, layout, scene, theme, width }) => {
+globalThis.drawStill = async ({
+  height,
+  layout,
+  scene,
+  theme,
+  topic,
+  width,
+}) => {
   const canvas = document.createElement("canvas");
   const fonts = fontsOf(document.body);
   await Promise.all(
@@ -30,7 +40,15 @@ globalThis.drawStill = async ({ height, layout, scene, theme, width }) => {
   );
   const press = (await createPress(canvas, fonts))!;
   press.resize(width, height, 1);
-  press.show(poseOf(sceneOf(scene), press.glass, fonts), true);
+  press.show(
+    poseOf(
+      sceneOf(scene),
+      press.glass,
+      fonts,
+      topic === undefined ? undefined : founds[topic],
+    ),
+    true,
+  );
   press.draw(
     viewOf(scene, layout === "wide" ? NARROW + 1 : NARROW),
     theme === "dark",

@@ -44,9 +44,7 @@ export function poseOf(
     ...(isEarlier && { header: { text: "Yesterday" } }),
     paint: (pen) =>
       paintWords(pen, fonts, glass, {
-        title: isEarlier
-          ? `Message ${message}, from yesterday`
-          : `Message ${message}, behind #${summary}`,
+        title: isEarlier ? "From yesterday" : `Behind summary ${summary}`,
         text: found.text,
         words: found.words,
       }),
@@ -69,7 +67,7 @@ export function openPose(
         pen,
         fonts,
         glass,
-        `Behind #${summary}`,
+        `Behind summary ${summary}`,
         covers.map((message) => {
           const { role, text } = messages.get(message)!;
           return {
