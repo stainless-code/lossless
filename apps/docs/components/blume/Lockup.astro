@@ -36,6 +36,10 @@ const brands: readonly {
       ["logo", "logo-on-light", "logo-on-dark"],
     ],
     links: [
+      [
+        "Download all files",
+        withBase(`/brand/${product.mark}/${product.mark}-brand.zip`),
+      ],
       ["Brand page", contentHref("/brand")],
       ...(story ? [[story.label, contentHref(story.href)] as const] : []),
     ],
