@@ -310,7 +310,11 @@ export async function startModel(
   /** A real model takes seconds, and the summaries are written meanwhile. */
   const summariesAreDone = async (): Promise<void> => {
     do await wait(quiet);
-    while (Date.now() - lastSummary < quiet || progress?.isSummarizing());
+    while (
+      isAnswering ||
+      Date.now() - lastSummary < quiet ||
+      progress?.isSummarizing()
+    );
   };
   const server = createServer(async (request, response) => {
     const parts: Buffer[] = [];
