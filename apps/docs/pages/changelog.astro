@@ -60,12 +60,13 @@ const html = (text: string) =>
   themeMode={config.theme.mode}
   x={config.x}
 >
-  <div class="changelog" data-broken={BROKEN} data-changelog>
+  <div class="changelog" data-broken={BROKEN} data-changelog data-nameopencode={AGENTS.opencode.name} data-namepi={AGENTS.pi.name}>
     <header>
       <h1>What is new <span>since your version.</span></h1>
       <p class="lead">
-        Every case is a release, and the wide ones changed the most.{" "}
-        <span class="choice">Pick the version you have, and the newer ones open.</span>
+        Every case is a release, and the wide ones changed the most.
+        The numbers are those of the engine.{" "}
+        <span class="choice">Pick the version you have: the newer ones open, and the cases show your numbers.</span>
       </p>
     </header>
 
@@ -627,6 +628,13 @@ const html = (text: string) =>
         // Without a choice, the newest one is lit.
         pressed.toggleAttribute("data-new", isNew || (yours === -1 && index === 0));
         pressed.toggleAttribute("data-yours", index === yours);
+        // The numbers of what is installed. Not each release has one for it.
+        const own = index === yours ? number : numbersOf(release).at(-1);
+        pressed.querySelector("[data-number]")!.textContent =
+          yours === -1 ? version! : (own ?? "");
+        release.querySelector("[data-number]")!.textContent = own ?? version!;
+        release.querySelector("[data-whose]")!.textContent =
+          own && agent !== "core" ? page.dataset[`name${agent}`]! : "engine";
         release.querySelector<HTMLElement>("[data-yours]")!.hidden =
           index !== yours;
       }
