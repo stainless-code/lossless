@@ -37,6 +37,12 @@ test.describe("what the press shows", () => {
       expect(text.replaceAll(/\s+([,.])/gu, "$1")).toContain(
         founds[index]!.text,
       );
+      const summary = founds[index]!.summary!.replace("s", "");
+      expect(text).toContain(`Behind summary ${summary}`);
+      // For a screen reader too: the question, and the answer.
+      await expect(page.locator("[data-status]")).toHaveText(
+        `${founds[index]!.question} ${founds[index]!.text}`,
+      );
       for (const other of founds.filter((_, at) => at !== index))
         expect(text).not.toContain(other.words);
     }
@@ -98,6 +104,14 @@ test.describe("what the press shows", () => {
     await goTo("rail");
     await page.waitForTimeout(400);
     expect((await canvas.screenshot()).equals(full)).toBe(false);
+    const marks = page.locator("[data-mark]");
+    const names = Object.keys(CHAPTERS);
+    await expect(marks.and(page.locator("[data-on]"))).toHaveCount(
+      names.indexOf("rail") + 1,
+    );
+    await expect(
+      marks.and(page.locator('[aria-current="step"]')),
+    ).toHaveAttribute("href", "#rail");
   });
 });
 
@@ -113,6 +127,22 @@ test.describe("when it draws", () => {
     await ready(page);
     await pick(page, "It makes room");
     await expect.poll(() => framesIn(page)).toBe(0);
+  });
+
+  test("it is drawn again in the colors of the other theme", async ({
+    page,
+  }) => {
+    await page.emulateMedia({ reducedMotion: "reduce", colorScheme: "light" });
+    await page.goto(home);
+    await ready(page);
+    await expect.poll(() => framesIn(page)).toBe(0);
+    const before = await page.evaluate(() => spied.frames);
+    await page.evaluate(() => {
+      document.documentElement.dataset.theme = "dark";
+    });
+    await expect
+      .poll(() => page.evaluate(() => spied.frames))
+      .toBeGreaterThan(before);
   });
 
   test("it rests out of sight, and goes on afterwards", async ({ page }) => {
