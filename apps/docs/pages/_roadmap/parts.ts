@@ -1,4 +1,4 @@
-/** What is on /roadmap, from the top of the strip to the bottom. */
+/** What is on /roadmap, from the first to the last. */
 export type State = "today" | "made" | "idea";
 
 export interface Part {
