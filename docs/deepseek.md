@@ -34,7 +34,8 @@ The README has the answers and the prices. What a page must not say, and why:
   cache after a compaction, and $0.009 less for the rest.
 - **Not "a compaction hardly waits".** A user would have waited 41, 45 and 31
   seconds (`compaction/start` to `compaction/summary` in the log of the session). Nobody paused between the
-  turns, and the newest 20,000 to 40,000 tokens are always left for the compaction.
+  turns, and the newest messages are always left for the compaction: 20,000 to 40,000 tokens in a
+  window this large, fewer in a small one.
 
 ## Numbers
 
