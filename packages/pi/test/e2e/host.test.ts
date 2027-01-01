@@ -409,6 +409,12 @@ test("e2e: the first request after a restart is as short as the last one before 
       const [first] = await run(prompt);
       assert.equal(memoryOf(first!), memory, prompt);
       assert.ok(JSON.stringify(first!.body).length < sizeBefore + 2_000, prompt);
+      const decisions = readFileSync(join(home, ".pi", "agent", "lcm", "metrics.jsonl"), "utf8")
+        .split("\n")
+        .filter((line) => line.includes('"context-decision"'));
+      const last = JSON.parse(decisions.at(-1)!) as Record<string, unknown>;
+      assert.equal(last["action"], "stable", prompt);
+      assert.equal(last["tokensEstimated"], undefined, "the count of the last answer is trusted");
     }
     // A store of an older version has no note of what was sent.
     const db = new DatabaseSync(notes());

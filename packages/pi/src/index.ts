@@ -175,6 +175,18 @@ function learned(modelKey: string): LearnedModel {
 }
 
 const PIN_NOTE = "pi-pin";
+/** When the last answer was written that counted a request with this pin. Any other count
+ * is about something else: the raw history while assembly was off or the plugin was not
+ * there, or a request before the cut. */
+const COUNTED_NOTE = "pi-pin-counted";
+
+function note(key: string, value: string | null): void {
+  try {
+    store?.setNote(key, value);
+  } catch {
+    // The session goes on all the same. Only a restart would not know of this.
+  }
+}
 
 /** What it takes to send the same projection again after a restart. Not its text: the
  * summaries are in the store, and the mask can be another one by then. */
@@ -186,8 +198,6 @@ interface SavedPin extends Pick<
   modelKey: string;
   window: number;
   entryId: string;
-  /** When it was cut, in ms. */
-  at: number;
 }
 
 /** Every change of the pin goes through here, so that the next process begins where this
@@ -205,23 +215,19 @@ function setPin(next: CommitState | null): void {
     modelKey: pinnedModelKey,
     window: pinnedWindow,
     entryId: pinnedEntryId,
-    at: next.synthetic.timestamp,
   };
-  try {
-    store?.setNote(PIN_NOTE, saved && JSON.stringify(saved));
-  } catch {
-    // The request goes out all the same. Only a restart would not know of this pin.
-  }
+  note(COUNTED_NOTE, null);
+  note(PIN_NOTE, saved && JSON.stringify(saved));
 }
 
-function restorePin(db: LcmStore, redact: (text: string) => string): CommitState | null {
-  const note = db.note(PIN_NOTE);
-  if (note === undefined) return null;
+function restorePin(db: LcmStore, redact: (text: string) => string): void {
+  const json = db.note(PIN_NOTE);
+  if (json === undefined) return;
   let saved: SavedPin;
   try {
-    saved = JSON.parse(note) as SavedPin;
+    saved = JSON.parse(json) as SavedPin;
   } catch {
-    return null;
+    return;
   }
   const applied = saved.applied.flatMap(({ id, tier }) => {
     const node = db.getSummary(id);
@@ -238,15 +244,14 @@ function restorePin(db: LcmStore, redact: (text: string) => string): CommitState
     };
   });
   // Without one of them, its messages would be told by nobody.
-  if (applied.length === 0 || applied.length < saved.applied.length) return null;
+  if (applied.length === 0 || applied.length < saved.applied.length) return;
   const { cutCount, tailKey, summaryId, appliedAtOccupancy } = saved;
-  const synthetic = { ...buildSynthetic(applied), timestamp: saved.at };
+  const synthetic = buildSynthetic(applied);
   pinnedEntryId = saved.entryId;
   commitState = { cutCount, tailKey, summaryId, appliedAtOccupancy, applied, synthetic };
   pinnedModelKey = saved.modelKey;
   pinnedWindow = saved.window;
   isPinRestored = true;
-  return commitState;
 }
 
 function startRequest(modelKey: string): void {
@@ -615,18 +620,14 @@ export default function (pi: ExtensionAPI) {
       recordPiCompactions(stats.piCompactions, ctx.getContextUsage?.());
     }
     ingestWatermark = nextIngestWatermark(collected);
-    const restored = opened ? restorePin(opened, redact) : null;
-    // The last count is about the request that the process before sent. Without a note of
-    // it, that can have been a projection as soon as there are summaries.
+    if (opened) restorePin(opened, redact);
+    // Without a note of it, what the last answer counted is not known once there are
+    // summaries. Then the first request is judged by an estimate of what it sends.
     const inherited = lastCount(ctx.sessionManager.getBranch());
-    // An answer from before the cut counted something else, for example when the request
-    // after it was aborted.
-    const isOlder =
-      restored !== null &&
-      inherited.kind === "answer" &&
-      inherited.at < restored.synthetic.timestamp;
     const mayBeShort = opened !== undefined && opened.stats().summaries > 0;
-    const sentBefore = restored && !isOlder ? restored : mayBeShort ? undefined : null;
+    const isOfPin =
+      inherited.kind === "answer" && opened?.note(COUNTED_NOTE) === String(inherited.at);
+    const sentBefore = commitState && isOfPin ? commitState : mayBeShort ? undefined : null;
     measuredRequest =
       inherited.kind === "answer" ? { model: inherited.model, pin: sentBefore } : RAW_ESTIMATE;
     if (opened) {
@@ -676,7 +677,12 @@ export default function (pi: ExtensionAPI) {
 
   pi.on("message_end", async (event, _ctx) => {
     if (event.message.role !== "assistant") return;
-    if (carriesCount(event.message)) measuredRequest = sentRequest;
+    if (carriesCount(event.message)) {
+      measuredRequest = sentRequest;
+      if (sentRequest.pin && sentRequest.pin === commitState) {
+        note(COUNTED_NOTE, String(event.message.timestamp));
+      }
+    }
     const named = windowFromError(event.message.errorMessage);
     if (named !== null && named !== learned(requestModelKey).window) {
       learned(requestModelKey).window = named;

@@ -79,7 +79,7 @@ export function lastCount(branch: readonly SessionEntry[]): LastCount {
       return {
         kind: "answer",
         model: piModelKey({ model: { provider: message.provider, id: message.model } }),
-        at: Date.parse(entry.timestamp),
+        at: message.timestamp,
       };
     }
   }

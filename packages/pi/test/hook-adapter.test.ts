@@ -2116,6 +2116,9 @@ const DWARFED_HEAD = 700_000;
  * estimate, so the stale share alone cannot tell the two contexts apart. */
 const COMPARABLE_HEAD = 160_000;
 
+/** When every answer here is written, unless a test says otherwise. */
+const ANSWERED_AT = 1_000;
+
 /** How Pi ends the request a context hook answered, with the count it measured. */
 async function endRequest(
   fake: FakePi,
@@ -2128,6 +2131,7 @@ async function endRequest(
         role: "assistant",
         stopReason,
         errorMessage,
+        timestamp: ANSWERED_AT,
         usage: { input: tokens, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: tokens },
       },
     } as never,
@@ -2230,13 +2234,13 @@ async function pinnedSession(headChars = DWARFED_HEAD, swapEnds: Ending = "ok") 
     await endRequest(fake, { tokens: 70_000 });
   };
   /** A new process on the same session, whose last answer has this count. */
-  const restart = async (tokens: number, at = new Date().toISOString()): Promise<void> => {
+  const restart = async (tokens: number, timestamp = ANSWERED_AT): Promise<void> => {
     await fake.handlers.get("session_shutdown")!({} as never, {} as never);
     const answer = msgEntry("answer", "assistant", "the last answer before the restart");
-    answer["timestamp"] = at;
     const usage = { input: tokens, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: tokens };
     Object.assign(answer["message"] as object, {
       usage,
+      timestamp,
       stopReason: "stop",
       provider: "test",
       model: "test-model",
@@ -2307,13 +2311,33 @@ for (const isRestarted of [false, true]) {
   });
 }
 
-test("adapter: a count from before the cut is not taken for one of the projection", async () => {
-  const { drive, restart, swapped } = await pinnedSession(COMPARABLE_HEAD);
-  await restart(190_000, "2026-01-01T00:00:00.000Z");
-  const { decision, messages } = await drive(190_000);
+test("adapter: after a restart, Pi's count of the same projection is still trusted", async () => {
+  const { entries, drive, restart } = await pinnedSession(COMPARABLE_HEAD);
+  // Like a screenshot: the estimate takes it for 125,000 tokens, and Pi does not.
+  entries.push(msgEntry("image", "user", "i".repeat(500_000)));
+  await drive(50_000);
+  await restart(50_000);
+  const { decision } = await drive(50_000);
   assert.equal(decision.action, "stable");
-  assert.equal(textOfFirst(messages), textOfFirst(swapped.messages));
+  assert.equal(decision.tokens, 50_000);
 });
+
+for (const [what, ends, timestamp] of [
+  // Assembly was off for a request, or the plugin was not there.
+  ["a raw request after the cut", "ok", ANSWERED_AT + 1],
+  ["the request before the cut, because the next one was aborted", "aborted", ANSWERED_AT],
+] as const) {
+  test(`adapter: after a restart, the count of ${what} is not taken for one of the projection`, async () => {
+    const { drive, restart, swapped } = await pinnedSession(COMPARABLE_HEAD, ends);
+    await restart(190_000, timestamp);
+    const { decision, messages } = await drive(190_000);
+    assert.equal(decision.action, "stable");
+    assert.equal(decision.tokensEstimated, true);
+    assert.equal(textOfFirst(messages), textOfFirst(swapped.messages));
+    // From the first answer on, Pi's count is about this request again.
+    assert.equal((await drive(30_000)).decision.tokens, 30_000);
+  });
+}
 
 test("adapter: a stored pin without its summary is not used", async () => {
   const { drive, restart, sessionFile } = await pinnedSession(COMPARABLE_HEAD);
