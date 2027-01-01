@@ -58,10 +58,11 @@ test("the scenes work from the keyboard, and without motion", async ({
 test("the agent chosen here counts on the docs pages, too", async ({
   page,
 }) => {
-  await page
-    .getByRole("radio", { name: "OpenCode" })
-    .first()
-    .check({ force: true });
+  const radio = page
+    .getByRole("radio", { name: "OpenCode", exact: true })
+    .first();
+  await page.locator("label", { has: radio }).first().click();
+  await expect(radio).toBeChecked();
   await expect(
     page.getByText("opencode plugin add opencode-lossless").first(),
   ).toBeVisible();

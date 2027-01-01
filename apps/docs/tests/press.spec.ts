@@ -226,11 +226,12 @@ test("a huge file is shown only for the agent that treats it so", async ({
   await page.goto(home);
   const scene = page.getByRole("button", { name: "A huge file" });
   await scene.click();
-  const choose = (agent: string) =>
-    page
-      .getByRole("radio", { name: agent, exact: true })
-      .first()
-      .check({ force: true });
+  // On the label, as a person does. A click that isn't forced waits until the page stands still.
+  const choose = async (agent: string) => {
+    const radio = page.getByRole("radio", { name: agent, exact: true }).first();
+    await page.locator("label", { has: radio }).first().click();
+    await expect(radio).toBeChecked();
+  };
   await choose("OpenCode");
   await expect(scene).toBeHidden();
   await expect(page.locator("[data-got]")).toContainText("48213");
