@@ -41,10 +41,22 @@ export function startStage(stage: HTMLElement): () => void {
   /** What the press shows, also before it is there. */
   let show = (_press: Press, _isCalm: boolean): void => {};
 
+  /** How far a hand has turned it. It comes back when it is let go. */
+  const hand = { yaw: 0, lift: 0 };
+  let isHeld = false;
   const viewNow = (): View => {
     const width = canvas.clientWidth;
     const to = viewOf(now, width);
-    return way >= 1 ? to : between(viewOf(from, width), to, smooth(way));
+    const view = way >= 1 ? to : between(viewOf(from, width), to, smooth(way));
+    return { ...view, yaw: view.yaw + hand.yaw, lift: view.lift + hand.lift };
+  };
+  /** Whether it is still on its way back. */
+  const comeBack = (seconds: number): boolean => {
+    if (isHeld) return false;
+    const left = isCalm() ? 0 : Math.exp(-seconds * 5);
+    for (const turn of ["yaw", "lift"] as const)
+      hand[turn] = Math.abs(hand[turn]) < 0.0005 ? 0 : hand[turn] * left;
+    return hand.yaw !== 0 || hand.lift !== 0;
   };
   const put = (element: HTMLElement, rect: Rect): void => {
     // Large enough for a finger, also where the plate is narrow.
@@ -146,6 +158,51 @@ export function startStage(stage: HTMLElement): () => void {
       .join(" ")}`;
   };
 
+  const object = find(".object");
+  let grip: { id: number; x: number; y: number } | undefined;
+  const limit = (value: number, least: number, most: number): number =>
+    Math.min(Math.max(value, least), most);
+  object.addEventListener(
+    "pointerdown",
+    ({ button, clientX, clientY, pointerId }) => {
+      if (!loop || button !== 0) return;
+      grip = { id: pointerId, x: clientX, y: clientY };
+    },
+    { signal },
+  );
+  object.addEventListener(
+    "pointermove",
+    ({ buttons, clientX, clientY, pointerId }) => {
+      // It can be let go outside.
+      if (buttons === 0) grip = undefined;
+      if (grip?.id !== pointerId) return;
+      const [x, y] = [clientX - grip.x, clientY - grip.y];
+      if (!isHeld) {
+        // A press on a summary opens it. Only a pull turns the whole.
+        if (Math.hypot(x, y) < 6) return;
+        isHeld = true;
+        object.setPointerCapture(pointerId);
+        object.toggleAttribute("data-held", true);
+      }
+      // The front stays under the hand.
+      hand.yaw = limit(x * -0.003, -0.4, 0.55);
+      hand.lift = limit(y * 0.0025, -0.2, 0.4);
+      loop?.ask();
+    },
+    { signal },
+  );
+  for (const end of ["pointerup", "pointercancel"] as const)
+    object.addEventListener(
+      end,
+      () => {
+        grip = undefined;
+        isHeld = false;
+        object.removeAttribute("data-held");
+        loop?.ask();
+      },
+      { signal },
+    );
+
   /** On a small phone the keys can be used while the press is above the screen. */
   const bringIntoSight = (): void => {
     const { height, top } = canvas.getBoundingClientRect();
@@ -207,6 +264,7 @@ export function startStage(stage: HTMLElement): () => void {
       signal,
       (object, seconds) => {
         way = Math.min(way + seconds / WAY, 1);
+        const isBack = !comeBack(seconds);
         const view = viewNow();
         plates.forEach((plate, index) =>
           put(plate, object.plateAt(index, view)),
@@ -214,7 +272,7 @@ export function startStage(stage: HTMLElement): () => void {
         put(sign, object.signAt(view));
         // The first picture is there: it is the same as the one below it.
         stage.dataset.ready = "";
-        return { view, isMoving: way < 1 };
+        return { view, isMoving: way < 1 || !isBack };
       },
       (object) => show(object, true),
     );

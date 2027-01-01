@@ -188,6 +188,28 @@ test.describe("when it draws", () => {
   });
 });
 
+test("the press turns by hand, and comes back", async ({ page }) => {
+  await allowSlow(page);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto(home);
+  await ready(page);
+  const summary = page.locator("[data-plate]:visible").first();
+  const place = () =>
+    summary.evaluate((element: HTMLElement) => element.style.translate);
+  const before = await place();
+  const { height, width, x, y } = (await summary.boundingBox())!;
+  await page.mouse.move(x + width / 2, y + height / 2);
+  await page.mouse.down();
+  await page.mouse.move(x + width / 2 + 90, y + height / 2, { steps: 3 });
+  await expect.poll(place).not.toBe(before);
+  await page.mouse.up();
+  await expect.poll(place).toBe(before);
+  // To pull it is not to press it.
+  await expect(summary).toHaveAttribute("aria-pressed", "false");
+  await summary.click();
+  await expect(summary).toHaveAttribute("aria-pressed", "true");
+});
+
 test("the picture of the moment stays when the graphics are lost", async ({
   page,
 }) => {
