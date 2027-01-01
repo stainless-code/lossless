@@ -39,6 +39,9 @@ export const AGENTS: Record<
   },
 };
 
+/** It was published and couldn't start. The next number came half an hour later. */
+export const BROKEN = "opencode 0.1.11";
+
 export const NOTES: Readonly<Record<string, Note>> = {
   "0.3.6": {
     headline: "The packages name the code of others that they contain",
@@ -52,7 +55,7 @@ export const NOTES: Readonly<Record<string, Note>> = {
       },
       {
         for: "opencode",
-        text: "Type `/lossless-gc` first. Only after that list does `/lossless-gc --apply` delete something.",
+        text: "Type `/lossless-gc` first. Only after that list does `/lossless-gc --apply` delete something. With `--session` and its number, it needs no list.",
       },
     ],
   },
@@ -132,6 +135,18 @@ export const NOTES: Readonly<Record<string, Note>> = {
         text: "If you have set `summarizer`, your summaries come from that model now, and so does their cost.",
       },
       {
+        for: "opencode",
+        text: "If Lossless was installed in the middle of a session, the next request puts its messages in the right order. That can cost a few summaries, once.",
+      },
+      {
+        for: "pi",
+        text: "Old stores don’t go away by themselves. A clean-up keeps a store until you have used its session with this version.",
+      },
+      {
+        for: "opencode",
+        text: "Old stores don’t go away by themselves. A clean-up keeps a store until you have used its session with this version.",
+      },
+      {
         for: "core",
         text: "`applyContextPolicy` takes `rowsOf` and `holders` in place of `spanBounds`. `retentionPlan` replaces `retentionCandidates`. `checkIntegrity` takes only the store, and `SESSION_HEADER_CAP` is gone.",
       },
@@ -157,7 +172,7 @@ export const NOTES: Readonly<Record<string, Note>> = {
     before: [
       {
         for: "pi",
-        text: "Stores get another form. Each session does that by itself when you open it, and `/lcm migrate` does it for all.",
+        text: "Stores get another form. Each session does that by itself when you open it, and `/lcm migrate --apply` does it for all.",
       },
     ],
   },

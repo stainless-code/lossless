@@ -4,7 +4,7 @@ import data from "blume:data";
 import { contentHref } from "blume/components/content/base-href.ts";
 
 import PageLayout from "../components/blume/PageLayout.astro";
-import { AGENTS } from "./_changelog/notes.ts";
+import { AGENTS, BROKEN } from "./_changelog/notes.ts";
 import type { Agent } from "./_changelog/notes.ts";
 import { toReleases } from "./_changelog/releases.ts";
 import { share } from "./_signature/index.ts";
@@ -60,12 +60,12 @@ const html = (text: string) =>
   themeMode={config.theme.mode}
   x={config.x}
 >
-  <div class="changelog" data-changelog>
+  <div class="changelog" data-broken={BROKEN} data-changelog>
     <header>
       <h1>What is new <span>since your version.</span></h1>
       <p class="lead">
-        Every case is a release, and the wide ones changed the most. Pick the
-        version you have, and the newer ones open.
+        Every case is a release, and the wide ones changed the most.{" "}
+        <span class="choice">Pick the version you have, and the newer ones open.</span>
       </p>
     </header>
 
@@ -549,6 +549,13 @@ const html = (text: string) =>
     }
   }
 
+  /* The panel needs a script. */
+  @media (scripting: none) {
+    .choice {
+      display: none;
+    }
+  }
+
   /* The longest name and number have to fit beside the words. */
   @media (max-width: 24rem) {
     select {
@@ -641,11 +648,14 @@ const html = (text: string) =>
         answer.textContent = "You have the newest one.";
       else
         answer.textContent = [
+          have.value === page.dataset.broken
+            ? "This one doesn’t start, so update."
+            : "",
           `${fresh.size} ${fresh.size === 1 ? "release" : "releases"} since then.`,
           steps.length === 0
             ? "Nothing to change."
             : `${steps.length} ${steps.length === 1 ? "thing" : "things"} to look at first.`,
-        ].join(" ");
+        ].filter(Boolean).join(" ");
     };
 
     have.value = read();
