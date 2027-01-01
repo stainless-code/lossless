@@ -131,7 +131,7 @@ thresholds: swap 70% / recut 85%
 window: 128.0k (Pi's belief, uncorrected)
 ```
 
-`pinned at cut 24` means that 24 messages are replaced. While Pi runs, this part stays the same from one request to the next, until the context reaches 85%.
+`pinned at cut 24` means that 24 messages are replaced. This part stays the same from one request to the next, until the context reaches 85%. From version 0.1.18 on, that is so after a restart of Pi, too.
 
 ### And Pi's own compaction?
 

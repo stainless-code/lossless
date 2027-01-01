@@ -17,7 +17,7 @@ related:
 
 **It asks a model on your account for summaries,** about once for every 3,000 tokens of old messages. Pi alone asks less often. In return, later requests get shorter. With many tools, that usually costs more than it saves. It was measured [with a stand-in for the model](/start/cost), not with a real one.
 
-Everything on this page ran in Pi 1.12.0 with `pi-lossless` 0.1.17. Where an output begins a path with `~/`, the program prints the whole path.
+Everything on this page ran in Pi 1.12.0 with `pi-lossless` 0.1.18. Where an output begins a path with `~/`, the program prints the whole path.
 
 ## Install it
 
@@ -144,7 +144,7 @@ window: 128.0k (Pi's belief, uncorrected)
 
 {/* end */}
 
-`pinned at cut 24` means that 24 messages are replaced. While Pi runs, this part stays the same from one request to the next, until the context reaches 85%.
+`pinned at cut 24` means that 24 messages are replaced. This part stays the same from one request to the next, until the context reaches 85%. From version 0.1.18 on, that is so after a restart of Pi, too.
 
 ### And Pi's own compaction?
 

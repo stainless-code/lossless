@@ -36,6 +36,10 @@ If OpenCode runs in the background, type `opencode reload`.
 
 </View>
 
+## Pi, from before 0.1.18
+
+- **After each start, the first request in a long session had all of it again,** also the part that was summarized already. That cost a large request each time. Update and start Pi again, and there is nothing else to do.
+
 ## Pi, from before 0.1.16
 
 - **`/lcm gc --apply` deletes nothing until you have looked.** Type `/lcm gc` first. It then deletes [only what that list has shown](/guides/clean-up#then-delete). If a script or a habit of yours uses `--apply` straight away, change it.
