@@ -9,11 +9,10 @@ import Still from "./Still.astro";
 const chapters = [
   { id: "start", name: "The press" },
   { id: "1886", name: "The library was full" },
-  { id: "1887", name: "A press is a bookcase" },
+  { id: "1887", name: "The sliding press" },
   { id: "1890", name: "Gladstone does the sum" },
   { id: "burial", name: "Buried, not burnt" },
-  { id: "card", name: "It was nearly a card" },
-  { id: "rail", name: "The row had to be true" },
+  { id: "rail", name: "One row, one session" },
   { id: "aisle", name: "One aisle is enough" },
   { id: "end", name: "Your turn" },
 ] as const;
@@ -23,8 +22,6 @@ const [before, after] = (["fills", "replaced"] as const).map(
 const GARNETT = "https://www.gutenberg.org/ebooks/53163";
 const GLADSTONE =
   "https://archive.org/details/McGillLibrary-osl_on-books-housing-them_Z685G5431890-52816";
-const CARD =
-  "https://spaco.org/History/3M-Graphic-Systems-Hardware-History/TheHoleInTheCard.pdf";
 ---
 
 <div class="story" data-story>
@@ -46,9 +43,9 @@ const CARD =
     <div class="open">
       <h1>Pushed together. <span>Nothing thrown out.</span></h1>
       <p>
-        On the home page of Lossless stands a row of steel bookcases. It closes
-        up when a session gets long, and opens where you ask. This is how it came
-        to be.
+        On the home page of Lossless stands a sliding press. A press is a bookcase,
+        and these roll on rails. The row closes up when a session gets long, and
+        opens where you ask. This is where it comes from.
       </p>
       <p class="hint">Scroll, and it turns.</p>
     </div>
@@ -71,10 +68,10 @@ const CARD =
   <section data-chapter="1887" id="1887">
     <div class="sc-plate">
       <p class="when">1887</p>
-      <h2>A press is a bookcase</h2>
+      <h2>The sliding press</h2>
       <p>
-        That was the word for it in the museum. Garnett’s colleague Jenner hung
-        the extra ones from the iron floor above, on rollers, in front of the old
+        In the museum, a bookcase was called a press. Garnett’s colleague Jenner
+        hung the extra ones from the iron floor above, on rollers, in front of the old
         ones. The first were ordered early in 1887.
       </p>
       <p>
@@ -121,38 +118,18 @@ const CARD =
     </div>
   </section>
 
-  <section data-chapter="card" id="card">
-    <div class="sc-plate">
-      <h2>It was nearly a card</h2>
-      <p>
-        Before the bookcases, there was another idea: a punched card with a
-        window, and a piece of film in the window. From 1943 on, such cards helped
-        to find photographs in the war. The holes said what was in the picture,
-        and the film was the picture.
-      </p>
-      <p>
-        But on such a card, the short note and the original are one piece. In
-        Lossless they are apart. The model gets the summary, and the messages
-        stay whole in a file on your computer. A bookcase with a plate on its end shows that, and
-        a card doesn’t.
-      </p>
-      <p class="source"><a href={CARD}>3M, The Hole in the Card, 1966</a></p>
-    </div>
-  </section>
-
   <section data-chapter="rail" id="rail">
     <div class="sc-plate">
-      <h2>The row had to be true</h2>
+      <h2>One row, one session</h2>
       <p>
-        In the first version, the row got shorter by as much as looked good. Now
-        an open case takes as much of the rail as its file takes of the context.
-        What you and the agent wrote is so short that it fits in between.
+        This is the session from the home page. An open case takes as much of the
+        rail as its file takes of the model’s context. So the row ends at {before}
+        {" "}before Lossless makes room, and at {after}{" "}after.
       </p>
       <p>
-        So the row ends at {before}{" "}before Lossless makes room, and at {after}
-        {" "}after, as Lossless measured it. The conversation was made up for
-        that. What is closed stands left of the scale. The model gets only its
-        summary, from the plate in front.
+        The closed ones stand left of the scale. The model gets only their
+        summaries, from the plates in front. The conversation is made up, the
+        shares are measured.
       </p>
     </div>
   </section>
@@ -187,8 +164,7 @@ const CARD =
         >, with his talks of September 1891, about the sliding press, and of
         September 1894, about more room in libraries. W. E. Gladstone,
         {" "}<a href={GLADSTONE}><cite>On Books and the Housing of Them</cite></a>,
-        The Nineteenth Century, March 1890, pages 384 to 396. And
-        {" "}<a href={CARD}><cite>The Hole in the Card</cite></a>, 3M, 1966.
+        The Nineteenth Century, March 1890, pages 384 to 396.
       </p>
     </div>
   </section>
@@ -253,7 +229,7 @@ const CARD =
     position: relative;
     display: flex;
     align-items: center;
-    min-height: 130svh;
+    min-height: 100svh;
     padding: 6rem var(--edge);
     pointer-events: none;
   }

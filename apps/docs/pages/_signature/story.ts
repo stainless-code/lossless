@@ -2,8 +2,8 @@
 import { chapterView, CHAPTERS, SMALL } from "./chapters.ts";
 import { fontsOf, isCalm, startLoop } from "./loop.ts";
 import type { Loop } from "./loop.ts";
-import { blocks, sceneOf } from "./row.ts";
-import { openPose, poseOf } from "./scene.ts";
+import { sceneOf } from "./row.ts";
+import { poseOf } from "./scene.ts";
 import { between } from "./view.ts";
 
 const smooth = (share: number): number => share * share * (3 - 2 * share);
@@ -49,12 +49,7 @@ export function startStory(page: HTMLElement): () => void {
     if (!loop || shows === shown) return;
     const { glass } = loop.press;
     shown = shows;
-    loop.press.show(
-      shows === "open"
-        ? openPose(sceneOf("ask"), glass, fonts, blocks[0]!.summary)
-        : poseOf(sceneOf(shows), glass, fonts),
-      calm,
-    );
+    loop.press.show(poseOf(sceneOf(shows), glass, fonts), calm);
   };
 
   addEventListener(
