@@ -33,7 +33,9 @@ one setting:
     summarizer: [deepseek-official/deepseek-flash]
 ```
 
-It goes into the profile's `cordis.patch.yml`. Without it the default `["auto"]` is in force, and the
+It goes into the `cordis.patch.yml` of your profile, for the profile `web` that is
+`~/.dsh/profiles/web/cordis.patch.yml`. If nothing but `[]` stands below the comments there, put it in the
+place of that. Without it the default `["auto"]` is in force, and the
 model of the session writes them.
 
 The conversation itself comes on top and costs the same in both cases, here about $1.25 and $8.20.
@@ -42,7 +44,8 @@ million tokens the harness compacts at 900,000, so they begin at 630,000. What e
 are about 1,000 tokens in each request, which describe the tools, and mostly come from the cache.
 
 What you get for it: the agent can read every word again that was taken out of its context, no message
-is summarized over and over again, and most of the summaries are there before a compaction needs them.
+is summarized over and over again, and in a large window most of the summaries are there before a
+compaction needs them.
 
 How to pay less:
 
