@@ -185,8 +185,8 @@ export function startStage(stage: HTMLElement): () => void {
         object.toggleAttribute("data-held", true);
       }
       // The front stays under the hand.
-      hand.yaw = limit(x * -0.003, -0.4, 0.55);
-      hand.lift = limit(y * 0.0025, -0.2, 0.4);
+      hand.yaw = limit(x * -0.003, -0.22, 0.55);
+      hand.lift = limit(y * 0.0025, -0.12, 0.22);
       loop?.ask();
     },
     { signal },
