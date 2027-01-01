@@ -1,7 +1,7 @@
 /**
  * Makes the pictures of `Still.astro` and the one for shared links from the real scene:
  * `bun pages/_signature/write-stills.ts`, after `bun run build`. It draws them inside the
- * built home page, because that has the fonts.
+ * built home page, because that has the fonts. With `--share`, only the one for links.
  */
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -49,16 +49,18 @@ try {
     ["medium", 1800, 840],
     ["small", 1080, 840],
   ] as const;
-  const moments = [
-    { name: "fills", scene: "fills", isFirst: true },
-    { name: "ask", scene: "ask", isFirst: true },
-    { name: "ask-1", scene: "ask", topic: 1 },
-    { name: "ask-2", scene: "ask", topic: 2 },
-    { name: "replaced", scene: "replaced" },
-    { name: "higher", scene: "higher" },
-    { name: "earlier", scene: "earlier" },
-    { name: "large", scene: "large" },
-  ] as const;
+  const moments = process.argv.includes("--share")
+    ? []
+    : ([
+        { name: "fills", scene: "fills", isFirst: true },
+        { name: "ask", scene: "ask", isFirst: true },
+        { name: "ask-1", scene: "ask", topic: 1 },
+        { name: "ask-2", scene: "ask", topic: 2 },
+        { name: "replaced", scene: "replaced" },
+        { name: "higher", scene: "higher" },
+        { name: "earlier", scene: "earlier" },
+        { name: "large", scene: "large" },
+      ] as const);
   for (const moment of moments) {
     const isFirst = "isFirst" in moment;
     const scale = isFirst ? 1 : 0.62;
@@ -91,17 +93,20 @@ try {
   });
   await page.setViewportSize({ width: 1200, height: 630 });
   await page.evaluate((picture) => {
-    const mark = document.querySelector(".lockup .tool")!.cloneNode(true);
+    const mark = document.querySelector(".lockup")!.cloneNode(true) as Element;
+    for (const menu of mark.querySelectorAll("details, button, [popover]"))
+      menu.remove();
     const question = document.querySelector("h1")!.cloneNode(true);
     const image = Object.assign(new Image(), { src: picture });
     const box = document.createElement("div");
     box.style.cssText = "position:fixed;inset:0";
     image.style.cssText =
-      "position:absolute;top:-12px;left:600px;height:455px;max-width:none;translate:-52% 0";
+      // It runs out of the picture on the right.
+      "position:absolute;top:-34px;right:-96px;height:500px;max-width:none";
     (question as HTMLElement).style.cssText =
       "position:absolute;left:56px;bottom:44px;font-size:78px";
     (mark as HTMLElement).style.cssText =
-      "position:absolute;left:56px;top:40px;display:flex;align-items:center;font-size:34px;zoom:1.25";
+      "position:absolute;left:40px;top:30px;zoom:1.15";
     box.append(image, mark, question);
     for (const child of document.body.children)
       (child as HTMLElement).style.display = "none";
