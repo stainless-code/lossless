@@ -17,6 +17,7 @@ import { currentTabForRoute } from "blume/components/layout/nav-utils.ts";
 
 import { product } from "../../product.ts";
 import ThemeSwitch from "./ThemeSwitch.astro";
+import { story } from "../../pages/_signature/index.ts";
 
 interface Props {
   currentRoute?: string;
@@ -32,7 +33,7 @@ const lines: Record<string, string> = {
   Roadmap: "and what comes next.",
   Changelog: "by release.",
 };
-const activeTab = ["/", "/404", "/brand"].includes(currentRoute)
+const activeTab = ["/", "/404", "/brand", story.href].includes(currentRoute)
   ? undefined
   : currentTabForRoute(navigation.tabs, currentRoute, navigation.root);
 const groups = navigation.sidebar.flatMap((node) =>

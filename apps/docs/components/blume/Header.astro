@@ -22,6 +22,7 @@ import Search from "./Search.astro";
 import { product } from "../../product.ts";
 import Lockup from "./Lockup.astro";
 import ThemeSwitch from "./ThemeSwitch.astro";
+import { story } from "../../pages/_signature/index.ts";
 
 interface Props {
   site: { title: string };
@@ -78,7 +79,7 @@ const SearchSlot = resolveSlot(layout.Search, Search);
 
 const showNavToggle = hasDrawer && (hasSidebar || navigation.tabs.length > 0);
 // These pages are in no section.
-const activeTab = ["/", "/404", "/brand"].includes(route)
+const activeTab = ["/", "/404", "/brand", story.href].includes(route)
   ? undefined
   : currentTabForRoute(navigation.tabs, route, navigation.root);
 const tabsNavClass = "hidden shrink-0 gap-1 lg:flex";

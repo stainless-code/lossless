@@ -1,0 +1,469 @@
+---
+/** How the sliding press came to be. The press itself turns while you scroll. */
+import { contentHref } from "blume/components/content/base-href.ts";
+import { withBase } from "blume/components/islands/base-path.ts";
+
+import { sceneOf } from "./row.ts";
+import Still from "./Still.astro";
+
+const chapters = [
+  { id: "start", name: "The press" },
+  { id: "1886", name: "The library was full" },
+  { id: "1887", name: "A press is a bookcase" },
+  { id: "1890", name: "Gladstone does the sum" },
+  { id: "burial", name: "Buried, not burnt" },
+  { id: "card", name: "It was nearly a card" },
+  { id: "rail", name: "The row had to be true" },
+  { id: "aisle", name: "One aisle is enough" },
+  { id: "end", name: "Your turn" },
+] as const;
+const [before, after] = (["fills", "replaced"] as const).map(
+  (id) => sceneOf(id).value,
+);
+const GARNETT = "https://www.gutenberg.org/ebooks/53163";
+const GLADSTONE =
+  "https://archive.org/details/McGillLibrary-osl_on-books-housing-them_Z685G5431890-52816";
+const CARD =
+  "https://spaco.org/History/3M-Graphic-Systems-Hardware-History/TheHoleInTheCard.pdf";
+---
+
+<div class="story" data-story>
+  <div class="stage">
+    <canvas aria-hidden="true"></canvas>
+    <Still />
+    <nav aria-label="Chapters">
+      {
+        chapters.map(({ id, name }) => (
+          <a data-mark href={`#${id}`}>
+            <span>{name}</span>
+          </a>
+        ))
+      }
+    </nav>
+  </div>
+
+  <section data-chapter="start" id="start">
+    <div class="open">
+      <h1>Pushed together. <span>Nothing thrown out.</span></h1>
+      <p>
+        On the home page of Lossless stands a row of steel bookcases. It closes
+        up when a session gets long, and opens where you ask. This is how it came
+        to be.
+      </p>
+      <p class="hint">Scroll, and it turns.</p>
+    </div>
+  </section>
+
+  <section data-chapter="1886" id="1886">
+    <div class="sc-plate">
+      <p class="when">1886</p>
+      <h2>The library was full</h2>
+      <p>
+        The British Museum didn’t know where to put its books. On a November
+        evening, Richard Garnett went to a small party: the library of Bethnal
+        Green had been done up. There he was shown extra bookcases that moved.
+      </p>
+      <p>“I immediately saw the value of the idea”, he told other librarians.</p>
+      <p class="source"><a href={GARNETT}>Garnett, 1891</a></p>
+    </div>
+  </section>
+
+  <section data-chapter="1887" id="1887">
+    <div class="sc-plate">
+      <p class="when">1887</p>
+      <h2>A press is a bookcase</h2>
+      <p>
+        That was the word for it in the museum. Garnett’s colleague Jenner hung
+        the extra ones from the iron floor above, on rollers, in front of the old
+        ones. The first were ordered early in 1887.
+      </p>
+      <p>
+        They were heavy. A sliding press, “when quite full, may tax the strength
+        of a powerful man”.
+      </p>
+      <p class="source"><a href={GARNETT}>Garnett, two talks in one book</a></p>
+    </div>
+  </section>
+
+  <section data-chapter="1890" id="1890">
+    <div class="sc-plate">
+      <p class="when">March 1890</p>
+      <blockquote>
+        <h2>“Wheeled off and on as occasion requires.”</h2>
+      </blockquote>
+      <p>
+        W. E. Gladstone wrote this about bookcases that stand one in front of
+        another, on rails in the floor. He did the sum for a room of 40 by 20
+        feet. With bookcases that stand still, it holds 20,000 volumes. With
+        these, 60,000.
+      </p>
+      <p class="source">
+        <a href={GLADSTONE}>Gladstone, in The Nineteenth Century</a>
+      </p>
+    </div>
+  </section>
+
+  <section data-chapter="burial" id="burial">
+    <div class="sc-plate">
+      <h2>Buried, not burnt</h2>
+      <p>
+        He didn’t like it. To him, books were friends, and this was “a
+        burial; one, however, to which the process of cremation will never of set
+        purpose be applied”.
+      </p>
+      <p>
+        “Neither all men nor all books are equally sociable”, so he would begin
+        with long rows of old magazines and the debates of parliament. The old
+        part of a session is like that. You hardly ever need it, and then you
+        need one line of it.
+      </p>
+      <p class="source"><a href={GLADSTONE}>Gladstone, 1890</a></p>
+    </div>
+  </section>
+
+  <section data-chapter="card" id="card">
+    <div class="sc-plate">
+      <h2>It was nearly a card</h2>
+      <p>
+        For a while, something else was to stand on the home page: a punched card
+        with a window, and in the window a piece of film. Such cards helped to
+        find photographs in the war, from 1943 on. The holes say what it is, and
+        the film is the whole picture.
+      </p>
+      <p>
+        It looked right, and it said something wrong. In the card, the original is
+        a part of its summary. Lossless keeps the two apart. A summary can be
+        written again, and the words stay as they were.
+      </p>
+      <p class="source"><a href={CARD}>3M, The Hole in the Card, 1966</a></p>
+    </div>
+  </section>
+
+  <section data-chapter="rail" id="rail">
+    <div class="sc-plate">
+      <h2>The row had to be true</h2>
+      <p>
+        In the first version, the row got shorter by as much as looked good. Now
+        every open case takes as much of the rail as its messages take of the
+        context. So the row ends where it ended in the real session, at {before}{" "}
+        before and at {after} after.
+      </p>
+      <p>
+        What is closed stands left of the scale. The model doesn’t get it any
+        more, only the summary on the front.
+      </p>
+    </div>
+  </section>
+
+  <section data-chapter="aisle" id="aisle">
+    <div class="sc-plate">
+      <h2>One aisle is enough</h2>
+      <p>
+        A row that is pushed together has room for a single aisle. That is no
+        loss, because nobody reads everywhere at once.
+      </p>
+      <p>
+        You ask for something old, the row opens at that place, and there it is,
+        word for word.
+      </p>
+    </div>
+  </section>
+
+  <section data-chapter="end" id="end">
+    <div class="open">
+      <h2 class="large">Your turn. <span>Ask for something old.</span></h2>
+      <p>The row on the home page opens where you want it to.</p>
+      <div class="go">
+        <a class="sc-key" href={withBase("/")}>Open an aisle</a>
+        <a class="sc-key" href={contentHref("/start/introduction")}>
+          Use Lossless in your agent
+        </a>
+      </div>
+      <p class="sources">
+        Sources: Richard Garnett, <a href={GARNETT}
+          ><cite>Essays in Librarianship and Bibliography</cite></a
+        >, with his talk of September 1891 about the sliding press and the one on
+        more room in libraries. W. E. Gladstone,
+        {" "}<a href={GLADSTONE}><cite>On Books and the Housing of Them</cite></a>,
+        The Nineteenth Century, March 1890, pages 384 to 396. And
+        {" "}<a href={CARD}><cite>The Hole in the Card</cite></a>, 3M, 1966.
+      </p>
+    </div>
+  </section>
+</div>
+
+<style>
+  .story {
+    --edge: max(var(--gutter), (100vw - 85rem) / 2);
+    position: relative;
+    margin-top: -4rem;
+  }
+
+  .stage {
+    position: sticky;
+    top: 0;
+    height: 100svh;
+    margin-bottom: -100svh;
+    overflow: clip;
+  }
+
+  canvas {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    opacity: 0;
+  }
+
+  .story[data-ready] canvas {
+    opacity: 1;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    canvas {
+      transition: opacity 300ms ease;
+    }
+  }
+
+  /* Only where the press can't be drawn. */
+  .stage > :global(.still) {
+    display: none;
+    inset: 18% 0 auto 24%;
+    height: 60%;
+  }
+
+  .story[data-flat] .stage > :global(.still) {
+    display: block;
+  }
+
+  @media (scripting: none) {
+    .stage > :global(.still) {
+      display: block;
+    }
+  }
+
+  section {
+    position: relative;
+    display: flex;
+    align-items: center;
+    min-height: 130svh;
+    padding: 6rem var(--edge);
+    pointer-events: none;
+  }
+
+  section:first-of-type,
+  section:last-of-type {
+    min-height: 100svh;
+  }
+
+  section > div {
+    width: 27rem;
+    max-width: 100%;
+    pointer-events: auto;
+  }
+
+  .open {
+    width: 34rem;
+  }
+
+  .sc-plate {
+    padding: 1.875rem 2rem;
+  }
+
+  h1,
+  .large {
+    margin: 0;
+    font-size: clamp(2.625rem, 6vw, 5.25rem);
+    font-weight: 800;
+    letter-spacing: -0.045em;
+    line-height: 0.92;
+    text-wrap: balance;
+  }
+
+  h1 span,
+  .large span {
+    display: block;
+    color: var(--sc-ghost);
+  }
+
+  h2 {
+    margin: 0;
+    font-size: 2rem;
+    font-weight: 800;
+    letter-spacing: -0.04em;
+    line-height: 1.1;
+    text-wrap: balance;
+  }
+
+  blockquote {
+    margin: 0;
+    padding: 0;
+    border: 0;
+  }
+
+  p {
+    margin: 0.875rem 0 0;
+    color: var(--sc-label-strong);
+    font-size: 1.0625rem;
+    line-height: 1.5;
+    text-wrap: pretty;
+  }
+
+  .open > p {
+    max-width: 27rem;
+    margin-top: 1.25rem;
+    font-size: 1.125rem;
+  }
+
+  .when {
+    margin: 0 0 0.375rem;
+    color: var(--blume-accent);
+    font: 700 0.9375rem var(--blume-font-mono);
+  }
+
+  .source,
+  .open > .hint,
+  .open > .sources {
+    color: var(--sc-label);
+    font-size: 0.875rem;
+  }
+
+  p a {
+    color: var(--sc-ink);
+    text-decoration: underline;
+    text-decoration-color: var(--sc-ghost);
+    text-underline-offset: 0.25em;
+  }
+
+  .source a {
+    color: inherit;
+  }
+
+  .go {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.75rem;
+    margin-top: 1.5rem;
+  }
+
+  .go a {
+    padding: 0.8125rem 1.125rem;
+    font-weight: 650;
+  }
+
+  /* A little row of its own: a case for each chapter. */
+  nav {
+    position: absolute;
+    top: 50%;
+    right: calc(var(--gutter) / 2);
+    z-index: 1;
+    display: grid;
+    padding: 0.5rem 0;
+    border-radius: 0.875rem;
+    background: var(--sc-steel);
+    box-shadow:
+      inset 0 1px 0 var(--sc-highlight),
+      0 6px 14px -6px rgb(0 0 0 / 0.5);
+    translate: 0 -50%;
+  }
+
+  nav a {
+    position: relative;
+    display: grid;
+    place-items: center;
+    width: 2.25rem;
+    height: 1.75rem;
+  }
+
+  nav a::before {
+    content: "";
+    width: 1rem;
+    height: 0.375rem;
+    border-radius: 2px;
+    background: var(--sc-key);
+    box-shadow:
+      inset 0 0 0 1px rgb(0 0 0 / 0.28),
+      0 1px 0 rgb(255 255 255 / 0.35);
+  }
+
+  nav a[data-on]::before {
+    background: #7a57f2;
+    box-shadow: 0 0 8px rgb(122 87 242 / 0.6);
+  }
+
+  nav a[aria-current]::before {
+    outline: 2px solid var(--sc-ink);
+    outline-offset: 2px;
+  }
+
+  nav span {
+    position: absolute;
+    right: calc(100% + 0.625rem);
+    padding: 0.375rem 0.75rem;
+    border-radius: 0.5rem;
+    background: var(--sc-ink);
+    color: var(--sc-paper);
+    font-size: 0.875rem;
+    font-weight: 600;
+    white-space: nowrap;
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  nav a:is(:hover, :focus-visible) span {
+    opacity: 1;
+  }
+
+  @media (max-width: 60rem) {
+    section {
+      align-items: flex-end;
+      padding-block: 60svh 2rem;
+    }
+
+    section > div,
+    .open {
+      width: 100%;
+    }
+
+    .sc-plate {
+      padding: 1.375rem 1.375rem 1.5rem;
+    }
+
+    h2:not(.large) {
+      font-size: 1.625rem;
+    }
+
+    .stage > :global(.still) {
+      inset: 5rem 0 auto;
+      height: 42%;
+    }
+
+    nav {
+      top: 4.25rem;
+      right: 50%;
+      grid-auto-flow: column;
+      padding: 0 0.375rem;
+      translate: 50% 0;
+    }
+
+    nav a {
+      width: 1.875rem;
+      height: 1.75rem;
+    }
+
+    nav a:is(:hover, :focus-visible) span {
+      opacity: 0;
+    }
+  }
+</style>
+
+<script>
+  import { startStory } from "./story.ts";
+
+  let stop: (() => void) | undefined;
+  document.addEventListener("astro:page-load", () => {
+    const page = document.querySelector<HTMLElement>("[data-story]");
+    stop = page ? startStory(page) : undefined;
+  });
+  document.addEventListener("astro:before-swap", () => stop?.());
+</script>
