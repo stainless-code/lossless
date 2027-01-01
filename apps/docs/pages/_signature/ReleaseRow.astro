@@ -15,7 +15,7 @@ const row = Astro.props.releases.toReversed();
     {
       row.map(({ changes, version }, index) => (
         <>
-        <div class="case" data-case={version} data-new={index === row.length - 1} style={`--changes:${changes}`}>
+        <div class="case" data-case={version} data-new={index === row.length - 1 || undefined} style={`--changes:${changes}`}>
           <span class="top" />
           <span class="side">
             {Array.from({ length: 3 }, () => (

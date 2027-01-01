@@ -50,6 +50,10 @@ test.describe("the changelog", () => {
     expect(await newer()).toContain("0.3.3");
     await expect(page.locator("#v0\\.3\\.1 [data-yours]")).toBeVisible();
 
+    await have.selectOption("opencode 0.1.11");
+    await expect(answer).toContainText("This one doesn’t start");
+    await have.selectOption("opencode 0.1.10");
+
     await page.reload();
     await expect(have).toHaveValue("opencode 0.1.10");
     await have.selectOption({ index: 1 });
@@ -93,6 +97,8 @@ test.describe("without scripts", () => {
     await page.goto(changelog);
     await expect(page.locator("[data-release] h2")).toHaveCount(releases);
     await expect(page.locator("[data-panel]")).toBeHidden();
+    await expect(page.getByText("Pick the version")).toBeHidden();
+    await expect(page.locator("[data-case][data-new]")).toHaveCount(1);
     await expect(page.locator("#v0\\.3\\.5 .note")).toBeVisible();
     await page.goto(roadmap);
     for (const part of await page.locator("[data-part]").all())
