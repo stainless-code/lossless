@@ -363,6 +363,64 @@ test("e2e: a swap reaches the provider wire, and a recall tool reads the store",
   }
 }, 120_000);
 
+/** What a request begins with after the system prompt, if that is the projection. */
+function memoryOf({ body }: Recorded): string | undefined {
+  const messages = body["messages"] as Array<{ role: string; content: unknown }>;
+  const first = JSON.stringify(messages.find(({ role }) => role === "user")?.content ?? "");
+  return first.includes("[LCM session memory") ? first : undefined;
+}
+
+test("e2e: the first request after a restart is as short as the last one before it", async () => {
+  const home = mkdtempSync(join(tmpdir(), "lcm-e2e-"));
+  const file = join(home, "small.txt");
+  writeFileSync(file, `needle ${"filler ".repeat(100)}`, "utf8");
+  mkdirSync(join(home, ".pi", "agent"), { recursive: true });
+  const settings = { swapAtTokens: 20_000, recutAtTokens: 60_000, keepRecentTokens: 9_000 };
+  writeFileSync(join(home, ".pi", "agent", "lcm.json"), JSON.stringify(settings), "utf8");
+  const mock = await startMock(file);
+  /** Each run is a Pi of its own, which ends with its answer. Gives the agent's requests. */
+  const run = async (prompt: string): Promise<Recorded[]> => {
+    const from = mock.bodies.length;
+    const env = { LCM_E2E_WINDOW: "100000" };
+    const ran = await runPi({ home, port: mock.port, sessionId: "e2e-restart", prompt, env });
+    assert.equal(ran.code, 0, `${ran.stdout}\n${ran.stderr}`);
+    return mock.bodies
+      .slice(from)
+      .filter(({ body }) => JSON.stringify(body).includes("inside pi, a coding agent harness"));
+  };
+  const notes = (): string =>
+    join(
+      home,
+      ".pi",
+      "agent",
+      "lcm",
+      readdirSync(join(home, ".pi/agent/lcm")).find((f) => f.endsWith(".db"))!,
+    );
+  try {
+    for (let turn = 1; turn <= 5; turn += 1) await run(`turn ${turn} ${"word ".repeat(3_200)}`);
+    // Several requests, so that the summaries are there before the process ends.
+    mock.setMode("script");
+    const before = (await run("now read it")).at(-1)!;
+    const memory = memoryOf(before);
+    assert.ok(memory, "the session was shortened before the restart");
+    mock.setMode("plain");
+    const sizeBefore = JSON.stringify(before.body).length;
+    for (const prompt of ["after one restart", "after another"]) {
+      const [first] = await run(prompt);
+      assert.equal(memoryOf(first!), memory, prompt);
+      assert.ok(JSON.stringify(first!.body).length < sizeBefore + 2_000, prompt);
+    }
+    // A store of an older version has no note of what was sent.
+    const db = new DatabaseSync(notes());
+    db.exec("DELETE FROM notes");
+    db.close();
+    const [first] = await run("after an update");
+    assert.ok(memoryOf(first!), "after an update");
+  } finally {
+    await mock.close();
+  }
+}, 120_000);
+
 test("e2e: a fresh session finds a past session's decision through the cross-session scope", async () => {
   const home = mkdtempSync(join(tmpdir(), "lcm-e2e-past-"));
   mkdirSync(join(home, ".pi", "agent"), { recursive: true });

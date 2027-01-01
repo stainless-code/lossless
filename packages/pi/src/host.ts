@@ -66,7 +66,8 @@ export function carriesCount({ stopReason, usage }: AssistantMessage): boolean {
 export type LastCount =
   | { kind: "none" }
   | { kind: "discarded" }
-  | { kind: "answer"; model: string };
+  /** `at` is when it was written, in ms. */
+  | { kind: "answer"; model: string; at: number };
 
 export function lastCount(branch: readonly SessionEntry[]): LastCount {
   for (let i = branch.length - 1; i >= 0; i--) {
@@ -78,6 +79,7 @@ export function lastCount(branch: readonly SessionEntry[]): LastCount {
       return {
         kind: "answer",
         model: piModelKey({ model: { provider: message.provider, id: message.model } }),
+        at: Date.parse(entry.timestamp),
       };
     }
   }
