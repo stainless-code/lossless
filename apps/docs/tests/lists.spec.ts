@@ -49,6 +49,14 @@ test.describe("the changelog", () => {
     expect(await newer()).not.toContain("0.3.2");
     expect(await newer()).toContain("0.3.3");
     await expect(page.locator("#v0\\.3\\.1 [data-yours]")).toBeVisible();
+    // The cases have the numbers of what was chosen.
+    const number = (place: string) => page.locator(`${place} [data-number]`);
+    await expect(number('[data-case="0.3.1"]')).toHaveText("0.1.10");
+    await expect(number('[data-case="0.3.2"]')).toHaveText("");
+    await expect(number("#v0\\.3\\.1")).toHaveText("0.1.10");
+    await expect(page.locator("#v0\\.3\\.1 [data-whose]")).toHaveText(
+      "OpenCode",
+    );
 
     await have.selectOption("opencode 0.1.11");
     await expect(answer).toContainText("This one doesn’t start");

@@ -23,7 +23,8 @@ const books = Array.from({ length: SHELVES }, (_, shelf) =>
 
 <div aria-hidden="true" class="press">
   <span class="end">
-    <b>{version}</b>
+    <b data-number>{version}</b>
+    <small data-whose>engine</small>
     <svg viewBox="0 0 24 24"
       ><circle cx="12" cy="12" r="9.5"></circle><path
         d="M12 12V2.5M12 12l-8.2 4.8M12 12l8.2 4.8"></path><circle
@@ -111,7 +112,7 @@ const books = Array.from({ length: SHELVES }, (_, shelf) =>
 
   .end {
     display: grid;
-    align-content: space-between;
+    grid-template-rows: auto auto 1fr;
     justify-items: center;
     padding: 1.25rem 0.25rem 0.625rem;
   }
@@ -122,8 +123,15 @@ const books = Array.from({ length: SHELVES }, (_, shelf) =>
     letter-spacing: -0.04em;
   }
 
+  small {
+    margin-top: 0.1875rem;
+    color: var(--sc-key-label);
+    font: 600 0.6875rem / 1 var(--blume-font-mono);
+  }
+
   svg {
     width: 2.125rem;
+    margin-top: auto;
     fill: none;
     stroke: var(--wheel);
     stroke-width: 1.75;
@@ -209,7 +217,7 @@ const books = Array.from({ length: SHELVES }, (_, shelf) =>
     }
 
     b {
-      font-size: 1rem;
+      font-size: 0.875rem;
     }
 
     svg {
