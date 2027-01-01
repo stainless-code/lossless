@@ -2164,10 +2164,13 @@ async function pinnedSession(headChars = DWARFED_HEAD, swapEnds: Ending = "ok") 
   const tag = basename(lcmDbPath(sessionFile));
   const drive = async (
     tokens: number,
-    on: { model?: string; window?: number; ends?: Ending } = {},
+    on: { model?: string; window?: number; ends?: Ending; added?: unknown[] } = {},
   ) => {
     const mark = metricsMark();
-    const messages = entries.flatMap((e) => sessionEntryToContextMessages(e as never));
+    const messages = [
+      ...entries.flatMap((e) => sessionEntryToContextMessages(e as never)),
+      ...((on.added ?? []) as never[]),
+    ];
     const res = (await fake.handlers.get("context")!(
       { messages } as never,
       {
@@ -2226,8 +2229,102 @@ async function pinnedSession(headChars = DWARFED_HEAD, swapEnds: Ending = "ok") 
     assert.equal(res, undefined);
     await endRequest(fake, { tokens: 70_000 });
   };
-  return { fake, entries, drive, ratio, calibrated, unmeasured };
+  /** A new process on the same session, whose last answer has this count. */
+  const restart = async (tokens: number, at = new Date().toISOString()): Promise<void> => {
+    await fake.handlers.get("session_shutdown")!({} as never, {} as never);
+    const answer = msgEntry("answer", "assistant", "the last answer before the restart");
+    answer["timestamp"] = at;
+    const usage = { input: tokens, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: tokens };
+    Object.assign(answer["message"] as object, {
+      usage,
+      stopReason: "stop",
+      provider: "test",
+      model: "test-model",
+    });
+    entries.push(answer);
+    await startSession(fake.handlers, entries, sessionFile);
+  };
+  return { fake, entries, drive, ratio, calibrated, unmeasured, restart, sessionFile, swapped };
 }
+
+const textOfFirst = (messages: unknown[] | undefined): unknown =>
+  (messages?.[0] as { content?: unknown } | undefined)?.content;
+
+test("adapter: after a restart the same projection goes out again", async () => {
+  const { drive, restart, swapped } = await pinnedSession(COMPARABLE_HEAD);
+  await restart(25_000);
+  const { decision, messages } = await drive(25_000);
+  assert.equal(decision.action, "stable");
+  assert.equal(textOfFirst(messages), textOfFirst(swapped.messages));
+  assert.equal(messages?.length, 4, "the projection, the tail and the new answer");
+});
+
+test("adapter: a stored pin that no longer fits is replaced in the same request", async () => {
+  const { entries, drive, restart } = await pinnedSession(COMPARABLE_HEAD);
+  await restart(25_000);
+  entries[3] = msgEntry("e4", "user", `edited ${"y".repeat(81_000)}`);
+  // The raw history is about 60,000 tokens, and the window so small that it has to go.
+  const { decision, messages, rawTokens } = await drive(25_000, { window: 80_000 });
+  assert.equal(decision.tokens, rawTokens);
+  assert.equal(messages?.length, 4);
+});
+
+test("adapter: after a restart with another model, the old count is not taken for the raw history", async () => {
+  const { drive, restart } = await pinnedSession(COMPARABLE_HEAD);
+  await restart(25_000);
+  const { decision, messages, rawTokens } = await drive(25_000, {
+    model: "other-model",
+    window: 80_000,
+  });
+  assert.equal(decision.committed, false);
+  assert.equal(decision.tokens, rawTokens);
+  assert.equal(messages?.length, 4);
+});
+
+for (const isRestarted of [false, true]) {
+  test(`adapter: on another branch a pin hides no message, ${isRestarted ? "also after a restart" : "after /tree"}`, async () => {
+    const { entries, drive, restart } = await pinnedSession(COMPARABLE_HEAD);
+    // The message at the cut reads the same there, at the same place.
+    entries[1] = msgEntry("other", "assistant", "said only on this branch");
+    entries[3] = msgEntry("same-text", "user", "y".repeat(81_000));
+    if (isRestarted) await restart(25_000);
+    const { decision, messages } = await drive(25_000);
+    assert.equal(decision.committed, false);
+    assert.equal(messages, undefined, "the messages themselves go out");
+  });
+}
+
+for (const isRestarted of [false, true]) {
+  test(`adapter: a message that another extension adds does not cost the pin, ${isRestarted ? "also after a restart" : "within one process"}`, async () => {
+    const { drive, restart, swapped } = await pinnedSession(COMPARABLE_HEAD);
+    if (isRestarted) await restart(25_000);
+    const added = [{ role: "user", content: "a reminder", timestamp: 1 }];
+    for (const more of [{ added }, {}]) {
+      const { decision, messages } = await drive(25_000, more);
+      assert.equal(decision.action, "stable");
+      assert.equal(textOfFirst(messages), textOfFirst(swapped.messages));
+    }
+  });
+}
+
+test("adapter: a count from before the cut is not taken for one of the projection", async () => {
+  const { drive, restart, swapped } = await pinnedSession(COMPARABLE_HEAD);
+  await restart(190_000, "2026-01-01T00:00:00.000Z");
+  const { decision, messages } = await drive(190_000);
+  assert.equal(decision.action, "stable");
+  assert.equal(textOfFirst(messages), textOfFirst(swapped.messages));
+});
+
+test("adapter: a stored pin without its summary is not used", async () => {
+  const { drive, restart, sessionFile } = await pinnedSession(COMPARABLE_HEAD);
+  const db = new DatabaseSync(lcmDbPath(sessionFile));
+  db.exec("DELETE FROM provenance; DELETE FROM summaries");
+  db.close();
+  await restart(25_000);
+  const { decision, messages } = await drive(25_000);
+  assert.equal(decision.committed, false);
+  assert.equal(messages, undefined, "the messages themselves go out");
+});
 
 test("adapter: a pinned projection is what the reported count is checked against", async () => {
   const { entries, drive } = await pinnedSession();

@@ -274,3 +274,17 @@ test("a store that is gone does not come back because somebody looks into it", (
     assert.equal(existsSync(path), false);
   }
 });
+
+test("retention: the size of an open store counts what is still in its log", () => {
+  const path = join(mkdtempSync(join(tmpdir(), "lcm-size-")), "open.db");
+  const store = new LcmStore(path);
+  try {
+    const text = "word ".repeat(100_000);
+    store.insertMessage({ entryId: "e1", role: "user", text, tokens: 1, timestamp: 1 });
+    const { size } = statSync(path);
+    assert.ok(size < text.length, `the store alone has ${size} bytes`);
+    assert.ok((listDbFootprints(dirname(path))[0]?.sizeBytes ?? 0) > text.length);
+  } finally {
+    store.close();
+  }
+});

@@ -16,6 +16,7 @@ export const USED_RECENTLY = "used in the last 24 hours";
 export interface DbFootprint {
   path: string;
   name: string;
+  /** On the disk, with the log beside it. */
   sizeBytes: number;
   modifiedAt: number;
 }
@@ -78,7 +79,8 @@ export function dbFootprint(path: string): DbFootprint | undefined {
     return {
       path,
       name: basename(path),
-      sizeBytes: size,
+      // Before the log is taken over, the store itself can be one empty page.
+      sizeBytes: size + (log?.size ?? 0),
       modifiedAt: Math.max(mtimeMs, log !== undefined && log.size > 0 ? log.mtimeMs : 0),
     };
   } catch {

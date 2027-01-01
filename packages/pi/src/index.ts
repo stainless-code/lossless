@@ -96,6 +96,11 @@ let sessionPath = "";
 let sessionFilePath: string | undefined;
 let config: LcmConfig = {};
 let commitState: CommitState | null = null;
+/** The pin came out of the store, and no request has shown yet that it fits. */
+let isPinRestored = false;
+/** The first message behind the cut. Whoever has it has the same messages before it, while
+ * another branch can have a message with the same text at the same place. */
+let pinnedEntryId = "";
 let clampNotified = false;
 let hasToldUnlinked = false;
 let pinnedModelKey = "";
@@ -167,6 +172,81 @@ function learned(modelKey: string): LearnedModel {
     model.window ??= stored?.contextWindow ?? null;
   }
   return model;
+}
+
+const PIN_NOTE = "pi-pin";
+
+/** What it takes to send the same projection again after a restart. Not its text: the
+ * summaries are in the store, and the mask can be another one by then. */
+interface SavedPin extends Pick<
+  CommitState,
+  "cutCount" | "tailKey" | "summaryId" | "appliedAtOccupancy"
+> {
+  applied: Array<Pick<CommitState["applied"][number], "id" | "tier">>;
+  modelKey: string;
+  window: number;
+  entryId: string;
+  /** When it was cut, in ms. */
+  at: number;
+}
+
+/** Every change of the pin goes through here, so that the next process begins where this
+ * one ended. */
+function setPin(next: CommitState | null): void {
+  if (next === commitState) return;
+  commitState = next;
+  isPinRestored = false;
+  const saved: SavedPin | null = next && {
+    cutCount: next.cutCount,
+    tailKey: next.tailKey,
+    summaryId: next.summaryId,
+    appliedAtOccupancy: next.appliedAtOccupancy,
+    applied: next.applied.map(({ id, tier }) => ({ id, tier })),
+    modelKey: pinnedModelKey,
+    window: pinnedWindow,
+    entryId: pinnedEntryId,
+    at: next.synthetic.timestamp,
+  };
+  try {
+    store?.setNote(PIN_NOTE, saved && JSON.stringify(saved));
+  } catch {
+    // The request goes out all the same. Only a restart would not know of this pin.
+  }
+}
+
+function restorePin(db: LcmStore, redact: (text: string) => string): CommitState | null {
+  const note = db.note(PIN_NOTE);
+  if (note === undefined) return null;
+  let saved: SavedPin;
+  try {
+    saved = JSON.parse(note) as SavedPin;
+  } catch {
+    return null;
+  }
+  const applied = saved.applied.flatMap(({ id, tier }) => {
+    const node = db.getSummary(id);
+    if (node === undefined) return [];
+    const { depth, text, thoroughText, firstEntryId, lastEntryId } = node;
+    return {
+      id,
+      depth,
+      text: redact(text),
+      ...(thoroughText === undefined ? {} : { thoroughText: redact(thoroughText) }),
+      firstEntryId,
+      lastEntryId,
+      tier,
+    };
+  });
+  // Without one of them, its messages would be told by nobody.
+  if (applied.length === 0 || applied.length < saved.applied.length) return null;
+  const { cutCount, tailKey, summaryId, appliedAtOccupancy } = saved;
+  const synthetic = { ...buildSynthetic(applied), timestamp: saved.at };
+  pinnedEntryId = saved.entryId;
+  commitState = { cutCount, tailKey, summaryId, appliedAtOccupancy, applied, synthetic };
+  pinnedModelKey = saved.modelKey;
+  pinnedWindow = saved.window;
+  isPinRestored = true;
+  return commitState;
 }
 
 function startRequest(modelKey: string): void {
@@ -490,6 +570,7 @@ export default function (pi: ExtensionAPI) {
     clampNotified = false;
     hasToldUnlinked = false;
     commitState = null;
+    isPinRestored = false;
     pinnedModelKey = "";
     pinnedWindow = 0;
     overflowFloor = null;
@@ -501,9 +582,6 @@ export default function (pi: ExtensionAPI) {
     requestModelKey = piModelKey(ctx);
     lastEstimateSample = null;
     sentRequest = { model: requestModelKey, pin: null };
-    const inherited = lastCount(ctx.sessionManager.getBranch());
-    measuredRequest =
-      inherited.kind === "answer" ? { model: inherited.model, pin: null } : RAW_ESTIMATE;
     learnedModels.clear();
     store?.close();
     store = undefined;
@@ -537,6 +615,20 @@ export default function (pi: ExtensionAPI) {
       recordPiCompactions(stats.piCompactions, ctx.getContextUsage?.());
     }
     ingestWatermark = nextIngestWatermark(collected);
+    const restored = opened ? restorePin(opened, redact) : null;
+    // The last count is about the request that the process before sent. Without a note of
+    // it, that can have been a projection as soon as there are summaries.
+    const inherited = lastCount(ctx.sessionManager.getBranch());
+    // An answer from before the cut counted something else, for example when the request
+    // after it was aborted.
+    const isOlder =
+      restored !== null &&
+      inherited.kind === "answer" &&
+      inherited.at < restored.synthetic.timestamp;
+    const mayBeShort = opened !== undefined && opened.stats().summaries > 0;
+    const sentBefore = restored && !isOlder ? restored : mayBeShort ? undefined : null;
+    measuredRequest =
+      inherited.kind === "answer" ? { model: inherited.model, pin: sentBefore } : RAW_ESTIMATE;
     if (opened) {
       const activeIds = activeEntryIds(ctx.sessionManager, ctx.sessionManager.getLeafId());
       const abandoned = entries.filter((e) => !activeIds.has(e.id)).map((e) => e.id);
@@ -659,8 +751,19 @@ export default function (pi: ExtensionAPI) {
     // One turn, and this is the turn: Pi retries the refused request after
     // compacting, and a floor that outlived its retry would tax every later turn.
     overflowFloor = null;
+    let listed: AlignedEntry[] | undefined;
+    const sent = (): AlignedEntry[] => (listed ??= collectSentEntries(ctx.sessionManager));
+    // On another branch the summaries tell of other messages than those that it would hide.
+    // Counted from the start: another extension can have added a message at the end.
+    if (commitState) {
+      const entryId = sent()[commitState.cutCount]?.entryId;
+      if (entryId === undefined || entryId !== pinnedEntryId) setPin(null);
+    }
     const held = mk === pinnedModelKey && usage.contextWindow === pinnedWindow ? commitState : null;
     const projected = held && projectionChars(held, event.messages);
+    // Then this request is decided as one without a pin, instead of sending everything.
+    if (isPinRestored && held && projected === null) setPin(null);
+    isPinRestored = false;
     const pin = projected === null ? null : held;
     const chars = projected ?? contextChars(event.messages);
     const estimated = tokensFromChars(chars);
@@ -684,7 +787,7 @@ export default function (pi: ExtensionAPI) {
     const result = applyContextPolicy(
       {
         rawMessages: event.messages,
-        getCtxEntries: () => collectSentEntries(ctx.sessionManager),
+        getCtxEntries: sent,
         occupancy,
         tokens,
         tokensEstimated: stale ? true : undefined,
@@ -713,10 +816,13 @@ export default function (pi: ExtensionAPI) {
       },
     );
 
-    commitState = result.commitState;
-    sentRequest = { model: mk, pin: commitState };
     pinnedModelKey = result.pinnedModelKey;
     pinnedWindow = result.pinnedWindow;
+    if (result.outcome === "swap" && result.commitState) {
+      pinnedEntryId = sent()[result.commitState.cutCount]?.entryId ?? "";
+    }
+    setPin(result.commitState);
+    sentRequest = { model: mk, pin: commitState };
     clampNotified = result.clampNotified;
     for (const m of result.metrics) appendMetric({ ...m, session: sessionTag });
     if (result.clampWarning && ctx.hasUI) ctx.ui.notify(result.clampWarning, "warning");
@@ -860,7 +966,7 @@ export default function (pi: ExtensionAPI) {
         }
       })();
 
-      commitState = null;
+      setPin(null);
       if (outcome.kind === "stored" && outcome.isIncomplete) {
         reportIncomplete("blocking", outcome, [firstSpanEntry.entryId, lastSpanEntry.entryId]);
         if (ctx.hasUI) {
@@ -1171,10 +1277,10 @@ export default function (pi: ExtensionAPI) {
       try {
         writeLcmConfig(config);
       } catch {}
-      commitState = null;
+      setPin(null);
     },
     clearCommitState: () => {
-      commitState = null;
+      setPin(null);
     },
     getCommitState: () => commitState,
     getDbPath: (sessionFile) => lcmDataPath(sessionFile),
