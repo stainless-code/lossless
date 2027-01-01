@@ -130,6 +130,26 @@ test("the rows to install stay as they are, whatever is chosen", async ({
   ).toBeVisible();
 });
 
+test("the line under the command can be read in both themes", async ({
+  page,
+}) => {
+  for (const colorScheme of ["light", "dark"] as const) {
+    await page.emulateMedia({ colorScheme });
+    const line = page.locator(".end .install p:visible");
+    await line.scrollIntoViewIfNeeded();
+    const bright = await line.evaluate((text) =>
+      [text, text.querySelector("a")!].map((each) => {
+        const context = document.createElement("canvas").getContext("2d")!;
+        context.fillStyle = getComputedStyle(each).color;
+        context.fillRect(0, 0, 1, 1);
+        return Math.min(...context.getImageData(0, 0, 1, 1).data.slice(0, 3));
+      }),
+    );
+    for (const value of bright)
+      expect(value, `on black, ${colorScheme}`).toBeGreaterThan(150);
+  }
+});
+
 test.describe("without a script", () => {
   test.use({ javaScriptEnabled: false });
   test("the picker shows the command of the choice", async ({ page }) => {

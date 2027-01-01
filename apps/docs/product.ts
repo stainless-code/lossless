@@ -45,7 +45,7 @@ export const product = {
   name: "Lossless",
   mark: "lossless",
   description:
-    "Long sessions in Pi and OpenCode: the old part becomes short summaries, and your agent can still look up the exact words. Free, MIT.",
+    "Long sessions in Pi, OpenCode and DeepSeek: the old part becomes short summaries, and your agent can still look up the exact words. Free, MIT.",
   package: "pi-lossless",
   install: "pi install npm:pi-lossless",
   repo: "lossless",

@@ -4,7 +4,7 @@
   <img src="https://stainless-code.com/lossless/icon.svg" alt="Lossless" height="48" />
 </p>
 
-**Long sessions in Pi and OpenCode: the old part becomes short summaries, and your agent can still look up the exact words.**
+**Long sessions in Pi, OpenCode and DeepSeek: the old part becomes short summaries, and your agent can still look up the exact words.**
 
 A model can only read so much at once. When a session gets too long, the agent writes a summary and goes on with that, and what the summary leaves out is gone for the model. Lossless keeps the text of the session in a file on your computer. The model gets summaries with numbers, and a search that leads back to the original.
 
@@ -12,12 +12,12 @@ A model can only read so much at once. When a session gets too long, the agent w
 
 ## Install
 
-| For                       | Package                                  | Install                                          | How it works there                                                                      |
-| ------------------------- | ---------------------------------------- | ------------------------------------------------ | --------------------------------------------------------------------------------------- |
-| Pi                        | [`pi-lossless`](packages/pi)             | `pi install npm:pi-lossless`                     | [Lossless in Pi](https://stainless-code.com/lossless/agents/pi)                         |
-| OpenCode v2               | [`opencode-lossless`](packages/opencode) | `opencode plugin add opencode-lossless`          | [Lossless in OpenCode](https://stainless-code.com/lossless/agents/opencode)             |
-| DeepSeek harness, preview | [`deepseek-lossless`](packages/deepseek) | `dsh plugin --profile web add deepseek-lossless` | [Lossless in the DeepSeek harness](https://stainless-code.com/lossless/agents/deepseek) |
-| An agent that you build   | [`lossless-core`](packages/core)         | `npm install lossless-core`                      | [Your first loop](https://stainless-code.com/lossless/engine/first-loop)                |
+| For                     | Package                                  | Install                                          | How it works there                                                                      |
+| ----------------------- | ---------------------------------------- | ------------------------------------------------ | --------------------------------------------------------------------------------------- |
+| Pi                      | [`pi-lossless`](packages/pi)             | `pi install npm:pi-lossless`                     | [Lossless in Pi](https://stainless-code.com/lossless/agents/pi)                         |
+| OpenCode v2             | [`opencode-lossless`](packages/opencode) | `opencode plugin add opencode-lossless`          | [Lossless in OpenCode](https://stainless-code.com/lossless/agents/opencode)             |
+| DeepSeek harness        | [`deepseek-lossless`](packages/deepseek) | `dsh plugin --profile web add deepseek-lossless` | [Lossless in the DeepSeek harness](https://stainless-code.com/lossless/agents/deepseek) |
+| An agent that you build | [`lossless-core`](packages/core)         | `npm install lossless-core`                      | [Your first loop](https://stainless-code.com/lossless/engine/first-loop)                |
 
 ## What that looks like
 

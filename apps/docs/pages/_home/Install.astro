@@ -32,7 +32,6 @@ const css = [...all.map(({ id }) => id), OTHER]
           agents.map((agent: Agent) => (
             <option data-id={agent.id} value={agent.name}>
               {agent.short ?? agent.name}
-              {agent.isPreview && " (preview)"}
             </option>
           ))
         }
@@ -97,7 +96,7 @@ const css = [...all.map(({ id }) => id), OTHER]
 
   select {
     min-height: 3rem;
-    padding: 0 2.5rem 0 1.0625rem;
+    padding: 0 2.125rem 0 0.9375rem;
     border: 0;
     border-radius: inherit;
     outline: 0;
@@ -116,7 +115,7 @@ const css = [...all.map(({ id }) => id), OTHER]
 
   svg {
     position: absolute;
-    inset-inline-end: 0.875rem;
+    inset-inline-end: 0.75rem;
     width: 1rem;
     fill: none;
     stroke: currentColor;
@@ -179,6 +178,17 @@ const css = [...all.map(({ id }) => id), OTHER]
     text-decoration: underline;
     text-decoration-color: var(--sc-ghost);
     text-underline-offset: 0.25em;
+    white-space: nowrap;
+  }
+
+  /* The end of the page is dark in both themes. */
+  :global(.end) .lines {
+    color: #b9b9b3;
+  }
+
+  :global(.end) .lines a {
+    color: #f4f4ef;
+    text-decoration-color: #8a8a84;
   }
 
   .lines a:hover {
