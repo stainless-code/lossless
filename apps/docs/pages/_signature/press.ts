@@ -381,11 +381,11 @@ export async function createPress(
   );
   add(
     scene,
-    label(4.2, 2, (pen) => {
+    label(5, 2, (pen) => {
       pen.textAlign = "center";
       pen.fillStyle = "#ffffff";
-      pen.font = `800 1.45px ${fonts.body}`;
-      pen.fillText(`${LINE * 100}%`, 2.1, 1.52);
+      pen.font = `800 1.12px ${fonts.body}`;
+      pen.fillText(`${LINE * 100}% full`, 2.5, 1.4);
     }).mesh,
     signX,
     signY,
@@ -585,22 +585,23 @@ export async function createPress(
     const left = create(leftWidth, (pen) => {
       if (isSingle) {
         pen.textAlign = "center";
-        pen.font = `800 0.78px ${fonts.body}`;
+        pen.font = `800 0.62px ${fonts.body}`;
         engrave(pen, String(summary), leftWidth / 2, 1.5, NUMBER);
         pen.save();
         pen.translate(leftWidth / 2 + 0.24, PLATE_HEIGHT - 0.6);
         pen.rotate(-Math.PI / 2);
         pen.textAlign = "left";
-        pen.font = `700 0.72px ${fonts.body}`;
+        pen.font = `700 0.62px ${fonts.body}`;
         engrave(pen, title, 0, 0);
         pen.restore();
         return;
       }
-      pen.font = `800 2.3px ${fonts.body}`;
-      engrave(pen, String(summary), 0.36, 2.75, NUMBER);
-      pen.font = `600 0.68px ${fonts.body}`;
-      engrave(pen, "Messages", 0.42, 3.95, "#4a4843");
-      engrave(pen, `${covers[0]} to ${covers.at(-1)}`, 0.42, 4.8, "#4a4843");
+      pen.font = `600 0.66px ${fonts.body}`;
+      engrave(pen, "Summary", 0.42, 1.5, "#4a4843");
+      engrave(pen, "Messages", 0.42, 4.2, "#4a4843");
+      engrave(pen, `${covers[0]} to ${covers.at(-1)}`, 0.42, 5, "#4a4843");
+      pen.font = `800 2.1px ${fonts.body}`;
+      engrave(pen, String(summary), 0.36, 3.3, NUMBER);
     });
     const rightWidth = widthOf(list.slice(half));
     const right = isSingle

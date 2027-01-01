@@ -1,5 +1,5 @@
 /**
- * How the sliding press stands in each scene. A message takes as much of the rail as it has
+ * How the sliding press stands in each scene. A file takes as much of the rail as it has
  * tokens, so the row ends where the recording says. The old part leaves the scale: it
  * closes up at the left of it, behind its summaries.
  */
@@ -11,8 +11,8 @@ export const SCALE = 46;
 /** Lossless makes room here. */
 export const LINE = 0.7;
 export const CASE = { width: 1.9, height: 12, depth: 12.5 } as const;
-/** For a message alone that is no file. */
-const SLIM = 1.1;
+/** For a message alone that is no file. It fits into the aisle beside a file. */
+const SLIM = 0.84;
 /** Between two closed cases, between two closed blocks, and up to the scale. */
 const CLOSED = 0.04;
 const APART = 0.3;
@@ -140,7 +140,10 @@ function besideAisle(open: Open): number {
     : middle;
 }
 
-/** In the order of the session, each message as long as its tokens. */
+/**
+ * In the order of the session. Each case ends where its tokens end, with its aisle before
+ * it. What was only said has next to no length, so it stands in the aisle that follows.
+ */
 function standing(
   list: readonly string[],
   tokens: number,
@@ -157,9 +160,10 @@ function standing(
   let left = lengthOf(tokens - sum);
   return new Map(
     open.map((index) => {
-      const middle = left + widthOf(index) / 2;
-      left += Math.max(lengthOf(cases[index]!.tokens), widthOf(index) + CLOSED);
-      return [index, middle];
+      const width = widthOf(index);
+      const start = left + CLOSED;
+      left += lengthOf(cases[index]!.tokens);
+      return [index, Math.max(left - width / 2, start + width / 2)];
     }),
   );
 }

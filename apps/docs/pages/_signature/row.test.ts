@@ -8,6 +8,7 @@ import {
   CASE,
   cases,
   FLOOR,
+  lengthOf,
   LINE,
   messages,
   numberOf,
@@ -63,16 +64,30 @@ for (const [name, row] of states) {
   });
 }
 
-test("the open row is as long as the recorded share of the context", () => {
-  for (const id of ["fills", "replaced", "ask"] as const) {
-    const scene = sceneOf(id);
-    const row = rowOf(scene);
+test("the open row ends at the recorded share, and each file at its tokens", () => {
+  for (const [id, { rows, tokens }] of [
+    ["fills", recording.moments.full],
+    ["replaced", recording.moments.replaced],
+    ["ask", recording.moments.answered],
+  ] as const) {
+    const row = rowOf(sceneOf(id));
+    assert.equal(row.share, tokens / recording.window);
+    const said = rows.map((key) => messages.get(numberOf(key))!.tokens);
+    let end = tokens - said.reduce((sum, each) => sum + each, 0);
     const open = edges(row).filter(([, left]) => left > 0);
-    const [index, left] = open.at(-1)!;
-    const end = left + (cases[index]!.tokens / recording.window) * SCALE;
-    assert.equal(row.share, scene.tokens / recording.window);
-    // A case for a message alone is thicker than its few tokens.
-    assert.ok(Math.abs(end - row.share * SCALE) < CASE.width, id);
+    for (const [index, left, right] of open) {
+      const start = end;
+      for (const message of cases[index]!.messages)
+        if (rows.includes(`m${message}`)) end += messages.get(message)!.tokens;
+      const [from, to] = [start, end].map(lengthOf) as [number, number];
+      if (cases[index]!.width === CASE.width) {
+        assert.ok(Math.abs(right - to) < 0.01, `${id}, case ${index}`);
+      } else {
+        // Only said: it stands in the aisle that follows.
+        assert.ok(left >= from && right < to + CASE.width / 2);
+      }
+    }
+    assert.ok(Math.abs(open.at(-1)![2] - row.share * SCALE) < 0.01, id);
   }
 });
 

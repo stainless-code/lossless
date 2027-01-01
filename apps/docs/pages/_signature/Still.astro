@@ -66,4 +66,23 @@
       background-image: url("./stills/fills-medium-dark.webp");
     }
   }
+
+  /* Without the press, the script sets the picture of each moment. */
+  :global([data-stage][data-flat]) .still {
+    background-image: var(--wide-light);
+  }
+
+  :global([data-theme="dark"] [data-stage][data-flat]) .still {
+    background-image: var(--wide-dark);
+  }
+
+  @media (max-width: 77rem) {
+    :global([data-stage][data-flat]) .still {
+      background-image: var(--medium-light);
+    }
+
+    :global([data-theme="dark"] [data-stage][data-flat]) .still {
+      background-image: var(--medium-dark);
+    }
+  }
 </style>

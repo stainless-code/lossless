@@ -3,6 +3,7 @@ import { founds } from "../_home/scenes.ts";
 import type { Found, SceneId } from "../_home/scenes.ts";
 import { fontsOf, isCalm, startLoop } from "./loop.ts";
 import type { Loop } from "./loop.ts";
+import { PICTURES } from "./pictures.ts";
 import type { Press, Rect } from "./press.ts";
 import { blocks, sceneOf } from "./row.ts";
 import { openPose, poseOf } from "./scene.ts";
@@ -27,6 +28,7 @@ export function startStage(stage: HTMLElement): () => void {
   const status = find("[data-status]");
   const plates = all("[data-plate]");
   const sign = find("[data-sign]");
+  const picture = find(".still");
   const fonts = fontsOf(canvas);
   const gone = new AbortController();
   const { signal } = gone;
@@ -70,16 +72,27 @@ export function startStage(stage: HTMLElement): () => void {
       button.setAttribute("aria-pressed", String(isPressed(button)));
   };
 
+  /** The picture of this moment, where the press can't be drawn. */
+  const showPicture = (moment: string): void => {
+    stage.dataset.moment = moment;
+    if (stage.dataset.flat === undefined) return;
+    for (const [name, url] of Object.entries(PICTURES[moment] ?? {}))
+      picture.style.setProperty(`--${name}`, `url("${url}")`);
+  };
+  const goFlat = (): void => {
+    stage.dataset.flat = "";
+    showPicture(stage.dataset.moment ?? "ask");
+  };
+
   /** What the press does now, and from where it is seen. */
-  const play = (id: SceneId, next: typeof show): void => {
+  const play = (id: SceneId, next: typeof show, moment: string = id): void => {
     if (id !== now) {
       from = now;
       now = id;
       way = isCalm() ? 1 : 0;
     }
     show = next;
-    // The one of the two pictures that is nearer to it.
-    stage.dataset.moment = id === "fills" ? "fills" : "ask";
+    showPicture(moment);
     if (loop) show(loop.press, isCalm());
     loop?.ask();
   };
@@ -102,8 +115,11 @@ export function startStage(stage: HTMLElement): () => void {
   };
   const ask = (found: Found, topic: string): void => {
     if (now !== "ask") showScene("ask");
-    play("ask", (object, calm) =>
-      object.show(poseOf(sceneOf("ask"), object.glass, fonts, found), calm),
+    play(
+      "ask",
+      (object, calm) =>
+        object.show(poseOf(sceneOf("ask"), object.glass, fonts, found), calm),
+      topic === "0" ? "ask" : `ask-${topic}`,
     );
     press("[data-topic]", ({ dataset }) => dataset.topic === topic);
     press("[data-plate]", () => false);
@@ -121,7 +137,9 @@ export function startStage(stage: HTMLElement): () => void {
     const many = covers.length === 1 ? "message" : "messages";
     say(
       `#${summary}`,
-      `stands for ${covers.length} ${many}, and they are all still there.`,
+      covers.length === 1
+        ? "is a summary. It stands for 1 message, which is still there."
+        : `is a summary. It stands for ${covers.length} messages, and they are all still there.`,
     );
     status.textContent = `Summary ${summary} stands for ${covers.length} ${many}. ${covers
       .map((message) => find(`[data-message="${message}"]`).textContent)
@@ -165,6 +183,19 @@ export function startStage(stage: HTMLElement): () => void {
     { signal },
   );
 
+  document.addEventListener(
+    "change",
+    ({ target }) => {
+      const isAgent =
+        target instanceof HTMLInputElement && target.matches("[data-agent]");
+      const { only } = sceneOf(now);
+      if (!isAgent || !only || target.value === only) return;
+      takeOver();
+      showScene("ask");
+    },
+    { signal },
+  );
+
   const isReplay = stage.dataset.moment !== undefined;
   showScene(isReplay ? "fills" : "ask");
   from = now;
@@ -189,7 +220,7 @@ export function startStage(stage: HTMLElement): () => void {
     );
     // Without it, the picture of the answer stays, and the words still change.
     if (!loop && !signal.aborted) {
-      stage.dataset.flat = "";
+      goFlat();
       if (isReplay && !isTaken) showScene("ask");
       return;
     }
@@ -202,7 +233,7 @@ export function startStage(stage: HTMLElement): () => void {
     () => {
       loop?.stop();
       loop = undefined;
-      stage.dataset.flat = "";
+      goFlat();
       delete stage.dataset.ready;
     },
     { signal },

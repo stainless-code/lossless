@@ -1,6 +1,6 @@
 /** From where the press is seen, and where a point of it lands on the page. */
 import type { SceneId } from "../_home/scenes.ts";
-import { CASE, LINE, SCALE } from "./row.ts";
+import { CASE, FLOOR, LINE, SCALE } from "./row.ts";
 
 export type Point = readonly [x: number, y: number, z: number];
 
@@ -103,6 +103,72 @@ export const between = (a: View, b: View, share: number): View => ({
 export const FLOOR_DEPTH = CASE.depth + 6;
 export const SIGN = {
   at: [SCALE * LINE, 5.2, CASE.depth / 2 + 1.5] as Point,
-  width: 4.4,
+  width: 5.2,
   height: 2.2,
 };
+
+export const SIGN_CORNERS: readonly Point[] = [-1, 1].flatMap((side) =>
+  [-1, 1].map((end): Point => [
+    SIGN.at[0] + (side * SIGN.width) / 2,
+    SIGN.at[1] + (end * SIGN.height) / 2,
+    SIGN.at[2],
+  ]),
+);
+
+export interface Box {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+}
+
+/** What has to be seen: this part of the rail, and the floor up to its left end. */
+export interface Part {
+  yaw: number;
+  lift: number;
+  from: number;
+  to: number;
+  hasFloor?: boolean;
+  hasSign?: boolean;
+}
+
+/** From there, as large as it fits into the box. What lies beside the part goes on. */
+export function fitView(
+  { from, hasFloor, hasSign, lift, to, yaw }: Part,
+  box: Box,
+  size: { width: number; height: number },
+): View {
+  const view: View = {
+    at: [(from + to) / 2, 5, 0],
+    yaw,
+    lift,
+    height: 1,
+    x: 0,
+    y: 0,
+  };
+  const depth = CASE.depth / 2;
+  const points: Point[] = [from, to].flatMap((x) =>
+    [0, CASE.height + 0.8].flatMap((y) =>
+      [-depth, depth].map((z): Point => [x, y, z]),
+    ),
+  );
+  if (hasFloor) {
+    for (const z of [-FLOOR_DEPTH / 2, FLOOR_DEPTH / 2])
+      points.push([FLOOR.left, -2.3, z], [to, -2.3, z]);
+  }
+  if (hasSign) points.push(...SIGN_CORNERS);
+  const spots = points.map((point) =>
+    project(point, view, { width: 0, height: 1 }),
+  );
+  const [xs, ys] = [spots.map(([x]) => x), spots.map(([, y]) => y)];
+  const [left, top] = [Math.min(...xs), Math.min(...ys)];
+  const width = Math.max(...xs) - left;
+  const height = Math.max(...ys) - top;
+  const unit = Math.min(box.width / width, box.height / height);
+  return {
+    ...view,
+    height: size.height / unit,
+    x: (box.left + (box.width - width * unit) / 2 - left * unit) / size.width,
+    y: (box.top + (box.height - height * unit) / 2 - top * unit) / size.height,
+  };
+}

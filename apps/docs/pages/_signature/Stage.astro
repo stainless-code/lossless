@@ -49,9 +49,10 @@ const roles = { agent: "Agent", read: "File", user: "You" } as const;
     <div class="desk-side">
       <div aria-label="What to show" class="scenes" role="group">
         {
-          scenes.map(({ id, label }) => (
+          scenes.map(({ id, label, only }) => (
             <button
               aria-pressed={id === last.id ? "true" : "false"}
+              data-only={only}
               data-pick={id}
               type="button"
             >
@@ -206,7 +207,7 @@ const roles = { agent: "Agent", read: "File", user: "You" } as const;
 
   .scenes {
     display: grid;
-    grid-template-columns: repeat(3, 1fr);
+    grid-template-columns: repeat(6, 1fr);
     gap: 2px;
     padding: 3px;
     border-radius: 0.875rem;
@@ -215,6 +216,7 @@ const roles = { agent: "Agent", read: "File", user: "You" } as const;
   }
 
   .scenes button {
+    grid-column: span 2;
     min-height: 2.5rem;
     padding-inline: 0.25rem;
     border-radius: 0.6875rem;
@@ -222,6 +224,17 @@ const roles = { agent: "Agent", read: "File", user: "You" } as const;
     font-size: 0.875rem;
     font-weight: 600;
     letter-spacing: -0.01em;
+  }
+
+  /* What only Pi does isn't shown to somebody who has chosen OpenCode. */
+  :global(body:has([data-agent][value="OpenCode"]:checked)) .scenes {
+    & [data-only="Pi"] {
+      display: none;
+    }
+
+    & button:nth-child(n + 4) {
+      grid-column: span 3;
+    }
   }
 
   .scenes button:hover {
