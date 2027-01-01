@@ -26,7 +26,7 @@ export const twice = ({ twice: { alone, lossless }, asks }: Recording) => {
       question: port!.question,
       back: port!.found.split("\n").at(-1)!,
       isFound: true,
-      text: "The port isn’t in these summaries either. But each one has a number, and the model has a search that leads to the message.",
+      text: "The port isn’t in these summaries either. But the model has a search that leads to the message. #5 is one of the eight small summaries that #18 was made of.",
     },
   ];
 };

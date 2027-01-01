@@ -137,6 +137,13 @@ const finishes = [
     display: none;
   }
 
+  /* The keys need a script. */
+  @media (scripting: none) {
+    .controls {
+      display: none;
+    }
+  }
+
   @media (max-width: 47rem) {
     .view {
       height: 84vw;

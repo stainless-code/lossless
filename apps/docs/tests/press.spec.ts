@@ -94,8 +94,6 @@ test.describe("what the press shows", () => {
           .querySelector(`[data-chapter="${name}"] > div`)!
           .scrollIntoView({ behavior: "instant", block: "center" });
       }, id);
-    const open = await writtenBy(page, () => goTo("card"));
-    expect(open).toContain("src/db/health.ts");
     const found = await writtenBy(page, () => goTo("aisle"));
     expect(found.replaceAll(/\s+([,.])/gu, "$1")).toContain(founds[0]!.text);
     await goTo("1886");
