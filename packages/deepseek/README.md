@@ -39,7 +39,8 @@ place of that. Without it the default `["auto"]` is in force, and the
 model of the session writes them.
 
 The conversation itself comes on top and costs the same in both cases, here about $1.25 and $8.20.
-A session that stays below 70% of the way to a compaction pays for no summaries. In a window of 1
+A session that stays below 70% of the way to a compaction pays for no summaries, unless you type
+`/compact`. In a window of 1
 million tokens the harness compacts at 900,000, so they begin at 630,000. What every session has more
 are about 1,000 tokens in each request, which describe the tools, and mostly come from the cache.
 
@@ -85,7 +86,7 @@ with them, when the files were gone.
 - **33 of 36 right from the context alone, and 36 of 36 with the tools.** The three that were missing
   had been lost in a compaction, and the tools found them.
 - The session cost $0.14. Half of that, $0.07, were 97 requests for summaries.
-- The three compactions waited 38, 40 and 17 seconds for summaries. The turns followed each other
+- At its three compactions, a user would have waited 41, 45 and 31 seconds. The turns followed each other
   without a pause, so there was hardly any time to summarize ahead. With pauses it should be less, but
   that was not measured.
 
@@ -107,7 +108,8 @@ This needs `pnpm`. Use the name of your own profile instead of `web`. The plugin
 start on, in new sessions and in old ones.
 
 The harness is a developer preview and changes often. This version was tested with
-`dsh` 0.4.0-rc.2. Any other line than 0.4.0 skips the plugin and says so when it starts.
+`dsh` 0.4.0-rc.2. Any later 0.4.0 is accepted too, but not tested. Older and newer versions of `dsh` skip the plugin
+and say so when they start.
 
 ## What is stored
 
@@ -156,7 +158,8 @@ While the first session is being summarized, its copies wait and then take over 
 So that the harness does not have to wait, old messages are summarized while the conversation
 goes on. This begins at 70% of the way to the compaction that the harness makes by itself, and
 goes on in the background, one part after the other. The newest messages, 20,000 to 40,000 tokens,
-are left for the compaction. It summarizes them while you wait, which can take half a minute. A model that fails is asked again three times, then after ten
+are left for the compaction. It summarizes them while you wait, which took 30 to 45 seconds in the
+[run with a real model](#tried-with-a-real-model). A model that fails is asked again three times, then after ten
 minutes, and the terminal says so once. A message that no model can summarize does not hold up the
 ones behind it. When a session is closed in the middle, the running part is finished and kept, as
 long as `dsh` itself goes on.

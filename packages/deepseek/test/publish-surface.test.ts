@@ -53,3 +53,15 @@ test("nothing of the harness is imported at run time but its config schema", () 
   if (!existsSync(join(PACKAGE, "dist"))) return;
   expect(valueImports(read("dist/index.mjs"))).toEqual(["@deepseek-ai/schemastery"]);
 });
+
+test("whoever wrote code that is in the bundle is named, with the license", () => {
+  expect(manifest.files).toContain("THIRD-PARTY-NOTICES.txt");
+  const notices = read("THIRD-PARTY-NOTICES.txt");
+  expect(notices).toContain(read("../core/node_modules/typebox/license").trim());
+  if (!existsSync(join(PACKAGE, "dist/index.mjs.map"))) return;
+  const { sources } = JSON.parse(read("dist/index.mjs.map")) as { sources: string[] };
+  const inside = sources.flatMap(
+    (path) => /.*node_modules\/((?:@[^/]+\/)?[^/]+)/.exec(path)?.[1] ?? [],
+  );
+  for (const name of new Set(inside)) expect(notices).toContain(`== ${name} (`);
+});

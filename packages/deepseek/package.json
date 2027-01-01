@@ -24,6 +24,7 @@
   "files": [
     "dist",
     "CHANGELOG.md",
+    "THIRD-PARTY-NOTICES.txt",
     "cordis.patch.yml"
   ],
   "type": "module",

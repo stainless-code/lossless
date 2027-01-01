@@ -32,7 +32,8 @@ The README has the answers and the prices. What a page must not say, and why:
 - **Where the $0.102 more came from:** $0.068 summaries (62% of that is output, mostly thinking), $0.039
   long outputs that only this side read whole, $0.005 for about 31,000 tokens that were no longer in the
   cache after a compaction, and $0.009 less for the rest.
-- **Not "a compaction hardly waits".** They waited 38, 40 and 17 seconds. Nobody paused between the
+- **Not "a compaction hardly waits".** A user would have waited 41, 45 and 31
+  seconds (`compaction/start` to `compaction/summary` in the log of the session). Nobody paused between the
   turns, and the newest 20,000 to 40,000 tokens are always left for the compaction.
 
 ## Numbers
