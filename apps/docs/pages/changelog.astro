@@ -18,9 +18,14 @@ const description =
 
 const releases = toReleases(await getCollection("docs"));
 const agents = Object.entries(AGENTS) as [Agent, (typeof AGENTS)[Agent]][];
+/** The script writes them on the cases. */
+const names = Object.fromEntries(
+  agents.map(([agent, { name }]) => [`data-name${agent}`, name]),
+);
+/** None before the first version for that agent. */
 const numberOf = (agent: Agent, from = 0) =>
-  releases.slice(from).find(({ numbers }) => numbers[agent].length > 0)!
-    .numbers[agent].at(-1)!;
+  releases.slice(from).find(({ numbers }) => numbers[agent].length > 0)
+    ?.numbers[agent].at(-1);
 /** More than these are on the page of the release. */
 const POINTS = 6;
 
@@ -60,7 +65,7 @@ const html = (text: string) =>
   themeMode={config.theme.mode}
   x={config.x}
 >
-  <div class="changelog" data-broken={BROKEN} data-changelog data-nameopencode={AGENTS.opencode.name} data-namepi={AGENTS.pi.name}>
+  <div class="changelog" data-broken={BROKEN} data-changelog {...names}>
     <header>
       <h1>What is new <span>since your version.</span></h1>
       <p class="lead">
@@ -95,7 +100,7 @@ const html = (text: string) =>
           </span>
         </label>
         <p class="screen" data-answer role="status">
-          Newest: Pi {numberOf("pi")}, OpenCode {numberOf("opencode")}, engine {numberOf("core")}.
+          Newest: {agents.map(([agent, { name }]) => `${agent === "core" ? "engine" : name} ${numberOf(agent)}`).join(", ")}.
         </p>
         <div class="before" data-before hidden>
           <h2>Before you update</h2>
@@ -104,7 +109,7 @@ const html = (text: string) =>
               releases.flatMap(({ before = [], version }, index) =>
                 before.flatMap((step) =>
                   agents
-                    .filter(([agent]) => !step.for || step.for === agent)
+                    .filter(([agent]) => (!step.for || step.for === agent) && numberOf(agent, index))
                     .map(([agent, { name }]) => (
                       <li data-agent-of={agent} data-step={version}>
                         <span class="from">
@@ -122,9 +127,9 @@ const html = (text: string) =>
             </li>
           </ul>
         </div>
-        {agents.map(([agent, { command }]) => (
+        {agents.map(([agent, { update }]) => update && (
           <button class="sc-key copy" data-update={agent} hidden type="button">
-            <code>{command}</code>
+            <code>{update}</code>
             <span data-state>Copy</span>
           </button>
         ))}

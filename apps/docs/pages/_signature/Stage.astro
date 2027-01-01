@@ -81,7 +81,7 @@ const roles = { agent: "Agent", read: "File", user: "You" } as const;
         <b data-value>{last.value}</b>
         <span data-says>{last.says}</span>
       </p>
-      <p class="note">Replay. Pi and Lossless are real, the session is made up.</p>
+      <p class="note">Replay from Pi, with the real Lossless. The session is made up.</p>
       <p class="sr-only" data-status role="status"></p>
     </div>
   </div>
@@ -238,8 +238,8 @@ const roles = { agent: "Agent", read: "File", user: "You" } as const;
     letter-spacing: -0.01em;
   }
 
-  /* What only Pi does isn't shown to somebody who has chosen OpenCode. */
-  :global(body:has([data-agent][value="OpenCode"]:checked)) .scenes {
+  /* What only Pi does isn't shown to somebody who has chosen another agent. */
+  :global(body:not(:has([data-agent] [value="Pi"]:checked))) .scenes {
     & [data-only="Pi"] {
       display: none;
     }

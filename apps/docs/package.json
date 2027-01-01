@@ -15,7 +15,7 @@
     "examples": "bun scripts/examples.ts && bun scripts/package-texts.ts",
     "preview": "blume preview",
     "record": "node ../examples/record.ts",
-    "test": "bun test pages scripts tests/numbers.test.ts",
+    "test": "bun test pages scripts tests/numbers.test.ts tests/agents.test.ts",
     "test:browser": "playwright test",
     "validate": "blume validate"
   },

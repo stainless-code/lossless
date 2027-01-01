@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 
+import { agents, engine } from "../agents";
 import { story } from "../pages/_signature/index";
 import { product } from "../product";
 import { allowSlow, ready, SLOW } from "./press";
@@ -58,16 +59,85 @@ test("the scenes work from the keyboard, and without motion", async ({
 test("the agent chosen here counts on the docs pages, too", async ({
   page,
 }) => {
-  const radio = page
-    .getByRole("radio", { name: "OpenCode", exact: true })
-    .first();
-  await page.locator("label", { has: radio }).first().click();
-  await expect(radio).toBeChecked();
+  const pickers = page.getByRole("combobox", { name: "Your agent" });
+  await pickers.first().selectOption("OpenCode");
+  await expect(pickers.last()).toHaveValue("OpenCode");
   await expect(
     page.getByText("opencode plugin add opencode-lossless").first(),
   ).toBeVisible();
+  await expect(page.getByText(product.install).first()).toBeHidden();
   await page.goto(`${product.base}/settings/when-to-replace`);
   await expect(page.getByRole("radio", { name: "OpenCode" })).toBeChecked();
+});
+
+for (const { first, id, install, name, page: address } of [...agents, engine])
+  test(`the home page has the way into ${name}`, async ({ page }) => {
+    const errors: string[] = [];
+    page.on("pageerror", ({ message }) => errors.push(message));
+    // The preview of Blume has no answer to a question mark on the first page.
+    await page.route(/\?agent=/u, async (route) =>
+      route.fulfill({
+        response: await route.fetch({
+          url: route.request().url().split("?")[0]!,
+        }),
+      }),
+    );
+    await page.goto(`${product.base}/?agent=${id}`);
+    const row = page.locator(".install").first();
+    const line = row.locator("p:visible");
+    await expect(row.getByRole("combobox")).toHaveValue(name);
+    await expect(row.getByText(install)).toBeVisible();
+    await expect(line).toContainText(first);
+    // A page without parts for this agent still shows its first one.
+    await page.evaluate(
+      ([key, value]) => localStorage.setItem(key!, value!),
+      ["blume-view", name],
+    );
+    await page.goto(`${product.base}/settings/when-to-replace`);
+    await expect(
+      page.locator("[data-blume-view]:visible").first(),
+    ).toBeVisible();
+    await page.goto(`${product.base}${address}`);
+    await expect(page.locator("h1")).toBeVisible();
+    expect(errors).toEqual([]);
+  });
+
+test("the rows to install stay as they are, whatever is chosen", async ({
+  page,
+}) => {
+  const rows = page.locator(".install");
+  const row = rows.first();
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  for (const width of [320, 390, 768, 1024, 1280, 1440]) {
+    await page.setViewportSize({ width, height: 800 });
+    for (const each of await rows.all()) {
+      const picker = each.getByRole("combobox");
+      const { height } = (await each.boundingBox())!;
+      for (const option of await picker.locator("option").all()) {
+        await picker.selectOption((await option.getAttribute("value"))!);
+        expect((await each.boundingBox())!.height).toBe(height);
+      }
+      const keys = each.locator(".commands .sc-key");
+      for (const key of await keys.all())
+        expect(
+          (await key.boundingBox())!.height,
+          `two lines at most at ${width}`,
+        ).toBeLessThan(56);
+    }
+  }
+  await expect(
+    row.getByRole("link", { name: "Say which one you need" }),
+  ).toBeVisible();
+});
+
+test.describe("without a script", () => {
+  test.use({ javaScriptEnabled: false });
+  test("the picker shows the command of the choice", async ({ page }) => {
+    const row = page.locator(".install").first();
+    await row.getByRole("combobox").selectOption("DeepSeek harness");
+    await expect(row.getByText(/^dsh plugin/u)).toBeVisible();
+    await expect(row.getByText(product.install)).toBeHidden();
+  });
 });
 
 test("the sign with the line is whole at every width", async ({ page }) => {
