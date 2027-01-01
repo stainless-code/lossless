@@ -12,11 +12,12 @@ A model can only read so much at once. When a session gets too long, the agent w
 
 ## Install
 
-| For                     | Package                                  | Install                                 | How it works there                                                          |
-| ----------------------- | ---------------------------------------- | --------------------------------------- | --------------------------------------------------------------------------- |
-| Pi                      | [`pi-lossless`](packages/pi)             | `pi install npm:pi-lossless`            | [Lossless in Pi](https://stainless-code.com/lossless/agents/pi)             |
-| OpenCode v2             | [`opencode-lossless`](packages/opencode) | `opencode plugin add opencode-lossless` | [Lossless in OpenCode](https://stainless-code.com/lossless/agents/opencode) |
-| An agent that you build | [`lossless-core`](packages/core)         | `npm install lossless-core`             | [Your first loop](https://stainless-code.com/lossless/engine/first-loop)    |
+| For                       | Package                                  | Install                                          | How it works there                                                                      |
+| ------------------------- | ---------------------------------------- | ------------------------------------------------ | --------------------------------------------------------------------------------------- |
+| Pi                        | [`pi-lossless`](packages/pi)             | `pi install npm:pi-lossless`                     | [Lossless in Pi](https://stainless-code.com/lossless/agents/pi)                         |
+| OpenCode v2               | [`opencode-lossless`](packages/opencode) | `opencode plugin add opencode-lossless`          | [Lossless in OpenCode](https://stainless-code.com/lossless/agents/opencode)             |
+| DeepSeek harness, preview | [`deepseek-lossless`](packages/deepseek) | `dsh plugin --profile web add deepseek-lossless` | [Lossless in the DeepSeek harness](https://stainless-code.com/lossless/agents/deepseek) |
+| An agent that you build   | [`lossless-core`](packages/core)         | `npm install lossless-core`                      | [Your first loop](https://stainless-code.com/lossless/engine/first-loop)                |
 
 ## What that looks like
 

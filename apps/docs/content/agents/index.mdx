@@ -1,8 +1,8 @@
 ---
 title: Lossless in your agent
-description: Lossless works in Pi, in OpenCode v2, and in an agent that you build yourself. What each one gets, and what is different between them.
+description: Lossless works in Pi, in OpenCode v2, in the DeepSeek harness, and in an agent that you build yourself. What each one gets, and what is different.
 search:
-  keywords: ["pi", "opencode", "difference", "which agent", "support", "plugin", "extension"]
+  keywords: ["pi", "opencode", "deepseek", "dsh", "difference", "which agent", "support", "plugin", "extension"]
 related:
   - /agents/pi
   - /agents/opencode
@@ -27,9 +27,13 @@ The idea is the same everywhere: what was said is kept, the old part becomes sum
 
 The tools of the model have the same names in both. [The tools of the model](/reference/tools) shows which agent has which.
 
+## In the DeepSeek harness
+
+There is a plugin for `dsh`, too: [`deepseek-lossless`](/agents/deepseek). It works in another way. The harness decides when it makes room, and Lossless writes the summaries for that. Both are previews, and it was tried with a real model once. So it has a page of its own, and the other pages are about Pi and OpenCode.
+
 ## Both at once
 
-They don't get in each other's way, and they don't share anything. A session in Pi can't be searched from OpenCode.
+Pi and OpenCode don't get in each other's way, and they don't share anything. A session in Pi can't be searched from OpenCode.
 
 ## Another agent
 

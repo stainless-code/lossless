@@ -1,0 +1,191 @@
+---
+title: Lossless in the DeepSeek harness
+sidebar:
+  label: In the DeepSeek harness
+seo:
+  title: "DeepSeek harness (dsh): keep and search the whole session"
+description: A plugin for dsh that keeps every message and writes the summaries of a compaction. What it costs, how long it waits, and what one real run showed.
+search:
+  boost: 3
+  keywords: ["deepseek", "dsh", "deepseek-lossless", "deepseek harness", "deepseek-flash", "deepseek-v4-pro", "compaction", "/compact", "cordis.patch.yml", "context window", "waiting", "cost"]
+related:
+  - /agents
+  - /start/cost
+  - /concepts/summaries
+  - /concepts/what-is-kept
+---
+
+`deepseek-lossless` is a plugin for the DeepSeek harness, `dsh`. It keeps every message of a session, word for word, in a file on your computer. When the harness compacts, it gets the summaries of Lossless, and your agent can still read what was taken out.
+
+**The harness is a developer preview, and so is this plugin.** It was tested with `dsh` 0.4.0-rc.2. With a real model it was tried once, in [one made-up conversation](#what-one-real-run-showed). Everything else here was tried with a stand-in that answers in place of a model.
+
+**A long session costs more with it than without.** Read [what it costs](#what-it-costs) before you install it.
+
+## Install it
+
+You need `dsh` 0.4.0-rc.2 and `pnpm`.
+
+```sh
+dsh plugin --profile web add deepseek-lossless
+```
+
+Use the name of your own profile instead of `web`. The plugin works from the next start on, in new sessions and in old ones. An old session is kept from its first message, the next time you open it.
+
+A later 0.4.0 is accepted as well, but not tested. Any other version of `dsh` skips the plugin, and says so when it starts.
+
+## See that it works
+
+Type `/lcm status` in the web client. It says what is kept of this session and where, who wrote the summaries of its compactions, and what has gone wrong since `dsh` started. The harness has no place where a plugin can show a problem by itself, so this is where you look.
+
+`dsh headless` and `dsh acp` take no commands. Messages are kept there, too.
+
+## Ask for something it forgot
+
+```text
+Look it up in our session: which port did we give staging, and why?
+```
+
+Your agent has four tools for that. They read only the session that calls them.
+
+| Tool | What it does |
+| --- | --- |
+| `lcm_grep` | Searches all messages of this session, also those that were compacted |
+| `lcm_describe` | Shows what a summary covers, and what it costs to read that |
+| `lcm_expand` | Reads the messages behind a summary, or one message |
+| `lcm_expand_query` | Lets the model look something up in a conversation of its own, with up to 6 requests, and returns the answer |
+
+The preset `chat` allows only web tools, so there the agent gets the summaries without these. For past sessions, the harness has tools of its own, `dsh-tool-session-query`, which you turn on yourself.
+
+## What happens when the harness compacts
+
+The harness decides when, and Lossless doesn't make it earlier. When it asks a model for a summary, the plugin answers with the ones that it has, and writes those that are missing. Each message is summarized once. After that, only its summary can be merged with others. The harness on its own summarizes its last summary again each time.
+
+`/compact` gets the same summaries.
+
+**Sometimes the harness still writes its own summary,** as if the plugin weren't there. That happens when:
+
+- there is too little to summarize,
+- too much is missing at once, for example after a late install into a long session,
+- a summary can't be written, or
+- the summaries would be far too long.
+
+The plugin never hands over a summary with a hole in it. What it has written is kept for the next time.
+
+## How long you wait
+
+Old messages are summarized while you go on, from 70% of the way to a compaction. The newest ones are left for the compaction itself: 20,000 to 40,000 tokens in a large context, and fewer in a small one. For these, you wait.
+
+In the run with a real model, the three compactions took 41, 45 and 31 seconds. Its turns followed each other without a pause, so there was hardly any time to summarize ahead. With pauses it should be less, but nobody has measured that.
+
+`dsh --profile headless` ends with its answer, so nothing is summarized ahead there.
+
+If you have told the harness to compact earlier than it does by itself, lower `prepareAt`, too.
+
+## What it costs
+
+The plugin sends the old messages to a model in many small requests, and those are paid in full. The harness alone asks once for each compaction, and mostly pays the low price for text from the cache.
+
+This is an estimate for one very long session, with 2.1 million tokens in a context of 1 million, and two compactions. It counts only the summaries, in USD:
+
+| Model | With Lossless | Alone |
+| --- | ---: | ---: |
+| `deepseek-flash` | about 0.60 | 0.01 |
+| `deepseek-v4-pro` | about 2.20 | 0.07 |
+
+The conversation comes on top, and costs the same on both sides, here about 1.25 and 8.20. The requests were counted with a stand-in. The prices are from [DeepSeek's list](https://api-docs.deepseek.com/quick_start/pricing) of 31 December 2026, outside the peak hours, when everything costs twice as much. How long the model thinks for a summary was assumed.
+
+A session that stays below 70% of the way to a compaction pays for no summaries, unless you type `/compact`. In a context of 1 million tokens, they begin at 630,000. What every session has more are about 1,000 tokens in each request, for the tools. Most of these come from the cache.
+
+### How to pay less
+
+- **On `deepseek-v4-pro`, let `deepseek-flash` write the summaries.** In the estimate, that is 0.55 instead of 2.12. Nobody has tried a second model with a real one yet. [The settings](#what-you-can-change) show how to name it.
+- **Set `prepareAt` to `1`.** Then nothing is summarized ahead. In a long session, too much is missing at the compaction, so the harness writes its own summary. The messages are still kept, and your agent can search them.
+
+## What one real run showed
+
+On 1 January 2027, `deepseek-flash` had a made-up conversation about code, with 49 turns. The context was set to 131,072 tokens, so that it had to compact. After that, it got 36 questions about the conversation, first without tools and then with them.
+
+- The harness compacted three times, each time with the summaries of Lossless. The provider refused no request.
+- **33 of 36 answers were right from the context alone, and 36 of 36 with the tools.** The three that were missing had been lost in a compaction, and the tools found them.
+- The session cost 0.14 dollars. Half of that was for 97 requests for summaries.
+
+**It doesn't show that Lossless is better than the harness alone.** The harness alone had 31 of 36 right, for 0.04 dollars. But the model read only parts of the long outputs there, so that session never got long enough to compact. The five wrong answers were about parts that it hadn't read. The two runs can't be compared.
+
+One conversation says little about how good the summaries are in general. Not tried with a real model:
+
+- `deepseek-v4-pro`, or any other model,
+- a second model for the summaries,
+- forks and subagents,
+- a full context of 1 million tokens,
+- the work of real people.
+
+## What is kept
+
+| | Kept |
+| --- | --- |
+| What you write, and what the model answers | Yes |
+| Tool calls and their results | Yes, in full, also when the harness shortens them later |
+| Pictures and files | Name and size. The harness has the content |
+| The thinking of the model, and the system prompt | No |
+
+Each session has one SQLite file in `~/.dsh/lossless`. When you delete a session in the harness, its file goes, too.
+
+Keys and passwords of known kinds are masked in what goes to a model for a summary, and in what the tools return. The file itself keeps them.
+
+If a message can't be stored, the session goes on, and the plugin tries again. The reason is in `/lcm status`, and in the terminal where `dsh` runs.
+
+## The commands
+
+| Command | What it does |
+| --- | --- |
+| `/lcm status` | What is kept, who wrote the summaries, and what went wrong |
+| `/lcm export [file]` | Writes this session to a file, not masked |
+| `/lcm import <file>` | Takes such a file into a new session, where your agent can search it |
+| `/lcm gc` | Lists the files of sessions that were deleted while the plugin wasn't running |
+| `/lcm gc --apply` | Exports what was listed, and then deletes it |
+
+`/lcm gc` takes only files of which it is certain that the session was deleted. It says how many others there are, and why it keeps them. The exports stay beside the stored sessions until you delete them.
+
+## What you can change
+
+You can leave all of this alone. The settings go into the `cordis.patch.yml` of your profile. For the profile `web`, that is `~/.dsh/profiles/web/cordis.patch.yml`. If only `[]` stands below the comments there, put this in its place:
+
+```yaml title="cordis.patch.yml"
+- id: deepseek-lossless
+  config:
+    summarizer: [deepseek-official/deepseek-flash]
+```
+
+| Key | To begin with | What it does |
+| --- | --- | --- |
+| `summarizer` | `["auto"]` | The models that write the summaries, as `provider/model`, tried in order. `auto` is the model of the session, or the one that the harness is set to compact with |
+| `prepareAt` | `0.7` | From which share of the way to a compaction summaries are written ahead. `1` turns that off |
+| `summaryTokens` | `1500` | How long the summaries of one compaction should be together. They can get four times as long |
+| `summarizerTokensPerCall` | `60000` | How many tokens one request for a summary may cost |
+| `summarizerTokensPerPass` | `250000` | The same for all requests of one compaction, or of one part that is written ahead |
+| `mechanicalTools` | `[]` | Tools whose results are shortened by a rule, without a model |
+| `sidecarDir` | `~/.dsh/lossless` | The folder with the files. With `DSH_HOME` set, it is `lossless` in there |
+
+## Remove it
+
+End `dsh`, and then type this for each profile that has the plugin:
+
+```sh
+dsh plugin --profile web remove deepseek-lossless
+```
+
+The harness writes its own summaries again. A setting for the plugin in `cordis.patch.yml` does no harm and can stay.
+
+**Your old sessions still open and go on.** A session that was compacted with Lossless keeps that summary until the harness compacts it the next time. The summary usually names the `lcm_*` tools. They are gone then, so your agent can't read the messages behind it with them any more. The harness still has the whole conversation in its own log.
+
+**What was stored stays on your disk,** in `~/.dsh/lossless` or in the folder that you have set. These are your conversations in plain text, and the exports that you gave no name. Without the plugin, nothing is added there. When you delete a session in the harness then, its file stays.
+
+If you don't need them any more, delete the folder yourself. Don't do it while another profile still uses the plugin. If you chose the folder with `sidecarDir`, look first whether other files are in it, too.
+
+If you keep the folder and add the plugin again, the summaries that you paid for are still there. What was said in the meantime is stored the next time you open that session.
+
+## Where it has limits
+
+- **Not tried on Windows.** On macOS, only the tests ran.
+- **The harness writes its own log more often.** With a model that answers at once, 30 tool calls in a row took about half a second longer, and the log grew by 12%.
+- **Names of sessions that differ only in capital letters.** On macOS and Windows, `dsh` can write only one of them. This can happen only with `--session-id`. The plugin says so, and stores the other one when that session ends.

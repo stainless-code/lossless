@@ -3,7 +3,7 @@ export interface Faq {
   /** Markdown with links and code. */
   answer: string;
   /** The agent, when it is about one of them only. The other one's skill leaves it out. */
-  about?: "Pi" | "OpenCode";
+  about?: "Pi" | "OpenCode" | "DeepSeek";
   /** For a person only, or the rest of the skill says it already. */
   notInSkills?: true;
 }
@@ -76,6 +76,24 @@ export const FAQS: readonly Faq[] = [
     about: "OpenCode",
     answer:
       "No. It needs OpenCode v2, whose plugins can change what goes to the model. `opencode --version` says which one you have.",
+  },
+  {
+    question: "Does it work in the DeepSeek harness?",
+    about: "DeepSeek",
+    answer:
+      "Yes, as a preview: `deepseek-lossless` was tested with `dsh` 0.4.0-rc.2, and with a real model in one made-up conversation. Other versions of `dsh` skip it. A long session costs more with it than without. [Lossless in the DeepSeek harness](/agents/deepseek) has what that run showed, and what it didn’t.",
+  },
+  {
+    question: "Why does a compaction in `dsh` take so long?",
+    about: "DeepSeek",
+    answer:
+      "The newest messages are summarized only then, and you wait for that. In the one run with a real model, it took 41, 45 and 31 seconds. What is older is summarized while you go on. [How long you wait](/agents/deepseek#how-long-you-wait) says from when.",
+  },
+  {
+    question: "Why did `dsh` write a summary itself?",
+    about: "DeepSeek",
+    answer:
+      "Lossless never hands over a summary with a hole in it. When one can’t be written, or too much is missing at once, the harness writes its own, as without the plugin. `/lcm status` says who wrote which. Your messages are kept either way.",
   },
   {
     question: "Does Lossless change my session?",

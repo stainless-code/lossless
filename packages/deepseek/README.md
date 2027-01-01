@@ -17,7 +17,7 @@ a summarizer in many small requests, and those are paid in full, while the harne
 each compaction and mostly pays the low price for cached input.
 
 An estimate for one very long session: 2.1 million tokens in a window of 1 million, with two
-compactions. Only what the summaries cost, in US dollars:
+compactions. Only what the summaries cost, in USD:
 
 | Model             | The harness alone | With the plugin |
 | ----------------- | ----------------- | --------------- |
@@ -44,8 +44,8 @@ A session that stays below 70% of the way to a compaction pays for no summaries,
 million tokens the harness compacts at 900,000, so they begin at 630,000. What every session has more
 are about 1,000 tokens in each request, which describe the tools, and mostly come from the cache.
 
-What you get for it: the agent can read every word again that was taken out of its context, no message
-is summarized over and over again, and in a large window most of the summaries are there before a
+What you get for it: the agent can read every word again that was taken out of its context. No message
+is summarized over and over again. In a large window, most of the summaries are there before a
 compaction needs them.
 
 How to pay less:
@@ -66,7 +66,9 @@ its peak hours. In peak hours everything costs twice as much.
 
 Assumed, not measured: 600 tokens of thinking for each request of the plugin, and summaries of 400
 tokens ($0.55 and $2.12) or of 15% of what they stand for ($0.62 and $2.34). For the harness, 6,000
-output tokens for each request. The harness finds its input in the cache but for the newest messages,
+output tokens for each request.
+
+The harness finds its input in the cache but for the newest messages,
 the plugin finds nothing there. If a model thinks much longer, it costs more: at the limit of every
 answer, an earlier count with 788 requests came to $2.97 and $10.17. The price of the conversation
 counts all its new tokens as input.
@@ -153,7 +155,9 @@ A message is stored once the harness has it on its own disk. When you delete a s
 harness, its file goes too.
 
 If the messages cannot be stored, the session goes on. The reason appears once in the terminal
-where `dsh` runs and in `/lcm status`, and the plugin tries again after a pause. Later it reads
+where `dsh` runs and in `/lcm status`, and the plugin tries again after a pause.
+
+Later it reads
 what is missing from the harness's own log. If the fault lasts until `dsh` ends, that happens the
 next time you open the session, so the file of a session that you never open again stays
 incomplete. The plugin also says so when a new version of the harness writes messages in a way
@@ -163,7 +167,9 @@ that this version does not know.
 
 The harness decides when to compact, and what. The plugin does not make it compact earlier. When it asks a model for a summary, the plugin
 answers instead: with the summaries it already has, and with new ones for the messages that none
-of them tells of yet. A message goes to a summarizer once. Later only its summary can be merged
+of them tells of yet.
+
+A message goes to a summarizer once. Later only its summary can be merged
 with others, while the harness on its own summarizes its last summary again every time. The recent messages that the harness quotes beside the
 summary stay as they are.
 
@@ -172,7 +178,7 @@ gets the same summaries.
 
 ### Forks, side chats and subagents
 
-A session that begins as a copy of another one also gets the summaries of what it copied, so
+A session that begins as a copy of another one also gets the summaries of what it copied. So
 they are not paid for twice, and the ids in its text lead to the right ones. The harness does not
 always say where a copy comes from. The plugin then compares it with the other files, word for word
 and the newest first, for two seconds at most. If it finds none that fits, the copied summary stays
@@ -186,7 +192,9 @@ So that the harness does not have to wait, old messages are summarized while the
 goes on. This begins at 70% of the way to the compaction that the harness makes by itself, and
 goes on in the background, one part after the other. The newest messages, 20,000 to 40,000 tokens
 in a large context window and fewer in a small one, are left for the compaction. It summarizes them while you wait, which took 30 to 45 seconds in the
-[run with a real model](#tried-with-a-real-model). A model that fails is asked again three times, then after ten
+[run with a real model](#tried-with-a-real-model).
+
+A model that fails is asked again three times, then after ten
 minutes, and the terminal says so once. A message that no model can summarize does not hold up the
 ones behind it. When a session is closed in the middle, the running part is finished and kept, as
 long as `dsh` itself goes on.
@@ -252,6 +260,7 @@ is what goes to a summarizer.
 `/lcm gc` takes a file only when it is certain that the session was deleted: its folder is gone,
 while the folder of its project is still the same one. So it takes nothing while the harness's
 folder is moved or not mounted, or when another machine or another home of `dsh` had the session too.
+
 A session with an empty or damaged log stays, and so does a copy that you made of a file. `/lcm gc`
 says how many files it keeps, and why. The export files lie beside the stored sessions and are not
 masked. `/lcm import` reads one into a new session. Delete them yourself if nothing should be left.
