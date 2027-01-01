@@ -81,7 +81,7 @@ export const FAQS: readonly Faq[] = [
     question: "Does it work in the DeepSeek harness?",
     about: "DeepSeek",
     answer:
-      "Yes, as a preview: `deepseek-lossless` was tested with `dsh` 0.4.0-rc.2, and with a real model in one made-up conversation. Other versions of `dsh` skip it. A long session costs more with it than without. [Lossless in the DeepSeek harness](/agents/deepseek) has what that run showed, and what it didn’t.",
+      "Yes, with `deepseek-lossless`, a plugin for `dsh` 0.4.0. It keeps every message of a session, writes the summaries when the harness compacts, and gives your agent the tools to read what was taken out. [Lossless in the DeepSeek harness](/agents/deepseek) shows how to install it, what it costs, and how it was tested.",
   },
   {
     question: "Why does a compaction in `dsh` take so long?",

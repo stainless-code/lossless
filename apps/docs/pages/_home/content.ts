@@ -34,7 +34,7 @@ export const twice = ({ twice: { alone, lossless }, asks }: Recording) => {
 export const choices = [
   {
     title: "Your agent",
-    text: "Pi, OpenCode v2, the DeepSeek harness as a preview, or an agent that you build yourself.",
+    text: "Pi, OpenCode v2, the DeepSeek harness, or an agent that you build yourself.",
     start: "One command to install",
     href: "/agents",
     link: "What each one gets",
@@ -113,26 +113,24 @@ export const asks = [
   },
 ];
 
-const count = (value: number): string => value.toLocaleString("en-US");
-
-export const facts = ({ calls }: Recording) => [
+export const facts = [
   {
-    title: "Summaries are model calls",
-    text: `The session above needed ${calls.count} of them, with ${count(calls.tokens)} tokens to read. With many tools, your bill usually goes up.`,
-    href: "/start/cost",
-    link: "What it costs",
-  },
-  {
-    title: "The words, not every picture",
-    text: "What was said is kept as it was. In OpenCode, pictures and attached files are kept by name only, and thinking isn’t kept.",
+    title: "Word for word",
+    text: "What you and your agent said is kept as it was. Nothing is rewritten, and every summary leads back to its messages.",
     href: "/concepts/what-is-kept",
-    link: "What is kept, and what isn’t",
+    link: "What is kept",
   },
   {
-    title: "The model has to ask",
-    text: "It gets the search and a note that it can use it. When it doesn’t think of it, tell it to look it up.",
+    title: "Your agent finds it by itself",
+    text: "It gets a search, and a note that it is there. You can also just say: look it up in our session.",
     href: "/guides/find-something",
     link: "What to type",
+  },
+  {
+    title: "Your model, your budget",
+    text: "You choose which model writes the summaries, also a cheaper one than you work with, and how much it may use.",
+    href: "/start/cost",
+    link: "What it costs",
   },
   {
     title: "Free",

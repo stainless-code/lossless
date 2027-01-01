@@ -56,8 +56,8 @@ const codeThemes = {
   <Stage>
     <h1 class="headline">{headline[0]} <span>{headline[1]}</span></h1>
     <p class="lead">
-      When a session in Pi or OpenCode gets too long, the old part becomes
-      short summaries. Your agent can still look up the exact words.
+      When a session in Pi, OpenCode or DeepSeek gets too long, the old part
+      becomes short summaries. Your agent can still look up the exact words.
     </p>
     <Install name="first"><a class="sc-key docs" href={docs}>Read the docs</a></Install>
   </Stage>
@@ -130,10 +130,10 @@ const codeThemes = {
     </section>
 
     <section>
-      <h2>What it costs, and what it leaves out</h2>
+      <h2>What you can count on</h2>
       <dl class="sc-plate">
         {
-          facts(recording).map(({ title: fact, text, href, link }) => (
+          facts.map(({ title: fact, text, href, link }) => (
             <div>
               <dt>{fact}</dt>
               <dd>

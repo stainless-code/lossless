@@ -14,11 +14,10 @@ export interface Agent {
   /** How the newest version gets there. Left out while nobody has tried it. */
   update?: string;
   page: string;
-  /** What to know before the command is typed. */
+  /** One short line under the command. Limits and costs are on its page. */
   first: string;
   /** What the link to its page says. */
   link: string;
-  isPreview?: true;
   /** The docs have a part for it where a step differs. The others have only their page. */
   hasParts?: true;
 }
@@ -53,9 +52,8 @@ export const agents = [
     package: "deepseek-lossless",
     install: "dsh plugin --profile web add deepseek-lossless",
     page: "/agents/deepseek",
-    first: "A preview. A long session costs more with it than without.",
-    link: "Read this first",
-    isPreview: true,
+    first: "For dsh, the harness of DeepSeek.",
+    link: "Lossless in DeepSeek",
   },
 ] as const satisfies readonly Agent[];
 

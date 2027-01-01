@@ -61,7 +61,7 @@ export const parts: Part[] = [
     name: "DeepSeek",
     state: "today",
     question: "Does it work in the DeepSeek harness?",
-    text: "As a preview, for a harness that is one itself. It was tried with a real model once, and a long session costs more with it.",
+    text: "In dsh, as a plugin. The harness decides when to make room, and Lossless writes the summaries.",
     page: "/agents/deepseek",
   },
   {
