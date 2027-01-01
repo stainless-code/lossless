@@ -111,6 +111,33 @@ The harness is a developer preview and changes often. This version was tested wi
 `dsh` 0.4.0-rc.2. Any later 0.4.0 is accepted too, but not tested. Older and newer versions of `dsh` skip the plugin
 and say so when they start.
 
+## Remove
+
+End `dsh`, then:
+
+```sh
+dsh plugin --profile web remove deepseek-lossless
+```
+
+Do this for each profile that has the plugin. `dsh` then writes the summaries of its compactions itself
+again. A setting for the plugin in `cordis.patch.yml` does no harm and can stay.
+
+**Your old sessions still open and go on.** A session that was compacted with the plugin keeps the
+summary it has. That summary usually names the `lcm_*` tools, which are gone, so the agent can no
+longer read the messages behind it with them. The next compaction by the harness replaces it with a
+summary of its own. The harness still has the whole conversation in its own log.
+
+**What was stored stays on your disk,** in `~/.dsh/lossless` (`$DSH_HOME/lossless` if you have set
+`DSH_HOME`), or in the folder that `sidecarDir` names. It is your conversations in plain text, and the
+exports that you gave no name. Without the plugin nothing more is added there, and a session that you
+delete in the harness keeps its file there.
+
+Delete the folder yourself if you do not need it any more, but not while another profile still uses
+the plugin. If you chose the folder with `sidecarDir`, look first whether it holds other files too.
+
+If you keep the folder and add the plugin again, the summaries you paid for are still there. What was
+said in the meantime is stored the next time you open that session.
+
 ## What is stored
 
 - What you write, what the model answers, each tool call and its full result, also when the
