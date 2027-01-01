@@ -1,5 +1,11 @@
 # lossless-core
 
+## 0.3.7
+
+### Patch Changes
+
+- 46f2de9: The size of a store counts the log beside it. `/lcm doctor` said "4 KB" for an open store of 724 KB.
+
 ## 0.3.6
 
 ### Patch Changes
