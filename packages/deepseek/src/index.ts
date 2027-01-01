@@ -55,7 +55,7 @@ export const Config: z<Config> = z.object({
     .min(1)
     .default(DEFAULT_SUMMARY_TOKENS)
     .description(
-      "Tokens that the summaries in one checkpoint should take together. At most it is twice as many.",
+      "Tokens that the summaries in one checkpoint should take together. At most it is four times as many.",
     ),
   prepareAt: z
     .number()
