@@ -110,15 +110,15 @@ You can also have the summaries written now, and not at 70 percent, with `/lossl
 
 <!-- end -->
 
-## Take it out again
+## Remove it
 
-<!-- page: agents/opencode#take-it-out-again -->
+<!-- page: agents/opencode#remove-it -->
 
 ```sh
 opencode plugin remove opencode-lossless
 ```
 
-OpenCode writes its own summaries again. If it has compacted a session with the ones of Lossless, those stay in that session. The files of Lossless stay in `~/.local/share/opencode/lossless` until you delete this folder. On Windows, it is in `%LOCALAPPDATA%\opencode\lossless`.
+OpenCode writes its own summaries again. If it has compacted a session with the ones of Lossless, those stay in that session. The files of Lossless stay, too, in case you come back. To delete them, [remove everything](https://stainless-code.com/lossless/guides/remove#delete-everything).
 
 <!-- end -->
 
