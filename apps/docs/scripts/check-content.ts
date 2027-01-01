@@ -11,6 +11,7 @@ import { join } from "node:path";
 
 import { FAQS } from "../components/seo/faqs";
 import { header, sidebar } from "../navigation";
+import { story } from "../pages/_signature/index";
 import { product } from "../product";
 import { withExamples } from "./examples";
 import { packageTexts, readPackageText, withPageTexts } from "./package-texts";
@@ -67,7 +68,7 @@ function wordProblems(text: string): string[] {
     ...found(/→/gu, "arrows"),
     ...found(WORDS, "words to replace"),
     ...found(SPEAKERS, "someone speaks for a group"),
-    ...found(product.notChosen, "names an object that isn't chosen"),
+    ...found(product.objectWords, "names the object of the home page"),
   ];
 }
 
@@ -187,7 +188,7 @@ for (const file of packageTexts()) {
 
 const listed = sidebar.flatMap(({ items }) => items);
 const inHeader = header.map(({ path }) => path).filter((path) => path !== "/");
-const OUTSIDE = new Set([...inHeader, "/brand"]);
+const OUTSIDE = new Set([...inHeader, "/brand", story.href]);
 /** A page of `content/`, or one that is made elsewhere, such as the changelog. */
 const isPage = (route: string): boolean =>
   pages.has(route) || OUTSIDE.has(route);
@@ -250,7 +251,7 @@ for (const file of [
     }
   }
   for (const problem of wordProblems(source)) {
-    if (problem.startsWith("names an object")) {
+    if (problem.startsWith("names the object")) {
       problems.push(`${file}: ${problem}`);
     }
   }

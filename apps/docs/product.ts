@@ -36,8 +36,8 @@ export interface Product {
   generated: readonly string[];
   /** Files and folders of the repository that link to this site. */
   linkedFrom: readonly string[];
-  /** Words of ideas for the object on the home page. While none is chosen, no text has one. */
-  notChosen: RegExp;
+  /** Words for the object on the home page. Only its own folder says what it is. */
+  objectWords: RegExp;
 }
 
 export const product = {
@@ -62,6 +62,6 @@ export const product = {
   marks: ["example"],
   generated: ["/reference/api/"],
   linkedFrom: ["README.md", "packages"],
-  notChosen:
-    /\b(?:aperture cards?|punch(?:ed)? cards?|microfilm|sliding press|compactus|drill cores?|core box(?:es)?|geologists?)\b/giu,
+  objectWords:
+    /\b(?:aperture cards?|punch(?:ed)? cards?|microfilm|sliding press(?:es)?|bookcases?|compactus|drill cores?|core box(?:es)?|geologists?)\b/giu,
 } as const satisfies Product;

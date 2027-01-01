@@ -35,7 +35,7 @@ description: How the published docs site (apps/docs) is written and checked, wit
 - The title is what people type into a search. A page has 80 to 160 characters of `description`, and an even number of `related` pages.
 - A new page goes into `navigation.ts`.
 - Where Pi and OpenCode differ, both stand in a `<View title="...">` under one `<Frameworks />`. Shared text stands before the views or under its own heading: what follows the last view counts to that view in the Markdown for agents.
-- The object on the home page lives in `pages/_signature/`. Nothing outside imports from a folder inside of it.
+- The object on the home page lives in `pages/_signature/`. Nothing outside imports from a folder inside of it, and no other text says what it is. Its still pictures and `public/home.png` are made by `bun pages/_signature/write-stills.ts` after a build. Make them again when the object, the scenes or the recording change, and build once more.
 
 ## Outputs and examples are recorded
 
