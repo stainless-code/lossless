@@ -1,6 +1,7 @@
 import { defineConfig, devices } from "@playwright/test";
 
-const PORT = 4321;
+/** Another one for a second worktree, so that nobody tries the site of somebody else. */
+const PORT = Number(process.env.TEST_PORT ?? 4321);
 
 /** Tries the built site: run `bun run build` first. */
 export default defineConfig({
