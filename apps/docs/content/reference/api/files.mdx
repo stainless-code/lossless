@@ -313,6 +313,7 @@ export declare const USED_RECENTLY = "used in the last 24 hours";
 export interface DbFootprint {
   path: string;
   name: string;
+  /** On the disk, with the log beside it. */
   sizeBytes: number;
   modifiedAt: number;
 }

@@ -1,0 +1,27 @@
+---
+title: Lossless 0.3.7
+seo:
+  title: Lossless 0.3.7, what changed
+description: "After a restart of Pi, a long session isn't sent whole again. Update, and there is nothing else to do."
+type: changelog
+slug: changelog/0-3-7
+date: 2027-01-01
+changelog:
+  version: 0.3.7
+---
+
+## Fixed
+
+- **Pi: after a restart, a long session isn't sent whole again.** Until now, the first request after each start had all the old messages in it once more, also after `/resume` and `/reload`. Only the next one was short again. In a session recorded with a stand-in model, that was about 108,000 tokens instead of 43,000, and nearly none of them came from the cache of the provider. Now the first request begins with the same summaries as the last one before.
+- **Pi: after `/tree`, the summaries of one branch don't take the place of messages of another one.** That could happen when both had a message with the same beginning at the same place.
+- **`/lcm doctor` counts all of a store.** It said "4 KB" for an open one of 724 KB.
+
+Update, and start Pi again. There is nothing else to do, and your sessions stay as they are. `opencode-lossless` has no new version, because the fault was only in Pi.
+
+## Packages
+
+| For | Package | Version |
+| --- | --- | --- |
+| Pi | `pi-lossless` | [0.1.18](https://github.com/stainless-code/lossless/releases/tag/pi-lossless%400.1.18) |
+| OpenCode | `opencode-lossless` | [0.1.16](https://github.com/stainless-code/lossless/releases/tag/opencode-lossless%400.1.16) |
+| Your own agent | `lossless-core` | [0.3.7](https://github.com/stainless-code/lossless/releases/tag/lossless-core%400.3.7) |

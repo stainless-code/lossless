@@ -43,6 +43,9 @@ export const AGENTS: Record<
 export const BROKEN = "opencode 0.1.11";
 
 export const NOTES: Readonly<Record<string, Note>> = {
+  "0.3.7": {
+    headline: "After a restart, a long session is not sent whole again",
+  },
   "0.3.6": {
     headline: "The packages name the code of others that they contain",
   },

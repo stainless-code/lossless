@@ -27,7 +27,7 @@ Your agent puts a request together and shows it to Lossless. That looks how full
 
 1. **Below 70%, it replaces nothing.** The model gets what it would get without Lossless.
 2. **From 70% on: it has summaries written**, in the background, while you go on. When they are ready, the next request has them in place of the old part. About 20,000 tokens at the end stay as they are.
-3. **After that: the same again.** While your agent runs, each request begins with the same summaries, until the context is 85% full. Then the old part is cut anew.
+3. **After that: the same again.** Each request begins with the same summaries, until the context is 85% full. In Pi, a restart changes nothing about that, from `pi-lossless` 0.1.18 on. Then the old part is cut anew.
 
 This is a session played in the real Pi: the request before the old part was replaced, and the one after.
 
