@@ -115,10 +115,10 @@ You can leave all of this alone. The settings are options of the plugin. They go
 - [Which model writes the summaries](/settings/summary-model): a cheaper one than that of your session.
 - [Only search, replace nothing](/settings/search-only): OpenCode goes on as before, and you get the search.
 
-## Take it out again
+## Remove it
 
 ```sh
 opencode plugin remove opencode-lossless
 ```
 
-OpenCode writes its own summaries again. If it has compacted a session with the ones of Lossless, those stay in that session. The files of Lossless stay in `~/.local/share/opencode/lossless` until you delete this folder. On Windows, it is in `%LOCALAPPDATA%\opencode\lossless`.
+OpenCode writes its own summaries again. If it has compacted a session with the ones of Lossless, those stay in that session. The files of Lossless stay, too, in case you come back. To delete them, [remove everything](/guides/remove#delete-everything).

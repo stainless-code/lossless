@@ -45,6 +45,19 @@ test("the search finds a message that a program printed", async ({ page }) => {
   ).toBeVisible();
 });
 
+for (const word of ["uninstall", "remove", "delete"])
+  test(`the search for "${word}" finds how to remove it`, async ({ page }) => {
+    await page.goto(at("/help"));
+    await page.keyboard.press("ControlOrMeta+k");
+    await page.keyboard.type(word);
+    await expect(
+      page
+        .getByRole("dialog")
+        .getByText("Remove it and delete everything")
+        .first(),
+    ).toBeVisible();
+  });
+
 test("the logo changes its steel", async ({ page }) => {
   await page.goto(at("/brand"));
   await page.getByRole("button", { name: "Milled" }).click();

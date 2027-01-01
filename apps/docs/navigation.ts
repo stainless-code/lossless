@@ -39,6 +39,7 @@ export const sidebar = [
       "/guides/secrets",
       "/guides/another-computer",
       "/guides/clean-up",
+      "/guides/remove",
     ],
   },
   {

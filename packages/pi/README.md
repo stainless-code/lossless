@@ -69,7 +69,7 @@ Found 1 match(es):
 [86b7cece] (user) #5 Staging runs on port 48213, the old shop still has 5432.
 ```
 
-That is your own message, word for word, and not a summary of it. `#5` is the summary that stands for it.
+That is your own message, word for word, and not a summary of it. `#5` is the small summary that stands for it.
 
 If the agent answers without looking, name the tool: "Use `lcm_grep`." And give it words that were in the message. All of them have to be in the same one, so two or three find more than a whole sentence. [The agent forgot something](https://stainless-code.com/lossless/guides/find-something) has more of this.
 
@@ -117,6 +117,8 @@ Fixed: src/money/round.ts cut off half a cent.
 It rounds now.
 ```
 
+Summary 18 was made of eight smaller ones. `#5`, from the search above, is one of them.
+
 `…` stands for lines about [parts of files that no model has read](https://stainless-code.com/lossless/concepts/summaries#when-a-message-is-very-long). The first lines tell the model that it can look things up. Each summary has a number, and the first and the last message that it stands for. `depth 1` means that it was made of smaller summaries.
 
 The conversation on your screen stays as it is, and this changes nothing in Pi's session file. `/lcm status` shows that it happened:
@@ -129,7 +131,7 @@ thresholds: swap 70% / recut 85%
 window: 128.0k (Pi's belief, uncorrected)
 ```
 
-`pinned at cut 24` means that 24 messages are replaced. This part stays the same from one request to the next, until the context reaches 85%.
+`pinned at cut 24` means that 24 messages are replaced. While Pi runs, this part stays the same from one request to the next, until the context reaches 85%.
 
 ### And Pi's own compaction?
 
@@ -151,15 +153,15 @@ This goes on over any number of compactions. Up to version 0.1.13, older summari
 
 <!-- end -->
 
-## Take it out again
+## Remove it
 
-<!-- page: agents/pi#take-it-out-again -->
+<!-- page: agents/pi#remove-it -->
 
 ```sh
 pi remove npm:pi-lossless
 ```
 
-Pi writes its own summaries again. If it has compacted a session with the ones of Lossless, those stay in that session. The files of Lossless stay, too, in case you come back. To remove them, delete the folder `~/.pi/agent/lcm`.
+Pi writes its own summaries again. If it has compacted a session with the ones of Lossless, those stay in that session. The files of Lossless stay, too, in case you come back. To delete them, [remove everything](https://stainless-code.com/lossless/guides/remove#delete-everything).
 
 <!-- end -->
 
