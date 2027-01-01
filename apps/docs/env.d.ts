@@ -7,6 +7,17 @@ declare module "*.astro" {
 /** The scripts run with Bun. This repo has no types for it, so here is what they use. */
 declare const Bun: {
   YAML: { parse(text: string): unknown };
+  build(options: {
+    entrypoints: string[];
+    format: "iife";
+    minify: boolean;
+    target: "browser";
+  }): Promise<{ outputs: { text(): Promise<string> }[] }>;
+  sleep(milliseconds: number): Promise<void>;
+  spawn(
+    command: string[],
+    options: { cwd: string; stderr: "ignore"; stdout: "ignore" },
+  ): { kill(): void };
   Glob: new (pattern: string) => { scanSync(folder: string): Iterable<string> };
 };
 

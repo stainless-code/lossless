@@ -1,0 +1,205 @@
+/** Plays the scenes of the home page on the press, and opens what the visitor asks for. */
+import { founds } from "../_home/scenes.ts";
+import type { Found, SceneId } from "../_home/scenes.ts";
+import { fontsOf, isCalm, startLoop } from "./loop.ts";
+import type { Loop } from "./loop.ts";
+import type { Press, Rect } from "./press.ts";
+import { blocks, sceneOf } from "./row.ts";
+import { openPose, poseOf } from "./scene.ts";
+import { between, viewOf } from "./view.ts";
+import type { View } from "./view.ts";
+
+/** How long the camera needs from one view to the next, in seconds. */
+const WAY = 0.9;
+const smooth = (share: number): number => share * share * (3 - 2 * share);
+
+export function startStage(stage: HTMLElement): () => void {
+  const find = <T extends Element = HTMLElement>(selector: string): T =>
+    stage.querySelector<T>(selector)!;
+  const all = <T extends HTMLElement = HTMLElement>(selector: string): T[] => [
+    ...stage.querySelectorAll<T>(selector),
+  ];
+  const canvas = find<HTMLCanvasElement>("canvas");
+  const value = find("[data-value]");
+  const topics = find("[data-topics]");
+  const status = find("[data-status]");
+  const plates = all("[data-plate]");
+  const sign = find("[data-sign]");
+  const fonts = fontsOf(canvas);
+  const gone = new AbortController();
+  const { signal } = gone;
+  const timers = new Set<number>();
+
+  let loop: Loop | undefined;
+  let now: SceneId = "ask";
+  let from: SceneId = "ask";
+  let way = 1;
+  /** What the press shows, also before it is there. */
+  let show = (_press: Press, _isCalm: boolean): void => {};
+
+  const viewNow = (): View => {
+    const width = canvas.clientWidth;
+    const to = viewOf(now, width);
+    return way >= 1 ? to : between(viewOf(from, width), to, smooth(way));
+  };
+  const put = (element: HTMLElement, rect: Rect): void => {
+    // Large enough for a finger, also where the plate is narrow.
+    const width = Math.max(rect.width, element === sign ? 0 : 24);
+    const left = rect.left - (width - rect.width) / 2;
+    element.style.translate = `${left.toFixed(1)}px ${rect.top.toFixed(1)}px`;
+    element.style.width = `${width.toFixed(1)}px`;
+    element.style.height = `${rect.height.toFixed(1)}px`;
+  };
+
+  const say = (text: string, sentence: string): void => {
+    find("[data-says]").textContent = sentence;
+    if (value.textContent === text) return;
+    value.textContent = text;
+    value.toggleAttribute("data-long", text.length > 8);
+    delete value.dataset.new;
+    value.offsetWidth;
+    value.dataset.new = "";
+  };
+  const press = (
+    selector: string,
+    isPressed: (button: HTMLElement) => boolean,
+  ): void => {
+    for (const button of all(selector))
+      button.setAttribute("aria-pressed", String(isPressed(button)));
+  };
+
+  /** What the press does now, and from where it is seen. */
+  const play = (id: SceneId, next: typeof show): void => {
+    if (id !== now) {
+      from = now;
+      now = id;
+      way = isCalm() ? 1 : 0;
+    }
+    show = next;
+    // The one of the two pictures that is nearer to it.
+    stage.dataset.moment = id === "fills" ? "fills" : "ask";
+    if (loop) show(loop.press, isCalm());
+    loop?.ask();
+  };
+  const showScene = (id: SceneId, byVisitor = false): void => {
+    const scene = sceneOf(id);
+    play(id, (object, calm) => {
+      if (id === "fills" && byVisitor && !calm) object.empty();
+      object.show(poseOf(scene, object.glass, fonts), calm);
+    });
+    press("[data-pick]", ({ dataset }) => dataset.pick === id);
+    press("[data-topic]", ({ dataset }) => dataset.topic === "0");
+    press("[data-plate]", () => false);
+    topics.toggleAttribute("data-off", id !== "ask");
+    for (const plate of plates)
+      plate.hidden = id !== "ask" && id !== "replaced";
+    find("[data-about]").textContent = scene.text;
+    say(scene.value, scene.says);
+    if (byVisitor)
+      status.textContent = `${scene.value} ${scene.says} ${scene.text}`;
+  };
+  const ask = (found: Found, topic: string): void => {
+    if (now !== "ask") showScene("ask");
+    play("ask", (object, calm) =>
+      object.show(poseOf(sceneOf("ask"), object.glass, fonts, found), calm),
+    );
+    press("[data-topic]", ({ dataset }) => dataset.topic === topic);
+    press("[data-plate]", () => false);
+    say(found.words, "word for word, from the message itself.");
+    status.textContent = `${found.question} ${found.text}`;
+  };
+  const open = (index: number): void => {
+    const { covers, summary } = blocks[index]!;
+    if (now !== "ask") showScene("ask");
+    play("ask", (object, calm) =>
+      object.show(openPose(sceneOf("ask"), object.glass, fonts, summary), calm),
+    );
+    press("[data-topic]", () => false);
+    press("[data-plate]", ({ dataset }) => dataset.plate === String(index));
+    const many = covers.length === 1 ? "message" : "messages";
+    say(
+      `#${summary}`,
+      `stands for ${covers.length} ${many}, and they are all still there.`,
+    );
+    status.textContent = `Summary ${summary} stands for ${covers.length} ${many}. ${covers
+      .map((message) => find(`[data-message="${message}"]`).textContent)
+      .join(" ")}`;
+  };
+
+  const later = (run: () => void, after: number): void => {
+    timers.add(window.setTimeout(run, after));
+  };
+  const takeOver = (): void => {
+    for (const timer of timers) clearTimeout(timer);
+    timers.clear();
+  };
+  stage.addEventListener(
+    "click",
+    ({ target }) => {
+      const button = (target as Element).closest<HTMLElement>(
+        "[data-pick], [data-topic], [data-plate]",
+      );
+      if (!button) return;
+      takeOver();
+      const { pick, plate, topic } = button.dataset;
+      if (pick) showScene(pick as SceneId, true);
+      else if (topic) ask(founds[Number(topic)]!, topic);
+      else open(Number(plate));
+    },
+    { signal },
+  );
+
+  const isReplay = stage.dataset.moment !== undefined;
+  showScene(isReplay ? "fills" : "ask");
+  from = now;
+  way = 1;
+
+  const start = async (): Promise<void> => {
+    loop = await startLoop(
+      canvas,
+      signal,
+      (object, seconds) => {
+        way = Math.min(way + seconds / WAY, 1);
+        const view = viewNow();
+        plates.forEach((plate, index) =>
+          put(plate, object.plateAt(index, view)),
+        );
+        put(sign, object.signAt(view));
+        // The first picture is there: it is the same as the one below it.
+        stage.dataset.ready = "";
+        return { view, isMoving: way < 1 };
+      },
+      (object) => show(object, true),
+    );
+    // Without it, the picture of the answer stays, and the words still change.
+    if (!loop && !signal.aborted) {
+      stage.dataset.flat = "";
+      if (isReplay && timers.size === 0 && now === "fills") showScene("ask");
+      return;
+    }
+    if (!isReplay || now !== "fills") return;
+    later(() => showScene("replaced"), 1100);
+    later(() => showScene("ask"), 3900);
+  };
+  canvas.addEventListener(
+    "webglcontextlost",
+    () => {
+      loop?.stop();
+      loop = undefined;
+      stage.dataset.flat = "";
+      delete stage.dataset.ready;
+    },
+    { signal },
+  );
+  // First the page, then the press.
+  const idle = window.requestIdleCallback ?? ((run) => setTimeout(run, 200));
+  const begin = (): void => void idle(() => void start(), { timeout: 1500 });
+  if (document.readyState === "complete") begin();
+  else addEventListener("load", begin, { once: true, signal });
+
+  return () => {
+    gone.abort();
+    takeOver();
+    loop?.stop();
+  };
+}

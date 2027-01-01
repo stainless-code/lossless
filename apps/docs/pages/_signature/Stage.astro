@@ -1,45 +1,49 @@
 ---
 /**
- * The first screen of the home page: the object, the words beside it, and what came back.
- * The server draws the last moment of the replay, so that the picture says everything
- * without a script. With one, it goes through the moments before, and then waits.
+ * The first screen of the home page: the press, the words beside it, and what came back.
+ * Until the press is there, and where a browser can't draw it, a picture of the same
+ * moment stands in its place. Everything it shows is here as text, too.
  */
-import { founds, recording, scenes } from "../_home/scenes.ts";
-import { placesOf, threadOf } from "./placeholder/layout.ts";
-import type { StageData } from "./placeholder/stage.ts";
+import { recording, scenes } from "../_home/scenes.ts";
+import Plate from "./Plate.astro";
+import { blocks } from "./row.ts";
 import Still from "./Still.astro";
 
-const [start] = scenes;
 const last = scenes.find(({ id }) => id === "ask")!;
-
-const foundFor = (scene: (typeof scenes)[number], found = scene.found) =>
-  found && {
-    ...found,
-    thread: threadOf(scene, found.line, found.summary),
-  };
-const data: StageData = {
-  scenes: scenes.map((scene) => ({
-    id: scene.id,
-    text: scene.text,
-    value: scene.value,
-    says: scene.says,
-    sides: scene.sides,
-    full: Math.round((scene.tokens / recording.window) * 100),
-    places: placesOf(scene),
-    found: foundFor(scene),
-  })),
-  founds: founds.map((found) => foundFor(last, found)!),
-};
 const topics = ["the port", "the refund rule", "the failing test"];
+const roles = { agent: "Agent", read: "File", user: "You" } as const;
 ---
 
 <section aria-label="A session, replayed" class="stage" data-stage>
-  <div class="object"><Still scene={last} start={start} /></div>
+  <div class="object">
+    <Still />
+    <canvas
+      aria-label="A row of steel bookcases on rails, one for each part of a session. The old ones close up behind three numbered summaries, the last ones stay open. When somebody asks, the row opens at the message that has the words."
+      role="img"></canvas>
+    {
+      blocks.map(({ covers, summary, title }, index) => (
+        <button
+          aria-pressed="false"
+          class="front"
+          data-plate={index}
+          hidden
+          type="button"
+        >
+          <span class="sr-only">
+            Open summary {summary}: {title} {covers.length}{" "}
+            {covers.length === 1 ? "message" : "messages"}
+          </span>
+        </button>
+      ))
+    }
+    <i aria-hidden="true" class="sign" data-sign></i>
+  </div>
   <script is:inline>
     if (!matchMedia("(prefers-reduced-motion: reduce)").matches) {
-      document.querySelector("[data-desk]").dataset.start = "";
+      document.querySelector("[data-stage]").dataset.moment = "fills";
     }
   </script>
+  <div class="maker"><Plate /></div>
   <div class="row">
     <div class="words"><slot /></div>
     <div class="desk-side">
@@ -57,7 +61,7 @@ const topics = ["the port", "the refund rule", "the failing test"];
         }
       </div>
       <p class="about" data-about>{last.text}</p>
-      <div aria-label="Ask for" class="topics" role="group">
+      <div aria-label="Ask for" class="topics" data-topics role="group">
         <span aria-hidden="true">Ask for</span>
         {
           topics.map((topic, index) => (
@@ -79,19 +83,40 @@ const topics = ["the port", "the refund rule", "the failing test"];
       <p class="sr-only" data-status role="status"></p>
     </div>
   </div>
-  <script
-    data-scenes
-    is:inline
-    set:html={JSON.stringify(data).replaceAll("<", "\\u003c")}
-    type="application/json"
-  />
+  <div class="sr-only">
+    <p>The whole session:</p>
+    <ol>
+      {
+        recording.rows.map(({ id, role, text }) => (
+          <li data-message={id.slice(1)}>
+            {roles[role]}: {text}
+          </li>
+        ))
+      }
+    </ol>
+    <p>What the model gets after the old part was replaced:</p>
+    <ul>
+      {
+        blocks.map(({ covers, summary, title }) => (
+          <li>
+            Summary {summary}, for{" "}
+            {covers.length === 1
+              ? `message ${covers[0]}`
+              : `messages ${covers[0]} to ${covers.at(-1)}`}
+            : {title}
+          </li>
+        ))
+      }
+      <li>The last messages, whole</li>
+    </ul>
+  </div>
 </section>
 
 <style>
   .stage {
     --edge: max(var(--gutter), (100vw - 85rem) / 2);
-    /* The height of the header and the words. */
-    --taken: 25.25rem;
+    /* The height of the words, without the part that the press may cover. */
+    --taken: 15.5rem;
     position: relative;
     display: flex;
     flex-direction: column;
@@ -101,23 +126,68 @@ const topics = ["the port", "the refund rule", "the failing test"];
     overflow: clip;
   }
 
+  /* The press. Its picture and its scene scale with the height of this box. */
   .object {
     position: absolute;
-    top: 4.75rem;
-    left: 50%;
-    perspective: 130rem;
-    perspective-origin: 50% 30%;
-    translate: -46% 0;
-    /* As large as the words below and the sides leave room for. */
-    scale: clamp(
-      0.58,
-      min(
-        tan(atan2(max(100svh, 41rem) - var(--taken), 31rem)),
-        tan(atan2(100vw, 86rem))
-      ),
-      1.25
-    );
-    transform-origin: top;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: min(max(100svh, 41rem) - var(--taken), 47vw, 64rem);
+    /* The floor and its shadow go on below the picture. */
+    mask-image: linear-gradient(#000 94%, transparent);
+  }
+
+  canvas {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    visibility: hidden;
+  }
+
+  .stage[data-ready] canvas {
+    visibility: visible;
+  }
+
+  .stage[data-ready] .object > :global(.still) {
+    visibility: hidden;
+  }
+
+  /* Over the plates of the summaries, wherever they are. */
+  .front,
+  .sign {
+    position: absolute;
+    top: 0;
+    left: 0;
+  }
+
+  .front {
+    border-radius: 0.5rem;
+    cursor: pointer;
+  }
+
+  .front:hover {
+    box-shadow: inset 0 0 0 2px var(--sc-mark);
+  }
+
+  .front:focus-visible {
+    outline: 3px solid var(--blume-accent);
+    outline-offset: 2px;
+  }
+
+  .sign {
+    pointer-events: none;
+  }
+
+  .stage:not([data-ready]) .front {
+    display: none;
+  }
+
+  /* Riveted beside the press where there is room, below the keys where there isn't. */
+  .maker {
+    position: absolute;
+    top: 6.5rem;
+    left: var(--edge);
   }
 
   .row {
@@ -244,11 +314,11 @@ const topics = ["the port", "the refund rule", "the failing test"];
   /* A laptop: the command to install has to be on the first screen. */
   @media (min-width: 77.01rem) and (max-height: 52rem) {
     .stage {
-      --taken: 22.25rem;
+      --taken: 13.25rem;
     }
 
-    .object {
-      top: 4rem;
+    .maker {
+      top: 5rem;
     }
 
     .row {
@@ -268,6 +338,19 @@ const topics = ["the port", "the refund rule", "the failing test"];
     }
   }
 
+  /* The buttons below the headline need two lines. */
+  @media (min-width: 77.01rem) and (max-width: 79rem) {
+    .stage {
+      --taken: 19rem;
+    }
+  }
+
+  @media (min-width: 77.01rem) and (max-width: 79rem) and (max-height: 52rem) {
+    .stage {
+      --taken: 16.75rem;
+    }
+  }
+
   /* The headline, the object, what came back, and then the rest. */
   @media (max-width: 77rem) {
     .stage {
@@ -279,11 +362,18 @@ const topics = ["the port", "the refund rule", "the failing test"];
     }
 
     .object {
-      position: static;
+      position: relative;
       order: 2;
-      perspective: 60rem;
-      translate: none;
-      scale: none;
+      width: auto;
+      height: min(84vw, 36rem);
+      mask-image: linear-gradient(#000 84%, transparent);
+      margin-inline: calc(-1 * var(--gutter));
+    }
+
+    .maker {
+      position: static;
+      order: 9;
+      margin-top: 0.5rem;
     }
 
     .row,
@@ -363,7 +453,7 @@ const topics = ["the port", "the refund rule", "the failing test"];
 </style>
 
 <script>
-  import { startStage } from "./placeholder/stage.ts";
+  import { startStage } from "./stage.ts";
 
   let stop: (() => void) | undefined;
   document.addEventListener("astro:page-load", () => {

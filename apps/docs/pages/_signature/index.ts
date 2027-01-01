@@ -1,7 +1,8 @@
 /**
- * What others need to know about the object that stands for the product. It isn't chosen
- * yet. When it is, only this folder changes: these facts, `Stage.astro` for the home page
- * and `Still.astro` for a picture of it. Nobody outside imports from a folder in here.
+ * What others need to know about the object that stands for the product: these facts,
+ * `Stage.astro` for the home page, `Story.astro` for the page about it, and
+ * `RoadmapDrawing.astro`. Nobody outside imports from a folder in here, and no text
+ * outside says what it is.
  */
 interface Picture {
   src: string;
@@ -10,14 +11,27 @@ interface Picture {
   height: number;
 }
 
-/** The page that tells where the object comes from. No link and no address without one. */
-export const story: null | { href: string; label: string } = null;
+/** The page that tells where the object comes from. */
+export const story: {
+  href: string;
+  /** On a link to it. */
+  label: string;
+  /** For search results. */
+  title: string;
+  description: string;
+} = {
+  href: "/story",
+  label: "The story behind it",
+  title: "The story behind the sliding press of Lossless",
+  description:
+    "Why a row of steel bookcases stands for Lossless: a full library in 1886, a sum by Gladstone from 1890, an idea that was wrong, and one open aisle.",
+};
 
 /** For shared links. */
 export const share: { home: Picture } = {
   home: {
     src: "/home.png",
-    alt: "On the left a whole session. On the right what the model gets: three summaries, the last messages, and the exact words that somebody asked for.",
+    alt: "A row of steel bookcases on rails. The old ones are closed behind numbered summaries. One aisle is open, with the exact words that somebody asked for.",
     width: 1200,
     height: 630,
   },

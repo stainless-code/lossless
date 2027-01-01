@@ -20,10 +20,12 @@
     "validate": "blume validate"
   },
   "dependencies": {
-    "blume": "2.3.2"
+    "blume": "2.3.2",
+    "three": "0.187.0"
   },
   "devDependencies": {
     "@emnapi/runtime": "1.11.3",
-    "@playwright/test": "1.65.2"
+    "@playwright/test": "1.65.2",
+    "@types/three": "0.187.0"
   }
 }

@@ -1,5 +1,7 @@
 import { expect, test } from "@playwright/test";
+import type { Page } from "@playwright/test";
 
+import { story } from "../pages/_signature/index";
 import { product } from "../product";
 
 test.beforeEach(({ page }) => page.goto(`${product.base}/`));
@@ -65,4 +67,102 @@ test("the agent chosen here counts on the docs pages, too", async ({
   ).toBeVisible();
   await page.goto(`${product.base}/settings/when-to-replace`);
   await expect(page.getByRole("radio", { name: "OpenCode" })).toBeChecked();
+});
+
+/** Nothing is drawn without a graphics chip, and the computers of CI have none. */
+const allowSlow = (page: Page) =>
+  page.addInitScript(() => {
+    WebGL2RenderingContext.prototype.getExtension = () => null;
+  });
+const ready = (page: Page) =>
+  expect(page.locator("[data-stage]")).toHaveAttribute("data-ready", "", {
+    timeout: 15_000,
+  });
+
+test("the sign with the line is whole at every width", async ({ page }) => {
+  test.setTimeout(60_000);
+  await allowSlow(page);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.reload();
+  await ready(page);
+  await page.getByRole("button", { name: "It fills up" }).click();
+  for (const width of [320, 390, 768, 1100, 1233, 1440, 1920, 2560]) {
+    await page.setViewportSize({ width, height: 900 });
+    await expect
+      .poll(
+        async () => {
+          const box = await page.locator("[data-sign]").boundingBox();
+          return box !== null && box.x >= 0 && box.x + box.width <= width;
+        },
+        { message: `at ${width}`, timeout: 8000 },
+      )
+      .toBe(true);
+  }
+});
+
+test("on a phone, what moves is in sight when somebody asks", async ({
+  page,
+}) => {
+  await allowSlow(page);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.reload();
+  await ready(page);
+  const topic = page.getByRole("button", { name: "the refund rule" });
+  await topic.click();
+  await expect(topic).toBeInViewport();
+  await expect(page.locator("[data-stage] canvas")).toBeInViewport({
+    ratio: 0.85,
+  });
+});
+
+test("a summary opens from the keyboard, and says what is behind it", async ({
+  page,
+}) => {
+  await allowSlow(page);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.reload();
+  await ready(page);
+  const summary = page.getByRole("button", { name: /^Open summary 18/u });
+  await summary.focus();
+  await page.keyboard.press("Enter");
+  await expect(summary).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator("[data-got]")).toContainText("#18");
+  await expect(page.locator("[data-status]")).toContainText("port 48213");
+});
+
+test("without WebGL there is a picture, and the words still change", async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    HTMLCanvasElement.prototype.getContext = () => null;
+  });
+  await page.reload();
+  const stage = page.locator("[data-stage]");
+  await expect(stage).toHaveAttribute("data-flat", "", { timeout: 15_000 });
+  await expect(page.locator("[data-got]")).toContainText("48213");
+  const picture = await stage
+    .locator(".still")
+    .evaluate((still) => getComputedStyle(still).backgroundImage);
+  expect(picture).toContain("ask-wide-light");
+  await page.getByRole("button", { name: "Weeks of work" }).click();
+  await expect(page.locator("[data-got]")).toContainText("to 1");
+});
+
+test("the plate leads to the story, and the story follows the reader", async ({
+  page,
+}) => {
+  await page.getByRole("link", { name: story.label }).first().click();
+  await expect(page).toHaveURL(new RegExp(`${story.href}$`, "u"));
+  const chapters = page.getByRole("navigation", { name: "Chapters" });
+  await expect(chapters.getByRole("link").first()).toHaveAttribute(
+    "aria-current",
+    "step",
+  );
+  await chapters.getByRole("link").last().click();
+  await expect(chapters.getByRole("link").last()).toHaveAttribute(
+    "aria-current",
+    "step",
+  );
+  await expect(page.getByText("Sources:")).toBeInViewport();
 });
