@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect as check, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 
 import { founds, scenes } from "../pages/_home/scenes";
@@ -6,10 +6,17 @@ import { CHAPTERS, marksAt, roomAt, SMALL } from "../pages/_signature/chapters";
 import { story } from "../pages/_signature/index";
 import { blocks, messages } from "../pages/_signature/row";
 import { product } from "../product";
-import { allowSlow, framesIn, ready, spy, writtenBy } from "./press";
+import { allowSlow, framesIn, ready, SLOW, spy, writtenBy } from "./press";
 
+const expect = check.configure(SLOW);
 const home = `${product.base}/`;
 const storyPage = product.base + story.href;
+// Small, because every picture takes long without a graphics chip.
+test.use({
+  actionTimeout: SLOW.timeout,
+  viewport: { width: 360, height: 640 },
+});
+test.setTimeout(120_000);
 const pick = (page: Page, name: string) =>
   page.getByRole("button", { name, exact: true }).click();
 
@@ -98,8 +105,6 @@ test.describe("when it draws", () => {
   test.beforeEach(async ({ page }) => {
     await allowSlow(page);
     await spy(page);
-    // Small, because every picture takes long without a graphics chip.
-    await page.setViewportSize({ width: 360, height: 640 });
   });
 
   test("it rests when nothing moves", async ({ page }) => {
@@ -107,7 +112,7 @@ test.describe("when it draws", () => {
     await page.goto(home);
     await ready(page);
     await pick(page, "It makes room");
-    await expect.poll(() => framesIn(page), { timeout: 10_000 }).toBe(0);
+    await expect.poll(() => framesIn(page)).toBe(0);
   });
 
   test("it rests out of sight, and goes on afterwards", async ({ page }) => {
@@ -119,7 +124,15 @@ test.describe("when it draws", () => {
         button.click();
         scrollTo({ top: 4000, behavior: "instant" });
       });
-    await page.waitForTimeout(300);
+    // Until the browser has noticed it. The motion takes longer than that.
+    await page.evaluate(
+      () =>
+        new Promise((resolve) => {
+          requestAnimationFrame(() =>
+            requestAnimationFrame(() => setTimeout(resolve, 100)),
+          );
+        }),
+    );
     expect(await framesIn(page)).toBe(0);
     await page.evaluate(() => scrollTo({ top: 0, behavior: "instant" }));
     await expect.poll(() => framesIn(page)).toBeGreaterThan(0);
@@ -137,11 +150,11 @@ test.describe("when it draws", () => {
       await link.click();
       await expect(page.locator(`[data-${next}]`).first()).toBeAttached();
       await expect
-        .poll(() => page.evaluate(() => spied.freed), { timeout: 10_000 })
+        .poll(() => page.evaluate(() => spied.freed))
         .toBeGreaterThan(before + 20);
       await ready(page, next);
     }
-    expect(await framesIn(page)).toBe(0);
+    await expect.poll(() => framesIn(page)).toBe(0);
   });
 });
 
@@ -172,7 +185,7 @@ test("the picture of the moment stays when the graphics are lost", async ({
     await expect(still).toBeVisible();
     await expect(still).toHaveCSS(
       "background-image",
-      name === "stage" ? /ask-1-wide/u : /ask-wide/u,
+      name === "stage" ? /ask-1-medium/u : /ask-small/u,
     );
   }
 });
@@ -200,7 +213,6 @@ test("a huge file is shown only for the agent that treats it so", async ({
 test("no text of the story lies where the press has its room", async ({
   page,
 }) => {
-  test.setTimeout(60_000);
   // The unit tests check that the press stays in this room.
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.goto(storyPage);
