@@ -1,8 +1,8 @@
 ---
 title: Packages and versions
-description: The three packages, what each contains, and the versions of Node, Bun, Pi and OpenCode that they were tested with.
+description: The four packages, what each contains, and the versions of Node, Bun and the agents that they were tested with.
 search:
-  keywords: ["npm", "lossless-core", "pi-lossless", "opencode-lossless", "node version", "bun version", "compatibility", "requirements", "typebox", "import", "license", "licence", "MIT", "third-party notices"]
+  keywords: ["npm", "lossless-core", "pi-lossless", "opencode-lossless", "deepseek-lossless", "node version", "bun version", "compatibility", "requirements", "typebox", "import", "license", "licence", "MIT", "third-party notices"]
 related:
   - /engine/first-loop
   - /agents
@@ -14,9 +14,10 @@ related:
 | --- | --- | --- | --- |
 | [`pi-lossless`](https://www.npmjs.com/package/pi-lossless) | Pi | 0.1.18 | `pi install npm:pi-lossless` |
 | [`opencode-lossless`](https://www.npmjs.com/package/opencode-lossless) | OpenCode v2 | 0.1.16 | `opencode plugin add opencode-lossless` |
+| [`deepseek-lossless`](https://www.npmjs.com/package/deepseek-lossless) | [DeepSeek harness](/agents/deepseek), a preview | 0.1.0 | `dsh plugin --profile web add deepseek-lossless` |
 | [`lossless-core`](https://www.npmjs.com/package/lossless-core) | Your own agent | 0.3.7 | `npm install lossless-core` |
 
-For Pi and OpenCode, you don't install the engine. It is part of their packages.
+You install the engine only for your own agent. The other packages bring it along.
 
 ## What they need
 
@@ -26,6 +27,7 @@ For Pi and OpenCode, you don't install the engine. It is part of their packages.
 | Bun | 1.4 or later | 1.5.0 |
 | Pi | | 1.12.0 |
 | OpenCode | Version 2 | 2.7.0 |
+| DeepSeek harness | 0.4.0-rc.2 or a later 0.4.0, with Node 24.22.3 or a later 24, or 26.13.1 or later | 0.4.0-rc.2 |
 
 Lossless uses the SQLite that Node and Bun bring along, and that is why older versions don't work. Nothing has to be compiled.
 
@@ -47,10 +49,10 @@ Lossless has an MIT licence, also for work. The packages contain some code of ot
 | Package | What it contains |
 | --- | --- |
 | `pi-lossless`, `lossless-core` | From [Pi](https://github.com/earendil-works/pi): the patterns that find the size of the context in an error message |
-| `opencode-lossless` | [TypeBox](https://github.com/sinclairzx81/typebox), for the parameters of the tools |
+| `opencode-lossless`, `deepseek-lossless` | [TypeBox](https://github.com/sinclairzx81/typebox), for the parameters of the tools |
 
 If you build Lossless into a program and pass that on, take these notices along.
 
 ## A guide for your agent
 
-Each package has a folder `skills` with a short guide for coding agents: how it is installed, what the commands are called, and what is often done wrong. It belongs to the version that you have installed.
+Each package has a folder `skills`, except the one for the DeepSeek harness, with a short guide for coding agents: how it is installed, what the commands are called, and what is often done wrong. It belongs to the version that you have installed.

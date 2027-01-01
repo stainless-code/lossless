@@ -10,6 +10,10 @@ changelog:
   version: 0.3.7
 ---
 
+## New
+
+- **A first plugin for the DeepSeek harness, as a preview.** `deepseek-lossless` 0.1.0 keeps every message of a session in `dsh`, and writes the summaries when the harness compacts. A long session costs more with it than without, and it was tried with a real model once. [Its page](/agents/deepseek) has what that showed.
+
 ## Fixed
 
 - **Pi: after a restart, a long session isn't sent whole again.** Until now, the first request after each start had all the old messages in it once more, also after `/resume` and `/reload`. Only the next one was short again. In a session recorded with a stand-in model, that was about 108,000 tokens instead of 43,000, and nearly none of them came from the cache of the provider. Now the first request begins with the same summaries as the last one before.
@@ -24,4 +28,5 @@ Update, and start Pi again. There is nothing else to do, and your sessions stay 
 | --- | --- | --- |
 | Pi | `pi-lossless` | [0.1.18](https://github.com/stainless-code/lossless/releases/tag/pi-lossless%400.1.18) |
 | OpenCode | `opencode-lossless` | [0.1.16](https://github.com/stainless-code/lossless/releases/tag/opencode-lossless%400.1.16) |
+| DeepSeek harness | `deepseek-lossless` | [0.1.0](https://github.com/stainless-code/lossless/releases/tag/deepseek-lossless%400.1.0) |
 | Your own agent | `lossless-core` | [0.3.7](https://github.com/stainless-code/lossless/releases/tag/lossless-core%400.3.7) |

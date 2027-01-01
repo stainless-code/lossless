@@ -17,7 +17,7 @@ export const sidebar = [
   },
   {
     label: "Your agent",
-    items: ["/agents", "/agents/pi", "/agents/opencode"],
+    items: ["/agents", "/agents/pi", "/agents/opencode", "/agents/deepseek"],
   },
   {
     label: "What you choose",

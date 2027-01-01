@@ -57,6 +57,14 @@ export const parts: Part[] = [
     page: "/agents/opencode",
   },
   {
+    id: "deepseek",
+    name: "DeepSeek",
+    state: "today",
+    question: "Does it work in the DeepSeek harness?",
+    text: "As a preview, for a harness that is one itself. It was tried with a real model once, and a long session costs more with it.",
+    page: "/agents/deepseek",
+  },
+  {
     id: "earlier",
     name: "Earlier sessions",
     state: "today",

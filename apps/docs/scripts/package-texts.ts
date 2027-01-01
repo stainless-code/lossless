@@ -125,7 +125,7 @@ function ofOneView(body: string, file: string): string {
   const own = viewOf(file);
   const others = product.frameworks.filter((name) => name !== own).join("|");
   const isAbout = new RegExp(
-    `^(?:- \\*\\*[^*]*\\b(?:${others})\\b|\\| (?:${others}) \\|).*\\n?`,
+    `^(?:- \\*\\*[^*]*\\b(?:${others})\\b|\\| (?:${others}|DeepSeek harness) \\|).*\\n?`,
     "gmu",
   );
   return body
