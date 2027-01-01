@@ -35,7 +35,12 @@ test("publish surface: the manifest keeps every field Pi discovers the extension
   assert.equal(manifest.exports?.["."]?.types, manifest.main?.replace(/\.mjs$/, ".d.mts"));
   assert.ok(existsSync(join(PACKAGE_DIR, "src", "index.ts")));
   assert.equal(manifest.repository?.directory, "packages/pi");
-  assert.deepEqual((manifest.files ?? []).toSorted(), ["CHANGELOG.md", "dist", "skills"]);
+  assert.deepEqual((manifest.files ?? []).toSorted(), [
+    "CHANGELOG.md",
+    "THIRD-PARTY-NOTICES.txt",
+    "dist",
+    "skills",
+  ]);
   for (const name of ["README.md", "LICENSE", "CHANGELOG.md"]) {
     assert.ok(existsSync(join(PACKAGE_DIR, name)), `${name} is not in the package`);
   }
@@ -171,4 +176,24 @@ test("publish surface: the workspace root holds the toolchain, not a package's l
   for (const name of ["typescript", "vite-plus"]) {
     assert.ok(toolchain.includes(name), `the root's scripts run ${name}`);
   }
+});
+
+/** The packages whose code the last build took in. */
+function bundledPackages(): string[] {
+  const map = join(PACKAGE_DIR, "dist", "index.mjs.map");
+  if (!existsSync(map)) return [];
+  const { sources } = JSON.parse(readFileSync(map, "utf8")) as { sources: string[] };
+  const names = sources.flatMap(
+    (path) => /.*node_modules\/((?:@[^/]+\/)?[^/]+)/.exec(path)?.[1] ?? [],
+  );
+  return [...new Set(names)];
+}
+
+test("publish surface: whoever wrote code that is in the bundle is named, with the license", () => {
+  const notices = readFileSync(join(PACKAGE_DIR, "THIRD-PARTY-NOTICES.txt"), "utf8");
+  // The patterns in the engine's `overflow-window.ts` are Pi's. No source map tells that.
+  assert.ok(notices.includes("== pi, @earendil-works/pi-ai ("));
+  assert.ok(notices.includes("Copyright (c) 2026 Earendil Inc."));
+  assert.ok(notices.includes("Permission is hereby granted, free of charge"));
+  for (const name of bundledPackages()) assert.ok(notices.includes(`== ${name} (`), name);
 });

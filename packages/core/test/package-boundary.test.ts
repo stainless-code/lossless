@@ -73,7 +73,7 @@ test("package: the engine depends on its schema library and nothing else", () =>
 test("package: the engine is publishable, and ships dist plus the docs it owns", () => {
   assert.equal(manifest.name, "lossless-core");
   assert.equal(manifest.private, undefined);
-  assert.deepEqual(manifest.files, ["dist", "CHANGELOG.md", "skills"]);
+  assert.deepEqual(manifest.files, ["dist", "CHANGELOG.md", "THIRD-PARTY-NOTICES.txt", "skills"]);
   for (const name of ["README.md", "LICENSE", "CHANGELOG.md"]) {
     assert.ok(existsSync(join(PACKAGE_DIR, name)), `${name} is not in the package`);
   }
@@ -181,4 +181,24 @@ test("workspace: CI runs the tests on the oldest Node that every package allows"
     ) as Manifest;
     assert.equal(engines?.node, `>=${tested}`, dir);
   }
+});
+
+/** The packages whose code the last build took in. */
+function bundledPackages(): string[] {
+  const map = join(PACKAGE_DIR, "dist", "index.mjs.map");
+  if (!existsSync(map)) return [];
+  const { sources } = JSON.parse(readFileSync(map, "utf8")) as { sources: string[] };
+  const names = sources.flatMap(
+    (path) => /.*node_modules\/((?:@[^/]+\/)?[^/]+)/.exec(path)?.[1] ?? [],
+  );
+  return [...new Set(names)];
+}
+
+test("package: whoever wrote code that is in the bundle is named, with the license", () => {
+  const notices = readFileSync(join(PACKAGE_DIR, "THIRD-PARTY-NOTICES.txt"), "utf8");
+  // The patterns in the engine's `overflow-window.ts` are Pi's. No source map tells that.
+  assert.ok(notices.includes("== pi, @earendil-works/pi-ai ("));
+  assert.ok(notices.includes("Copyright (c) 2026 Earendil Inc."));
+  assert.ok(notices.includes("Permission is hereby granted, free of charge"));
+  for (const name of bundledPackages()) assert.ok(notices.includes(`== ${name} (`), name);
 });
