@@ -28,7 +28,12 @@ test("publish surface: the manifest names the built entry and its own docs", () 
   assert.equal(manifest.exports?.["."]?.default, manifest.main);
   assert.equal(manifest.exports?.["."]?.types, "./dist/index.d.mts");
   assert.equal(manifest.repository?.directory, "packages/opencode");
-  assert.deepEqual((manifest.files ?? []).toSorted(), ["CHANGELOG.md", "dist", "skills"]);
+  assert.deepEqual((manifest.files ?? []).toSorted(), [
+    "CHANGELOG.md",
+    "THIRD-PARTY-NOTICES.txt",
+    "dist",
+    "skills",
+  ]);
   assert.deepEqual(manifest.dependencies ?? {}, {});
   assert.deepEqual(manifest.peerDependencies ?? {}, {});
   for (const name of ["README.md", "LICENSE", "CHANGELOG.md"]) {
@@ -123,4 +128,22 @@ test("publish surface: a built bundle and its declarations name no host SDK", ()
     assert.ok(!source.includes("@opencode/"), `${name} imports the host SDK`);
     assert.ok(!source.includes("lossless-core/src/"), `${name} imports the engine source`);
   }
+});
+
+/** The packages whose code the last build took in. */
+function bundledPackages(): string[] {
+  const map = join(PACKAGE_DIR, "dist", "index.mjs.map");
+  if (!existsSync(map)) return [];
+  const { sources } = JSON.parse(readFileSync(map, "utf8")) as { sources: string[] };
+  const names = sources.flatMap(
+    (path) => /.*node_modules\/((?:@[^/]+\/)?[^/]+)/.exec(path)?.[1] ?? [],
+  );
+  return [...new Set(names)];
+}
+
+test("publish surface: whoever wrote code that is in the bundle is named, with the license", () => {
+  const notices = readFileSync(join(PACKAGE_DIR, "THIRD-PARTY-NOTICES.txt"), "utf8");
+  const license = join(REPO_ROOT, "packages", "core", "node_modules", "typebox", "license");
+  assert.ok(notices.includes(readFileSync(license, "utf8").trim()));
+  for (const name of bundledPackages()) assert.ok(notices.includes(`== ${name} (`), name);
 });

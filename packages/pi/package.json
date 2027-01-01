@@ -23,6 +23,7 @@
   "files": [
     "dist",
     "CHANGELOG.md",
+    "THIRD-PARTY-NOTICES.txt",
     "skills"
   ],
   "type": "module",
