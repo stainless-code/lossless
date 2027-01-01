@@ -6,11 +6,13 @@ import type { Loop } from "./loop.ts";
 import type { Press, Rect } from "./press.ts";
 import { blocks, sceneOf } from "./row.ts";
 import { openPose, poseOf } from "./scene.ts";
-import { between, viewOf } from "./view.ts";
+import { between, NARROW, viewOf } from "./view.ts";
 import type { View } from "./view.ts";
 
 /** How long the camera needs from one view to the next, in seconds. */
 const WAY = 0.9;
+/** The header stays above the page. In pixels. */
+const HEADER = 64;
 const smooth = (share: number): number => share * share * (3 - 2 * share);
 
 export function startStage(stage: HTMLElement): () => void {
@@ -126,10 +128,23 @@ export function startStage(stage: HTMLElement): () => void {
       .join(" ")}`;
   };
 
+  /** On a small phone the keys can be used while the press is above the screen. */
+  const bringIntoSight = (): void => {
+    const { height, top } = canvas.getBoundingClientRect();
+    if (canvas.clientWidth > NARROW || top > HEADER - height * 0.15) return;
+    scrollBy({
+      top: top - HEADER,
+      behavior: isCalm() ? "instant" : "smooth",
+    });
+  };
+
   const later = (run: () => void, after: number): void => {
     timers.add(window.setTimeout(run, after));
   };
+  /** From the first key on, the visitor decides, also when the press comes later. */
+  let isTaken = false;
   const takeOver = (): void => {
+    isTaken = true;
     for (const timer of timers) clearTimeout(timer);
     timers.clear();
   };
@@ -141,6 +156,7 @@ export function startStage(stage: HTMLElement): () => void {
       );
       if (!button) return;
       takeOver();
+      bringIntoSight();
       const { pick, plate, topic } = button.dataset;
       if (pick) showScene(pick as SceneId, true);
       else if (topic) ask(founds[Number(topic)]!, topic);
@@ -174,10 +190,10 @@ export function startStage(stage: HTMLElement): () => void {
     // Without it, the picture of the answer stays, and the words still change.
     if (!loop && !signal.aborted) {
       stage.dataset.flat = "";
-      if (isReplay && timers.size === 0 && now === "fills") showScene("ask");
+      if (isReplay && !isTaken) showScene("ask");
       return;
     }
-    if (!isReplay || now !== "fills") return;
+    if (!isReplay || isTaken) return;
     later(() => showScene("replaced"), 1100);
     later(() => showScene("ask"), 3900);
   };
