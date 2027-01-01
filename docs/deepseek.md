@@ -16,8 +16,24 @@ What a docs page can say about `deepseek-lossless`, and what it must not. The
 | `kill -9` in the middle of a session                                     | 40 times. No stored message that the harness's own log did not have                                                                                                |
 | Generated histories: talk, tools, forks, compactions, restarts, failures | After each compaction the conversation tells of every message, and of none twice                                                                                   |
 
-Not tried: a real model, so nothing can be said about the quality of the summaries. A click in the
-browser. macOS and Windows. A TUI profile.
+Not tried: a click in the browser. macOS and Windows. A TUI profile. With a real model everything but
+the one run below.
+
+## The run with a real model
+
+1 January 2027, `deepseek-flash`, 49 turns in `dsh acp`, window set to 131,072, one run for each side.
+The README has the answers and the prices. What a page must not say, and why:
+
+- **Not "better than the harness alone", and not "3.5 times the price".** `dsh` compacts at the smaller
+  one of 90% of the window and 32,768 tokens below it, here 98,304, with and without the plugin. The
+  harness alone ended at 83,734, because the model used `tail` and `grep` there after the fifth long
+  output. With the plugin it read all of them whole. So the two sides read different things, and only
+  one of them compacted.
+- **Where the $0.102 more came from:** $0.068 summaries (62% of that is output, mostly thinking), $0.039
+  long outputs that only this side read whole, $0.005 for about 31,000 tokens that were no longer in the
+  cache after a compaction, and $0.009 less for the rest.
+- **Not "a compaction hardly waits".** They waited 38, 40 and 17 seconds. Nobody paused between the
+  turns, and the newest 20,000 to 40,000 tokens are always left for the compaction.
 
 ## Numbers
 
@@ -37,4 +53,4 @@ browser. macOS and Windows. A TUI profile.
 | Undo                                                     | The harness removed it after 0.3.0-alpha.1. An old session with a retracted message is stored like a fork                                                                                  |
 | The model's reasoning and the system prompt              | Not stored, as in OpenCode                                                                                                                                                                 |
 | A problem shown by itself in the web client              | The harness has no place where a plugin can do that. `/lcm status` shows it, and the terminal where `dsh` runs                                                                             |
-| Larger parts for the summarizer                          | They would cost fewer requests, but can make the summaries worse. That needs a real model to find out                                                                                      |
+| Larger parts for the summarizer                          | They would cost fewer requests, but can make the summaries worse. That needs more runs with a real model                                                                                   |

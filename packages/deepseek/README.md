@@ -6,8 +6,9 @@ It stores every message of every session, word for word, in one SQLite file per 
 gives the harness the summaries it compacts with, and the agent the tools to read again what a
 compaction took out of its context.
 
-The harness is a developer preview, and so is this plugin. It was not tried with a real model yet
-([limits](#limits)).
+The harness is a developer preview, and so is this plugin. With a real model it was tried once: one
+made-up conversation with `deepseek-flash` ([what came out](#tried-with-a-real-model)). Everything
+else here was tried with a stand-in that answers in place of a model.
 
 ## What it costs
 
@@ -36,10 +37,12 @@ It goes into the profile's `cordis.patch.yml`. Without it the default `["auto"]`
 model of the session writes them.
 
 The conversation itself comes on top and costs the same in both cases, here about $1.25 and $8.20.
-A session that stays below 70% of the way to a compaction costs nothing extra.
+A session that stays below 70% of the way to a compaction pays for no summaries. In a window of 1
+million tokens the harness compacts at 900,000, so they begin at 630,000. What every session has more
+are about 1,000 tokens in each request, which describe the tools, and mostly come from the cache.
 
-What you get for it: a compaction hardly waits for a model, no message is summarized over and over
-again, and the agent can read every word again that was taken out of its context.
+What you get for it: the agent can read every word again that was taken out of its context, no message
+is summarized over and over again, and most of the summaries are there before a compaction needs them.
 
 How to pay less:
 
@@ -64,7 +67,32 @@ the plugin finds nothing there. If a model thinks much longer, it costs more: at
 answer, an earlier count with 788 requests came to $2.97 and $10.17. The price of the conversation
 counts all its new tokens as input.
 
+In the run with the real `deepseek-flash`, a request took 730 output tokens on average, thinking and
+summary together. That is less than the 1,000 assumed here.
+
 </details>
+
+## Tried with a real model
+
+Once, on 1 January 2027: a made-up coding conversation of 49 turns with `deepseek-flash`, in a window
+set to 131,072 tokens so that it has to compact. Then 36 questions about it, first without tools, then
+with them, when the files were gone.
+
+- It compacted three times, each time with the summaries of the plugin. The provider refused nothing.
+- **33 of 36 right from the context alone, and 36 of 36 with the tools.** The three that were missing
+  had been lost in a compaction, and the tools found them.
+- The session cost $0.14. Half of that, $0.07, were 97 requests for summaries.
+- The three compactions waited 38, 40 and 17 seconds for summaries. The turns followed each other
+  without a pause, so there was hardly any time to summarize ahead. With pauses it should be less, but
+  that was not measured.
+
+**This does not show that it is better than the harness alone.** That was tried with the same
+conversation and had 31 of 36 right for $0.04, but the model read only parts of the long outputs there.
+So that session never became long enough to compact, and the 5 missing answers were in parts that it
+had not read.
+
+Not tried with a real model: `deepseek-v4-pro`, a second model as `summarizer`, forks, subagents, a
+session in the full window of 1 million tokens, and the work of real people.
 
 ## Install
 
@@ -101,7 +129,7 @@ that this version does not know.
 
 ## What happens when the harness compacts
 
-The harness decides when to compact, and what. When it asks a model for a summary, the plugin
+The harness decides when to compact, and what. The plugin does not make it compact earlier. When it asks a model for a summary, the plugin
 answers instead: with the summaries it already has, and with new ones for the messages that none
 of them tells of yet. A message goes to a summarizer once. Later only its summary can be merged
 with others, while the harness on its own summarizes its last summary again every time. The recent messages that the harness quotes beside the
@@ -124,8 +152,8 @@ While the first session is being summarized, its copies wait and then take over 
 
 So that the harness does not have to wait, old messages are summarized while the conversation
 goes on. This begins at 70% of the way to the compaction that the harness makes by itself, and
-goes on in the background, one part after the other. The newest messages, about 20,000 tokens,
-are left for the compaction. A model that fails is asked again three times, then after ten
+goes on in the background, one part after the other. The newest messages, 20,000 to 40,000 tokens,
+are left for the compaction. It summarizes them while you wait, which can take half a minute. A model that fails is asked again three times, then after ten
 minutes, and the terminal says so once. A message that no model can summarize does not hold up the
 ones behind it. When a session is closed in the middle, the running part is finished and kept, as
 long as `dsh` itself goes on.
@@ -145,7 +173,7 @@ The harness writes its own summary, as if the plugin were not there, when
 - more is missing than `summarizerTokensPerPass` allows, for example after a late install into a
   long session,
 - the summarizer fails or does not answer, if only for one part,
-- the summaries are more than twice as long as `summaryTokens` and cannot be merged, or
+- the summaries are more than four times as long as `summaryTokens` and cannot be merged, or
 - anything else goes wrong.
 
 The plugin never hands over a summary with a hole in it. The parts that were already summarized
@@ -217,7 +245,8 @@ The requests go to the model of the session, unless you name another one.
 
 ## Limits
 
-- Not tried with a real model yet, so nothing can be said about how good the summaries are.
+- One conversation with one real model ([above](#tried-with-a-real-model)) says little about how good
+  the summaries are in general, and nothing about other models.
 - Storing makes the harness write its own log more often. 30 tool calls in a row took about half a
   second longer with a model that answers at once, and the log grew by 12%.
 - macOS and Windows take `A` and `a` in a file name for the same. If you name sessions yourself
@@ -231,7 +260,7 @@ The requests go to the model of the session, unless you name another one.
 | Key                       | Default                                 | Meaning                                                                                                                                                                            |
 | ------------------------- | --------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `sidecarDir`              | `$DSH_HOME/lossless`, `~/.dsh/lossless` | Folder for the files, one for each session                                                                                                                                         |
-| `summaryTokens`           | `1500`                                  | Tokens that the summaries of one compaction should take together. At most it is twice as many                                                                                      |
+| `summaryTokens`           | `1500`                                  | Tokens that the summaries of one compaction should take together. At most it is four times as many                                                                                 |
 | `prepareAt`               | `0.7`                                   | Share of the way to a compaction after which old messages are summarized ahead. `1` turns that off                                                                                 |
 | `summarizer`              | `["auto"]`                              | Models that write the summaries, as `provider/model`. The next one is asked when one fails. `auto` is the model of the session, or the one that the harness is set to compact with |
 | `summarizerTokensPerCall` | `60000`                                 | Tokens that one request may cost                                                                                                                                                   |

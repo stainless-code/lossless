@@ -37,7 +37,8 @@ import { checkpointSpan } from "./span.ts";
 import { howToRead } from "./tools.ts";
 
 export interface CheckpointOptions extends SummarizerOptions {
-  /** Tokens that the summaries of a checkpoint may take together. */
+  /** Tokens that the summaries of a checkpoint should take together. Up to four times as many
+   * are handed over. */
   readonly summaryTokens: number;
 }
 
@@ -220,7 +221,9 @@ async function writeFrom(
   }
 
   const nodes = nodesOver(store, entries);
-  // The engine is content with one summary of up to twice its budget.
+  // `textOfAll` allows twice what it is given, so this is four times the budget. Summaries of
+  // different depths cannot be merged, and are often more than twice as long together. They
+  // are paid for, and still far shorter than what they stand for.
   const summaries = textOfAll(nodes, summaryTokens) ?? textOfAll(nodes, 2 * summaryTokens);
   if (summaries === undefined) return leave("too-long");
   const howTo = howToRead(

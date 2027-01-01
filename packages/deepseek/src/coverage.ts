@@ -75,7 +75,7 @@ export function missing(
   });
 }
 
-/** The text of these summaries, or undefined when they are over the budget. The engine
+/** The text of these summaries, or undefined when they are over twice the budget. The engine
  * would shorten the older ones to a line then. The harness drops the messages, so that
  * line would be all that the model still knows of them. */
 export function textOfAll(nodes: readonly SummaryNode[], budget: number): string | undefined {

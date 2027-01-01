@@ -224,6 +224,23 @@ test("a summary a little over the budget is handed over whole", async () => {
   expect(seen.match(/detail/g)).toHaveLength(300);
 });
 
+test("summaries of up to four times the budget are handed over, and longer ones are not", async () => {
+  await install({ summaryTokens: 400 });
+  // One summary stands for all in the end: of about 1,300 tokens, then of about 1,900.
+  for (const [id, words, decision] of [
+    ["fits", 700, "lossless"],
+    ["too-long", 1_080, "too-long"],
+  ] as const) {
+    mark = 0;
+    const agent = await host.open(id);
+    host.model.padding = "detail ".repeat(words);
+    await talkLarge(agent, 8);
+    await compact(host, agent);
+    expect(decisions().at(-1)).toBe(decision);
+    expect(marksIn(await visible(agent.session)).toSorted()).toEqual(allMarks().toSorted());
+  }
+});
+
 test("a tool that is only shortened, as the user wants it, is no reason to give up", async () => {
   await install({ mechanicalTools: ["look"] });
   const agent = await host.open("s");
