@@ -36,6 +36,10 @@ If OpenCode runs in the background, type `opencode reload`.
 
 </View>
 
+## Pi, from before 0.1.19
+
+- **`pi -p` can take up to 20 seconds longer to end.** When summaries are being written, it waits for them after its answer, so that you don’t pay for them again. That matters if a script of yours has a time limit.
+
 ## Pi, from before 0.1.18
 
 - **After each start, the first request in a long session had all of it again,** also the part that was summarized already. That cost a large request each time. Update and start Pi again, and there is nothing else to do.
