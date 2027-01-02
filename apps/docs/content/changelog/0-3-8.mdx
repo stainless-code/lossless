@@ -1,0 +1,35 @@
+---
+title: Lossless 0.3.8
+seo:
+  title: Lossless 0.3.8, what changed
+description: "In Pi, a fork begins with the summaries of its original, and a short run with pi -p keeps the ones that it has paid for."
+type: changelog
+slug: changelog/0-3-8
+date: 2027-01-02
+changelog:
+  version: 0.3.8
+---
+
+## Improved
+
+- **Pi: a fork begins with the summaries of the session that it was copied from.** That counts for `/fork`, `/clone` and `pi --fork`. Until now, a fork of a long session sent the whole history with every request, until it had paid for the same summaries again. A fork from an earlier message takes over those that fit. The original session is only read.
+
+## Fixed
+
+- **Pi: summaries that are paid for aren't lost any more when Pi ends.** Until now, what was being written at that moment was thrown away, also the finished parts. With `pi -p` in a long session, that could happen with every call. Now the finished parts are kept, and `pi -p` waits for the rest after its answer, for 20 seconds at most.
+- **Pi: after a restart, a session isn't summarized too early any more.** That could happen when Lossless had been switched off for a while before.
+
+## Look at this before you update
+
+Does a script of yours run `pi -p` with a time limit? While summaries are being written, it can take up to 20 seconds longer to end.
+
+Update, and start Pi again. Your sessions stay as they are. In `opencode-lossless`, only the README and the guide for agents are new.
+
+## Packages
+
+| For | Package | Version |
+| --- | --- | --- |
+| Pi | `pi-lossless` | [0.1.19](https://github.com/stainless-code/lossless/releases/tag/pi-lossless%400.1.19) |
+| OpenCode | `opencode-lossless` | [0.1.17](https://github.com/stainless-code/lossless/releases/tag/opencode-lossless%400.1.17) |
+| DeepSeek harness | `deepseek-lossless` | [0.1.0](https://github.com/stainless-code/lossless/releases/tag/deepseek-lossless%400.1.0) |
+| Your own agent | `lossless-core` | [0.3.8](https://github.com/stainless-code/lossless/releases/tag/lossless-core%400.3.8) |

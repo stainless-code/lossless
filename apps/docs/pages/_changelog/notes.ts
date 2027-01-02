@@ -29,6 +29,15 @@ export const AGENTS = Object.fromEntries(
 export const BROKEN = "opencode 0.1.11";
 
 export const NOTES: Readonly<Record<string, Note>> = {
+  "0.3.8": {
+    headline: "Forks and short runs keep the summaries you paid for",
+    before: [
+      {
+        for: "pi",
+        text: "Does a script of yours run `pi -p` with a time limit? It can take up to 20 seconds longer to end, when summaries are being written.",
+      },
+    ],
+  },
   "0.3.7": {
     headline: "After a restart, a long session is not sent whole again",
   },
