@@ -85,6 +85,8 @@ const NUMBER_FIELDS = [
   "samples",
   "removed",
   "restored",
+  "taken",
+  "available",
   "queryChars",
   "steps",
   "retrievedTokens",

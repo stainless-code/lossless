@@ -659,6 +659,14 @@ export type BranchRemovedRow = LcmRowBase & {
   restored: number;
 };
 
+/** A fork looked for the summaries of the session that it was copied from. */
+export type ForkSummariesRow = LcmRowBase & {
+  kind: "fork-summaries";
+  taken: number;
+  available: number;
+  error?: string;
+};
+
 /** A watermark miss forced a full rescan. Empty deltas never write one. */
 export type IngestRescanRow = LcmRowBase & {
   kind: "ingest-rescan";
@@ -789,6 +797,7 @@ export type LcmMetricRecord =
   | GcDeletedRow
   | StoreMigratedRow
   | BranchRemovedRow
+  | ForkSummariesRow
   | IngestRescanRow
   | FileExternalizedRow
   | FileUnlinkedRow

@@ -59,6 +59,7 @@ import {
 } from "lossless-core";
 import { makeRedact } from "lossless-core";
 
+import { takeFromOrigin } from "./fork.ts";
 import { carriesCount, lastCount, piModelHost, piModelKey, piReader } from "./host.ts";
 import {
   createGrepTool,
@@ -620,7 +621,17 @@ export default function (pi: ExtensionAPI) {
       recordPiCompactions(stats.piCompactions, ctx.getContextUsage?.());
     }
     ingestWatermark = nextIngestWatermark(collected);
-    if (opened) restorePin(opened, redact);
+    if (opened) {
+      const activeIds = activeEntryIds(ctx.sessionManager, ctx.sessionManager.getLeafId());
+      const abandoned = entries.filter((e) => !activeIds.has(e.id)).map((e) => e.id);
+      if (abandoned.length > 0) opened.setRemoved(abandoned, Date.now());
+      const origin = ctx.sessionManager.getHeader?.()?.parentSession;
+      const taken = origin && takeFromOrigin(opened, lcmDataPath(origin), [PIN_NOTE, COUNTED_NOTE]);
+      if (taken) {
+        appendMetric({ event: "lcm", kind: "fork-summaries", session: sessionTag, ...taken });
+      }
+      restorePin(opened, redact);
+    }
     // Without a note of it, what the last answer counted is not known once there are
     // summaries. Then the first request is judged by an estimate of what it sends.
     const inherited = lastCount(ctx.sessionManager.getBranch());
@@ -630,11 +641,6 @@ export default function (pi: ExtensionAPI) {
     const sentBefore = commitState && isOfPin ? commitState : mayBeShort ? undefined : null;
     measuredRequest =
       inherited.kind === "answer" ? { model: inherited.model, pin: sentBefore } : RAW_ESTIMATE;
-    if (opened) {
-      const activeIds = activeEntryIds(ctx.sessionManager, ctx.sessionManager.getLeafId());
-      const abandoned = entries.filter((e) => !activeIds.has(e.id)).map((e) => e.id);
-      if (abandoned.length > 0) opened.setRemoved(abandoned, Date.now());
-    }
     if (ctx.hasUI) {
       const cuts = opened && cutNotice(opened, "/lcm heal --apply", config.mechanicalTools);
       if (cuts) ctx.ui.notify(cuts, "warning");
