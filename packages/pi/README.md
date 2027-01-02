@@ -12,6 +12,9 @@ A model can only read so much at once. When a session gets too long, Pi writes a
 
 To pay less, [name a smaller model](https://stainless-code.com/lossless/settings/summary-model), or [keep only the search](https://stainless-code.com/lossless/settings/search-only).
 
+When Pi ends in the middle of this, the finished summaries are kept. `pi -p` waits for the others after
+its answer, for 20 seconds at most.
+
 ## Install
 
 <!-- page: agents/pi#install-it -->

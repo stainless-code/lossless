@@ -47,7 +47,11 @@ type Mode = "plain" | "script" | "past";
  * script. The reported `prompt_tokens` is computed from the request body: Pi
  * derives occupancy from the provider's usage, so a canned small number would
  * keep the context below the swap threshold forever. */
-function startMock(filePath: string): Promise<{
+function startMock(
+  filePath: string,
+  /** How long a summary takes, in ms. */
+  summaryMs = 0,
+): Promise<{
   bodies: Recorded[];
   port: number;
   setMode: (mode: Mode) => void;
@@ -71,7 +75,9 @@ function startMock(filePath: string): Promise<{
       const system = typeof first?.["content"] === "string" ? (first["content"] as string) : "";
       bodies.push({ body, system });
       const promptTokens = Math.ceil(raw.length / 4);
-      sse(res, replyFor(raw, filePath, mode), promptTokens);
+      const answer = (): void => sse(res, replyFor(raw, filePath, mode), promptTokens);
+      if (raw.includes("<conversation_chunk>")) setTimeout(answer, summaryMs);
+      else answer();
     });
   });
   return new Promise((resolve) => {
@@ -427,6 +433,65 @@ test("e2e: the first request after a restart is as short as the last one before 
     assert.ok(memoryOf(first!), "after an update");
   } finally {
     await mock.close();
+  }
+}, 120_000);
+
+test("e2e: the summaries that a `pi -p` has begun are there for the next one", async () => {
+  const home = mkdtempSync(join(tmpdir(), "lcm-e2e-"));
+  mkdirSync(join(home, ".pi", "agent"), { recursive: true });
+  const settings = { swapAtTokens: 20_000, recutAtTokens: 60_000, keepRecentTokens: 9_000 };
+  writeFileSync(join(home, ".pi", "agent", "lcm.json"), JSON.stringify(settings), "utf8");
+  // The answer is there at once, and each summary takes longer.
+  const mock = await startMock("", 300);
+  const env = { LCM_E2E_WINDOW: "100000" };
+  const run = async (prompt: string): Promise<Recorded[]> => {
+    const from = mock.bodies.length;
+    const ran = await runPi({ home, port: mock.port, sessionId: "e2e-print", prompt, env });
+    assert.equal(ran.code, 0, `${ran.stdout}\n${ran.stderr}`);
+    assert.ok(ran.stdout.includes("noted"), "the answer is printed");
+    return mock.bodies.slice(from);
+  };
+  const isForSummary = ({ body }: Recorded): boolean =>
+    JSON.stringify(body).includes("<conversation_chunk>");
+  try {
+    for (let turn = 1; turn <= 6; turn += 1) await run(`turn ${turn} ${"word ".repeat(3_200)}`);
+    const next = await run("a short one");
+    // The short answers are all the same, so only what the user said tells two requests apart.
+    const paid = mock.bodies
+      .filter(isForSummary)
+      .flatMap(({ body }) => /turn \d/.exec(JSON.stringify(body)) ?? []);
+    assert.ok(paid.length > 0, "summaries were begun");
+    assert.equal(paid.length, new Set(paid).size, "none is asked for twice");
+    assert.ok(memoryOf(next.find((one) => !isForSummary(one))!), "and the next run sends them");
+  } finally {
+    await mock.close();
+  }
+}, 120_000);
+
+test("e2e: a `pi -p` does not wait for a summary that never comes", async () => {
+  const home = mkdtempSync(join(tmpdir(), "lcm-e2e-"));
+  mkdirSync(join(home, ".pi", "agent"), { recursive: true });
+  const settings = { swapAtTokens: 9_000, recutAtTokens: 60_000, keepRecentTokens: 3_000 };
+  writeFileSync(join(home, ".pi", "agent", "lcm.json"), JSON.stringify(settings), "utf8");
+  const mock = await startMock("", 60_000);
+  const run = (prompt: string) =>
+    runPi({
+      home,
+      port: mock.port,
+      sessionId: "e2e-silent",
+      prompt,
+      env: { LCM_E2E_WINDOW: "100000" },
+    });
+  try {
+    for (let turn = 1; turn <= 2; turn += 1) await run(`turn ${turn} ${"word ".repeat(3_200)}`);
+    const before = Date.now();
+    const ran = await run(`turn 3 ${"word ".repeat(3_200)}`);
+    const took = Date.now() - before;
+    assert.ok(ran.stdout.includes("noted"));
+    assert.ok(mock.bodies.some((b) => JSON.stringify(b.body).includes("<conversation_chunk>")));
+    assert.ok(took > 19_000 && took < 27_000, `it took ${took} ms`);
+  } finally {
+    void mock.close();
   }
 }, 120_000);
 

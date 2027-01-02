@@ -1115,6 +1115,33 @@ test("adapter: the injected projection masks a key a stored node carries", async
   assert.ok(!injected.includes(secret), "the stored key never reaches the model");
 });
 
+test("adapter: a terminal that is closed during a pass keeps the summaries that are finished", async () => {
+  const fake = makeFakePi();
+  mod(fake.pi as never);
+  const sessionFile = uniqueSessionFile();
+  const entries = agedEntries();
+  entries[0] = msgEntry("e1", "user", `first ${"a".repeat(11_000)}`);
+  entries[2] = msgEntry("e3", "user", `third ${"b".repeat(11_000)}`);
+  await startSession(fake.handlers, entries, sessionFile);
+  // The first part is answered, and the others never are.
+  const ctx = kickCtx(sessionFile, entries, async (...args: unknown[]) => {
+    if (!JSON.stringify(args).includes("first a")) await new Promise(() => {});
+    return { content: [{ type: "text", text: "the first part" }] };
+  });
+  const messages = entries.flatMap((e) => sessionEntryToContextMessages(e as never));
+  await fake.handlers.get("context")!({ messages } as never, ctx as never);
+  await settle();
+  const before = Date.now();
+  await fake.handlers.get("session_shutdown")!({} as never, { mode: "tui" } as never);
+  assert.ok(Date.now() - before < 1_000, "nobody waits for the others");
+  const store = new LcmStore(lcmDbPath(sessionFile));
+  assert.deepEqual(
+    store.allSummaries().map((node) => [node.text, node.firstEntryId]),
+    [["the first part", "e1"]],
+  );
+  store.close();
+});
+
 test("adapter: session_shutdown closes the store; later hooks no-op", async () => {
   const fake = makeFakePi();
   mod(fake.pi as never);
