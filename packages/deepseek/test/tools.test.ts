@@ -2,7 +2,7 @@ import { rmSync } from "node:fs";
 
 import type { Agent } from "@deepseek-ai/dsh-agent";
 import { readMetricRows, withUnread } from "lossless-core";
-import { afterEach, beforeEach, expect, test } from "vite-plus/test";
+import { afterEach, beforeEach, expect, test, vi } from "vite-plus/test";
 
 import { howToRead } from "../src/tools.ts";
 import { callTool, compact, type Host, newHome, say, startHost, visible } from "./support/host.ts";
@@ -35,7 +35,7 @@ async function compacted(): Promise<void> {
 
 test("the agent finds and reads what a compaction took out of its context", async () => {
   await compacted();
-  const hits = await call("lcm_grep", { query: "walrus" });
+  const hits = await stored(() => call("lcm_grep", { query: "walrus" }));
   expect(hits).toContain("Tromsø");
   const id = Number(/#(\d+)/.exec(hits)?.[1]);
   const entryId = /\[([^\]]+)\] \(user\)/.exec(hits)?.[1];
@@ -64,16 +64,28 @@ test("no tool reads another session", async () => {
     const answer = await call("lcm_grep", { query: "badger", scope });
     expect(answer).toContain("only the session that calls them");
   }
-  const id = messageIdOf(await callTool(host, other, "lcm_grep", { query: "badger" }));
+  const id = messageIdOf(
+    await stored(() => callTool(host, other, "lcm_grep", { query: "badger" })),
+  );
   const answer = await call("lcm_expand", { session: "other", entry_id: id });
   expect(answer).toContain("Nothing was read");
   expect(answer).not.toContain("badger");
 });
 const messageIdOf = (hits: string): string => /\[([^\]]+)\] \(user\)/.exec(hits)![1]!;
+/** A message can be found a moment after it was said, when the harness has written it. */
+const stored = (search: () => Promise<string>): Promise<string> =>
+  vi.waitFor(
+    async () => {
+      const hits = await search();
+      messageIdOf(hits);
+      return hits;
+    },
+    { timeout: 5_000 },
+  );
 
 test("a key is masked on every way out, also on the way to the reader", async () => {
   await say(agent, `The walrus key is ${KEY}`);
-  const hits = await call("lcm_grep", { query: "walrus" });
+  const hits = await stored(() => call("lcm_grep", { query: "walrus" }));
   const entryId = messageIdOf(hits);
   const read = await call("lcm_expand", { entry_id: entryId });
   const found = await call(
@@ -123,7 +135,7 @@ test("a reader looks into the history, and only its answer reaches the agent", a
 
 test("the call that a summary prints about an unread part begins where that part does", async () => {
   await say(agent, `The walrus ${"holds oil ".repeat(1_200)}and lives in Tromsø.`);
-  const entryId = messageIdOf(await call("lcm_grep", { query: "walrus" }));
+  const entryId = messageIdOf(await stored(() => call("lcm_grep", { query: "walrus" })));
   const part = { entryId, from: 8_000, to: 12_000, total: 12_000, offset: 8_000 };
   const text = withUnread("A walrus.", { parts: [part], more: { messages: 0, missing: 0 } });
   const [, name, args] = /: (\w+)\((\{.*\})\)\]/.exec(text)!;
