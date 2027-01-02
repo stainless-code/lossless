@@ -1408,6 +1408,14 @@ export class LcmStore {
     });
   }
 
+  /** The highest id that was ever given out or kept free, also when that summary is gone. */
+  lastSummaryId(): number {
+    const row = this.db
+      .prepare("SELECT seq FROM sqlite_sequence WHERE name = 'summaries'")
+      .get() as { seq: number } | undefined;
+    return Number(row?.seq ?? 0);
+  }
+
   /** From now on, a new summary gets a higher id than this one. */
   reserveSummaryIds(last: number): void {
     this.transaction(() => {

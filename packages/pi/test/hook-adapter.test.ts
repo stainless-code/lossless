@@ -1713,7 +1713,11 @@ test("adapter: a pass that never settles is cleared after the watchdog interval"
     const tag = basename(lcmDbPath(sessionFile));
     const mark = metricsMark();
     const gated = gatedCompleter();
-    const ctx = kickCtx(sessionFile, entries, gated.complete);
+    const signals: Array<AbortSignal | undefined> = [];
+    const ctx = kickCtx(sessionFile, entries, (...args: unknown[]) => {
+      signals.push((args[2] as { signal?: AbortSignal } | undefined)?.signal);
+      return gated.complete();
+    });
     const messages = entries.flatMap((e) => sessionEntryToContextMessages(e as never));
 
     vi.setSystemTime(1_000_000);
@@ -1725,6 +1729,11 @@ test("adapter: a pass that never settles is cleared after the watchdog interval"
     assert.equal(cleared.length, 1);
     assert.ok(Number(cleared[0]!.elapsedMs) >= 5 * 60_000);
     assert.equal(gated.stats().calls, 2);
+    assert.deepEqual(
+      signals.map((signal) => signal?.aborted),
+      [true, false],
+      "the old request no longer keeps the process, and the new one goes on",
+    );
     gated.release();
     vi.useRealTimers();
     await settle();
@@ -2365,6 +2374,26 @@ for (const [what, ends, timestamp] of [
     assert.equal((await drive(30_000)).decision.tokens, 30_000);
   });
 }
+
+test("adapter: a pin is never stored beside the count of another one", async () => {
+  const { drive, sessionFile } = await pinnedSession(COMPARABLE_HEAD);
+  const db = new DatabaseSync(lcmDbPath(sessionFile));
+  const notes = () => db.prepare("SELECT key, value FROM notes ORDER BY key").all();
+  const before = notes();
+  assert.equal(before.length, 2, "the pin and its count");
+  // Like a lock of another process that ends between the two.
+  db.exec(
+    "CREATE TRIGGER busy BEFORE DELETE ON notes WHEN old.key = 'pi-pin-counted' BEGIN SELECT RAISE(ABORT, 'busy'); END",
+  );
+  const { messages } = await drive(25_000, {
+    model: "other-model",
+    window: 80_000,
+    ends: "aborted",
+  });
+  assert.equal(messages?.length, 3, "the request goes out all the same");
+  assert.deepEqual(notes(), before);
+  db.close();
+});
 
 test("adapter: a stored pin without its summary is not used", async () => {
   const { drive, restart, sessionFile } = await pinnedSession(COMPARABLE_HEAD);

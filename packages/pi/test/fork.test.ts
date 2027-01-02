@@ -77,6 +77,20 @@ test("fork: from an earlier message, only the summaries before it come along", (
   store.close();
 });
 
+test("fork: a fork of a fork gives no id away that its origin has kept free", () => {
+  const dir = folder();
+  originAt(join(dir, "a.db"));
+  const first = storeWith(join(dir, "b.db"), { a: "one", b: "two", x: "another way" });
+  takeFromOrigin(first, join(dir, "a.db"), []);
+  first.close();
+  const second = storeWith(join(dir, "c.db"), { a: "one", b: "two", x: "another way" });
+  takeFromOrigin(second, join(dir, "b.db"), []);
+  const span = { firstEntryId: "x", lastEntryId: "x", messageIds: [3] };
+  const { id } = second.insertSummary({ ...span, kind: "leaf", text: "own", tokens: 1, depth: 0 });
+  assert.equal(id, 4, "a copied compaction can name #2 and #3 of the first session");
+  second.close();
+});
+
 test("fork: no summary of a message that reads differently, or was left behind", () => {
   const edited = forkWith({ ...SAID, a: "not one" });
   assert.deepEqual(edited.ids, [2]);

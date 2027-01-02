@@ -181,9 +181,12 @@ const PIN_NOTE = "pi-pin";
  * there, or a request before the cut. */
 const COUNTED_NOTE = "pi-pin-counted";
 
-function note(key: string, value: string | null): void {
+/** All of them or none: a new pin beside the count of the old one would be trusted. */
+function note(values: Readonly<Record<string, string | null>>): void {
   try {
-    store?.setNote(key, value);
+    store?.transaction(() => {
+      for (const [key, value] of Object.entries(values)) store?.setNote(key, value);
+    });
   } catch {
     // The session goes on all the same. Only a restart would not know of this.
   }
@@ -217,8 +220,7 @@ function setPin(next: CommitState | null): void {
     window: pinnedWindow,
     entryId: pinnedEntryId,
   };
-  note(COUNTED_NOTE, null);
-  note(PIN_NOTE, saved && JSON.stringify(saved));
+  note({ [COUNTED_NOTE]: null, [PIN_NOTE]: saved && JSON.stringify(saved) });
 }
 
 function restorePin(db: LcmStore, redact: (text: string) => string): void {
@@ -694,7 +696,7 @@ export default function (pi: ExtensionAPI) {
     if (carriesCount(event.message)) {
       measuredRequest = sentRequest;
       if (sentRequest.pin && sentRequest.pin === commitState) {
-        note(COUNTED_NOTE, String(event.message.timestamp));
+        note({ [COUNTED_NOTE]: String(event.message.timestamp) });
       }
     }
     const named = windowFromError(event.message.errorMessage);
@@ -1251,6 +1253,10 @@ export default function (pi: ExtensionAPI) {
   function clearHungPass(now: number): void {
     if (!passInFlight || now - passStartedAt < HUNG_CALL_SLOT_TTL_MS) return;
     passToken++;
+    // What it has finished is paid for. Its open request would keep a `pi -p` at the end.
+    keepFinished?.();
+    passStop?.abort();
+    passStop = null;
     passInFlight = null;
     keepFinished = null;
     appendMetric({
