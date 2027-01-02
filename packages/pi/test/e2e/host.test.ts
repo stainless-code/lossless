@@ -194,6 +194,8 @@ async function runPi(opts: {
   sessionId: string;
   prompt: string;
   env: Record<string, string>;
+  /** The file of the session that the new one begins as a copy of. */
+  fork?: string;
 }): Promise<{ code: number | null; stdout: string; stderr: string }> {
   const args = [
     PI_BIN,
@@ -214,6 +216,7 @@ async function runPi(opts: {
     "--no-skills",
     "--no-prompt-templates",
     "--offline",
+    ...(opts.fork === undefined ? [] : ["--fork", opts.fork]),
     "-p",
     opts.prompt,
   ];
@@ -422,6 +425,54 @@ test("e2e: the first request after a restart is as short as the last one before 
     db.close();
     const [first] = await run("after an update");
     assert.ok(memoryOf(first!), "after an update");
+  } finally {
+    await mock.close();
+  }
+}, 120_000);
+
+test("e2e: a fork begins with the summaries of its origin, and pays for none again", async () => {
+  const home = mkdtempSync(join(tmpdir(), "lcm-e2e-"));
+  const file = join(home, "small.txt");
+  writeFileSync(file, `needle ${"filler ".repeat(100)}`, "utf8");
+  mkdirSync(join(home, ".pi", "agent"), { recursive: true });
+  const settings = { swapAtTokens: 20_000, recutAtTokens: 60_000, keepRecentTokens: 9_000 };
+  writeFileSync(join(home, ".pi", "agent", "lcm.json"), JSON.stringify(settings), "utf8");
+  const mock = await startMock(file);
+  const isForSummary = ({ body }: Recorded): boolean =>
+    JSON.stringify(body).includes("<conversation_chunk>");
+  const run = async (prompt: string, sessionId = "e2e-origin", fork?: string) => {
+    const from = mock.bodies.length;
+    const env = { LCM_E2E_WINDOW: "100000" };
+    const more = fork === undefined ? {} : { fork };
+    const ran = await runPi({ home, port: mock.port, sessionId, prompt, env, ...more });
+    assert.equal(ran.code, 0, `${ran.stdout}\n${ran.stderr}`);
+    return mock.bodies.slice(from);
+  };
+  /** Everything in the store of a session, as far as a reader can tell. */
+  const contentOf = (sessionFile: string): string => {
+    const hash = createHash("sha256").update(sessionFile).digest("hex").slice(0, 16);
+    const db = new DatabaseSync(join(home, ".pi", "agent", "lcm", `${hash}.db`));
+    const all = ["messages", "summaries", "provenance", "notes"].map((table) =>
+      db.prepare(`SELECT * FROM ${table}`).all(),
+    );
+    db.close();
+    return JSON.stringify(all);
+  };
+  try {
+    for (let turn = 1; turn <= 5; turn += 1) await run(`turn ${turn} ${"word ".repeat(3_200)}`);
+    mock.setMode("script");
+    const before = (await run("now read it")).findLast((one) => !isForSummary(one))!;
+    const memory = memoryOf(before);
+    assert.ok(memory, "the origin was shortened");
+    mock.setMode("plain");
+    const [origin] = jsonlFiles(join(home, "sessions"));
+    const stored = contentOf(origin!);
+    const first = await run("in the fork", "e2e-fork", origin);
+    const again = await run("once more", "e2e-fork");
+    assert.deepEqual([...first, ...again].filter(isForSummary), [], "no summary is paid for again");
+    assert.equal(memoryOf(first[0]!), memory, "the first request of the fork");
+    assert.equal(memoryOf(again[0]!), memory, "the one after a restart");
+    assert.equal(contentOf(origin!), stored, "the store of the origin is as it was");
   } finally {
     await mock.close();
   }

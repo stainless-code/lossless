@@ -1396,6 +1396,12 @@ export class LcmStore {
           ...(one.thoroughText === undefined ? {} : { thoroughText: one.thoroughText }),
           messageIds: messageIds.filter((row) => row !== undefined),
           childSummaryIds: one.childSummaryIds,
+          fileIds: [
+            ...new Set([
+              ...this.fileIdsForMessages(messageIds.filter((row) => row !== undefined)),
+              ...this.fileIdsForSummaries(one.childSummaryIds),
+            ]),
+          ],
         });
         if (id !== one.id) throw new Error(`lcm: summary #${one.id} could not keep its id`);
       }

@@ -54,6 +54,20 @@ test("adopted summaries keep their ids, their messages and their children", () =
   store.close();
 });
 
+test("adopted summaries lead to the files of their messages", () => {
+  const store = storeWith(["a", "b"]);
+  const file = { fileId: "f1", path: "a.txt", bytes: 1, sha256: "f1", kind: "text", preview: "" };
+  store.insertFile(file as never, "a");
+  store.linkMessageFile(1, "f1");
+  store.adoptSummaries([
+    leaf(1, "a", "b", ["a", "b"]),
+    { ...leaf(2, "a", "b", []), kind: "condensed", depth: 1, childSummaryIds: [1] },
+  ]);
+  expect(store.fileIdsForSummaries([1])).toEqual(["f1"]);
+  expect(store.fileIdsForSummaries([2])).toEqual(["f1"]);
+  store.close();
+});
+
 test("nothing is adopted when a part is missing, or beside summaries of its own", () => {
   const store = storeWith(["a", "b"]);
   expect(() =>
