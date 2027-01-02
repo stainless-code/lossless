@@ -105,12 +105,13 @@ function noticesOf(ctx: ExtensionContext): Notices {
   return { kind: "ui", notify: (text, level) => ctx.ui.notify(text, level) };
 }
 
-export function piModelHost(ctx: ExtensionContext): ModelHost<PiModel> {
+/** With `signal`, a request that is still open can be given up. */
+export function piModelHost(ctx: ExtensionContext, signal?: AbortSignal): ModelHost<PiModel> {
   return {
     notices: noticesOf(ctx),
     session: () => refOf(ctx.model),
     find: (requested) => refOf(ctx.modelRegistry.find(requested.provider, requested.id)),
-    complete: (model, request) => complete(ctx, model, request),
+    complete: (model, request) => complete(ctx, model, request, signal),
   };
 }
 
@@ -118,6 +119,7 @@ async function complete(
   ctx: ExtensionContext,
   ref: ModelRef<PiModel>,
   request: CompletionRequest,
+  signal: AbortSignal | undefined,
 ): Promise<ModelAnswer> {
   const response = await ctx.modelRegistry.complete(
     ref.model,
@@ -130,16 +132,21 @@ async function complete(
         },
       ],
     },
-    { maxTokens: request.maxTokens, cacheRetention: "none", sessionId: sessionIdOf(ctx) },
+    {
+      maxTokens: request.maxTokens,
+      cacheRetention: "none",
+      sessionId: sessionIdOf(ctx),
+      ...(signal === undefined ? {} : { signal }),
+    },
   );
   const usage = response.usage;
   // Pi's own check: an `error` stop carries a message, and a `length` stop is
   // partial text. Neither may be stored as a summary, which is what `capped`
   // tells the core, while the wording is this seam's business.
-  if (response.stopReason === "error") {
+  if (response.stopReason === "error" || response.stopReason === "aborted") {
     return {
       outcome: "failed",
-      reason: response.errorMessage || "unknown error",
+      reason: response.errorMessage || response.stopReason,
       capped: false,
       stop: response.stopReason,
       usage,

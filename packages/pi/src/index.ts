@@ -671,7 +671,15 @@ export default function (pi: ExtensionAPI) {
     }
   });
 
-  pi.on("session_shutdown", async () => {
+  pi.on("session_shutdown", async (_event, ctx) => {
+    pendingPass = null;
+    // The answer is out, and the next `pi -p` would pay for the same summaries again. A
+    // terminal that somebody closes does not wait, and keeps what is finished.
+    if (ctx.mode === "print" || ctx.mode === "json") await awaitPassInFlight();
+    keepFinished?.();
+    // An open request would keep the process, although its answer has no place any more.
+    passStop?.abort();
+    passStop = null;
     storeGeneration++;
     ingestWatermark = null;
     failedBoundaries.clear();
@@ -1033,6 +1041,10 @@ export default function (pi: ExtensionAPI) {
   });
 
   let passInFlight: Promise<unknown> | null = null;
+  /** Commits the summaries that the pass in flight has finished. Each one stands for its own
+   * messages, so the next pass goes on behind them. */
+  let keepFinished: (() => void) | null = null;
+  let passStop: AbortController | null = null;
   let passStartedAt = 0;
   let passToken = 0;
   let pendingPass: {
@@ -1083,7 +1095,9 @@ export default function (pi: ExtensionAPI) {
       lastAt: Date.now(),
     });
     const span: MetricSpan = [(aged[0] ?? lastAged).entryId, lastAged.entryId];
-    const llm = makeLlm(piModelHost(ctx), config, {
+    const stop = new AbortController();
+    const llm = makeLlm(piModelHost(ctx, stop.signal), config, {
+      signal: stop.signal,
       session: sessionTag,
       stage: "async",
       span: { firstEntryId: span[0], lastEntryId: span[1] },
@@ -1096,7 +1110,20 @@ export default function (pi: ExtensionAPI) {
     const conditions = passConditions(config);
     const kickedUnder = piModelKey(ctx);
     const { charsPerToken } = learned(kickedUnder);
+    passStop = stop;
     passStartedAt = Date.now();
+    const staleNow = () =>
+      staleReason(
+        { model: kickedUnder, settings: conditions },
+        { model: pinnedModelKey, settings: passConditions(config) },
+      );
+    keepFinished = () => {
+      try {
+        if (generation === storeGeneration && !staleNow()) db.commitRun(runToken);
+      } catch {
+        // They are paid for again then, as if Pi had crashed.
+      }
+    };
     // Deliberately NOT bound to ctx.signal: this must survive the turn.
     passInFlight = runCompaction(
       db.forRun(runToken),
@@ -1137,10 +1164,7 @@ export default function (pi: ExtensionAPI) {
           });
           return;
         }
-        const stale = staleReason(
-          { model: kickedUnder, settings: conditions },
-          { model: pinnedModelKey, settings: passConditions(config) },
-        );
+        const stale = staleNow();
         if (!stale) {
           const closed = db.commitRun(runToken);
           if (reaped + closed.dropped > 0) {
@@ -1192,6 +1216,7 @@ export default function (pi: ExtensionAPI) {
         }
         if (token !== passToken) return;
         passInFlight = null;
+        keepFinished = null;
         drainPendingPass();
       });
   }
@@ -1227,6 +1252,7 @@ export default function (pi: ExtensionAPI) {
     if (!passInFlight || now - passStartedAt < HUNG_CALL_SLOT_TTL_MS) return;
     passToken++;
     passInFlight = null;
+    keepFinished = null;
     appendMetric({
       event: "lcm",
       kind: "compaction-timeout-cleared",
