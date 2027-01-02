@@ -35,12 +35,14 @@ export function takeFromOrigin(
   try {
     source = new LcmStore(origin, { queryOnly: true });
     const all = source.allSummaries();
+    const last = source.lastSummaryId();
     const summaries = sharedSummaries(source, store, all);
     const taken = notes.map((key) => [key, source!.note(key)] as const);
     store.transaction(() => {
       store.adoptSummaries(summaries);
-      // A compaction that was copied can name any of them. None may mean another one here.
-      store.reserveSummaryIds(all.reduce((last, { id }) => Math.max(last, id), 0));
+      // A compaction that was copied can name any of them, and those that the origin had kept
+      // free as a fork itself. None may mean another one here.
+      store.reserveSummaryIds(last);
       if (summaries.length === 0) return;
       for (const [key, value] of taken) if (value !== undefined) store.setNote(key, value);
     });
