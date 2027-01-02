@@ -1,5 +1,18 @@
 # lossless-core
 
+## 0.3.8
+
+### Patch Changes
+
+- 5fcb379: **A fork in Pi begins with the summaries of the session that it was copied from.**
+
+  Until now, `/fork`, `/clone` and `pi --fork` began with an empty store. So a fork of a long session sent
+  the whole history with every request, until it had paid for the same summaries again. Now it takes over
+  each summary whose messages are all in the fork. A fork of everything then goes on where the original
+  session was, so the provider's cache can go on too. The original session is only read.
+
+- 27b37de: The READMEs and the agent skills say the same as the new documentation, and link to it. Their examples and outputs are the tested ones from there. How the engine works inside, which the README of `pi-lossless` described, is in `docs/engine.md` of the repository.
+
 ## 0.3.7
 
 ### Patch Changes

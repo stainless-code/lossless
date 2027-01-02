@@ -1,5 +1,11 @@
 # opencode-lossless
 
+## 0.1.17
+
+### Patch Changes
+
+- 27b37de: The READMEs and the agent skills say the same as the new documentation, and link to it. Their examples and outputs are the tested ones from there. How the engine works inside, which the README of `pi-lossless` described, is in `docs/engine.md` of the repository.
+
 ## 0.1.16
 
 ### Patch Changes

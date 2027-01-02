@@ -1,5 +1,28 @@
 # pi-lossless
 
+## 0.1.19
+
+### Patch Changes
+
+- 2d8bdf5: After a restart, a token count of the whole history is no longer taken for one of the shortened request.
+  That happened when assembly was switched off for a request before the restart, or the plugin was not
+  there, and could summarize anew too early.
+- 5fcb379: **A fork in Pi begins with the summaries of the session that it was copied from.**
+
+  Until now, `/fork`, `/clone` and `pi --fork` began with an empty store. So a fork of a long session sent
+  the whole history with every request, until it had paid for the same summaries again. Now it takes over
+  each summary whose messages are all in the fork. A fork of everything then goes on where the original
+  session was, so the provider's cache can go on too. The original session is only read.
+
+- 2277729: **Summaries that are paid for are no longer lost when Pi ends.**
+
+  Pi writes summaries in the background. When it ended meanwhile, all of that pass was thrown away, also the
+  parts that were finished, and the next start paid for them again. With `pi -p` in a long session that
+  could happen with every call, without end. Now the finished parts are kept, and `pi -p` waits for the
+  pass after its answer, for 20 seconds at most.
+
+- 27b37de: The READMEs and the agent skills say the same as the new documentation, and link to it. Their examples and outputs are the tested ones from there. How the engine works inside, which the README of `pi-lossless` described, is in `docs/engine.md` of the repository.
+
 ## 0.1.18
 
 ### Patch Changes
