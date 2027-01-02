@@ -313,6 +313,8 @@ export declare class LcmStore {
    * ids, because the conversation that both share names them by it. Only a store
    * without summaries of its own can do that, again as often as the other one has more. */
   adoptSummaries(adopted: readonly AdoptedSummary[]): void;
+  /** The highest id that was ever given out or kept free, also when that summary is gone. */
+  lastSummaryId(): number;
   /** From now on, a new summary gets a higher id than this one. */
   reserveSummaryIds(last: number): void;
   insertFile(d: FileDescriptor, firstEntryId: string): void;
