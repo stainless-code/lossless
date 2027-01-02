@@ -741,6 +741,19 @@ export type FileUnlinkedRow = LcmRowBase & {
 };
 ```
 
+### ForkSummariesRow
+
+A fork looked for the summaries of the session that it was copied from.
+
+```ts
+export type ForkSummariesRow = LcmRowBase & {
+  kind: "fork-summaries";
+  taken: number;
+  available: number;
+  error?: string;
+};
+```
+
 ### GcDeletedRow
 
 ```ts
@@ -888,7 +901,7 @@ export type LargeInlineRow = LcmRowBase & {
 ### LcmMetricRecord
 
 ```ts
-export type LcmMetricRecord = ContextDecisionRow | ProjectionOverBudgetRow | SwapAppliedRow | SwapBlockedRow | PiCompactionRow | EstimateCalibratedRow | WindowCorrectedRow | WindowFloorRow | ConfigProblemRow | SummaryInputClippedRow | SummaryFallbackStoredRow | SummaryStoredRow | SummarySkippedCoveredRow | SummarySkippedExistingRow | SummaryOversizedRow | SummaryReplacedRow | SummaryFinalTruncatedRow | CondensationStalledRow | CondensationReducedRow | CompactionCompleteRow | HealStartRow | HealNodeRow | HealCompleteRow | SummarizerErrorRow | SummarizerSerializedRow | SummarizerCappedRow | SummarizerFallbackRow | SummarizerModelRow | SummarizerUsageRow | CompactionErrorRow | CompactionAwaitedRow | CompactionQueuedRow | CompactionQueuedDroppedRow | CompactionTimeoutClearedRow | CompactionStaleRow | CompactionAbandonedRow | CompactionNoopRow | CompactionIncompleteRow | GcDeletedRow | StoreMigratedRow | BranchRemovedRow | IngestRescanRow | FileExternalizedRow | FileUnlinkedRow | LargeInlineRow | RecallRow | RetrievalRow | EvalRow | ImportRow;
+export type LcmMetricRecord = ContextDecisionRow | ProjectionOverBudgetRow | SwapAppliedRow | SwapBlockedRow | PiCompactionRow | EstimateCalibratedRow | WindowCorrectedRow | WindowFloorRow | ConfigProblemRow | SummaryInputClippedRow | SummaryFallbackStoredRow | SummaryStoredRow | SummarySkippedCoveredRow | SummarySkippedExistingRow | SummaryOversizedRow | SummaryReplacedRow | SummaryFinalTruncatedRow | CondensationStalledRow | CondensationReducedRow | CompactionCompleteRow | HealStartRow | HealNodeRow | HealCompleteRow | SummarizerErrorRow | SummarizerSerializedRow | SummarizerCappedRow | SummarizerFallbackRow | SummarizerModelRow | SummarizerUsageRow | CompactionErrorRow | CompactionAwaitedRow | CompactionQueuedRow | CompactionQueuedDroppedRow | CompactionTimeoutClearedRow | CompactionStaleRow | CompactionAbandonedRow | CompactionNoopRow | CompactionIncompleteRow | GcDeletedRow | StoreMigratedRow | BranchRemovedRow | ForkSummariesRow | IngestRescanRow | FileExternalizedRow | FileUnlinkedRow | LargeInlineRow | RecallRow | RetrievalRow | EvalRow | ImportRow;
 ```
 
 ### MetricRecord
